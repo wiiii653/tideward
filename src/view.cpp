@@ -491,6 +491,14 @@ constexpr std::array<Costume,8> costumes{{
     {{48,87,115,255},{32,35,68,255},{97,146,153,255},{184,227,217,255},{94,248,199,255},1.48f},
     {{77,113,67,255},{37,52,42,255},{140,151,98,255},{218,204,147,255},{215,246,112,255},1.38f},
 }};
+constexpr int drakeStyle=1+static_cast<int>(EnemyType::Drake);
+constexpr int princessStyle=drakeStyle+1;
+constexpr Costume princessCostume{
+    {148,47,83,255}, {65,34,65,255}, {161,138,172,255}, {236,213,225,255}, {255,195,99,255}, 1.10f
+};
+
+int playerStyle(Character character) { return character==Character::WarPrincess ? princessStyle : 0; }
+const char* characterName(Character character) { return character==Character::WarPrincess ? "WAR PRINCESS" : "KNIGHT"; }
 
 Vec interpolate(Vec a, Vec b, float t) { return a + (b-a)*t; }
 
@@ -705,19 +713,20 @@ void drake(const Canvas& cv, const Fighter& actor) {
     if (!dead) bar(cv,{actor.position.x-32,actor.position.y+13},64,actor.health/actor.maxHealth,coral,4);
 }
 
-void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
-    if (style==8) {
+void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f) {
+    if (style==drakeStyle) {
         drake(cv,actor);
         return;
     }
-    const bool player=style==0, raker=style==1, shell=style==2 || style==5, wisp=style==3;
+    const bool princess=style==princessStyle;
+    const bool player=style==0 || princess, raker=style==1, shell=style==2 || style==5, wisp=style==3;
     const bool keeper=style==4 || style==6;
     const bool gorgon=style==7;
     const bool dead=actor.health<=0;
     const bool warning=actor.action==Action::Windup && !dead;
     const float collapse=dead ? ease(actor.fall/.43f) : 0;
-    const auto& c=costumes[style];
-    const float scale=c.scale;
+    const auto& c=princess ? princessCostume : costumes[style];
+    const float scale=c.scale*size;
     const float front=actor.facing.x<0 ? -1.f : 1.f;
     const float stride=actor.pace*std::sin(actor.gait);
     const float floatHeight=wisp ? 12+5*std::sin(actor.gait*.8f) : 0;
@@ -760,7 +769,13 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
         cv.disk(actor.position,29*scale,10*scale,alpha(coral,147),false);
     }
     const float flutter=(5*std::sin(actor.gait*1.4f)+8*actor.pace)*(1-collapse);
-    if (player || keeper || wisp) {
+    if (princess) {
+        cv.polygon({top(-19,-56),top(3,-53),joint(7,-14),joint(-20-flutter,-6),joint(-36-flutter,-16)},outline);
+        cv.polygon({top(-17,-54),top(0,-51),joint(3,-16),joint(-20-flutter,-9),joint(-32-flutter,-17)},lit(c.cloth));
+        cv.polygon({top(-17,-54),top(-10,-52),joint(-12-flutter,-17),joint(-32-flutter,-17)},lit(c.shade));
+        cv.segment(joint(-31-flutter,-17),joint(-20-flutter,-9),1.6f*scale,c.accent);
+        cv.segment(joint(-20-flutter,-9),joint(3,-16),1.6f*scale,c.accent);
+    } else if (player || keeper || wisp) {
         const float tail=wisp ? 7.f : keeper ? 14.f : 2.f;
         for (int i=0;i<3;i++) {
             const float x=-20+i*11.f, y=-11+i*3.f;
@@ -797,8 +812,30 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
         }
     }
 
-    cv.polygon({top(-24,-57),top(3,-65),top(22,-52),top(17,-32),top(5,-23),top(-20,-34)},outline);
-    cv.polygon({top(-21,-55),top(3,-61),top(18,-51),top(13,-34),top(4,-27),top(-17,-36)},lit(c.cloth));
+    const bool headVisible=!gore || !dead || actor.death!=Death::Cleave;
+    if (princess && headVisible) {
+        const Vec braid=top(-19-flutter*.44f,-63);
+        const Vec tail=top(-24-flutter*.9f,-42);
+        cv.segment(top(-9,-75),braid,11*scale,outline);
+        cv.segment(braid,tail,9*scale,outline);
+        cv.segment(top(-10,-74),braid,7*scale,{94,53,53,255});
+        cv.segment(braid,tail,5*scale,{127,69,55,255});
+        cv.diamond(tail,3*scale,c.accent);
+    }
+    if (princess) {
+        cv.polygon({top(-20,-55),top(1,-64),top(19,-53),top(12,-36),top(18,-23),top(-19,-26),top(-13,-38)},outline);
+        cv.polygon({top(-16,-54),top(1,-60),top(15,-51),top(10,-38),top(-9,-38)},lit(c.plate));
+        cv.polygon({top(-21,-54),top(-16,-62),top(-5,-56),top(-12,-47)},lit(c.plate));
+        cv.polygon({top(8,-57),top(17,-57),top(23,-51),top(16,-44)},lit(c.plate));
+        cv.segment(top(-13,-54),top(1,-45),2*scale,c.edge);
+        cv.segment(top(1,-45),top(12,-52),2*scale,c.edge);
+        cv.polygon({top(-11,-37),top(11,-37),top(14,-26),top(2,-23),top(-15,-29)},lit(c.cloth));
+        cv.segment(top(-12,-36),top(11,-36),2*scale,c.accent);
+        cv.diamond(top(1,-35),3.2f*scale,c.accent);
+    } else {
+        cv.polygon({top(-24,-57),top(3,-65),top(22,-52),top(17,-32),top(5,-23),top(-20,-34)},outline);
+        cv.polygon({top(-21,-55),top(3,-61),top(18,-51),top(13,-34),top(4,-27),top(-17,-36)},lit(c.cloth));
+    }
     if (shell) {
         for (int i=0;i<4;i++) {
             const float y=-59+i*8.f;
@@ -811,7 +848,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
             cv.polygon({top(-18,y+4),top(-30,y-7),top(-11,y-1)},lit(i%2==0 ? c.edge : c.plate));
             cv.segment(top(-10,y+6),top(13,y),2*scale,c.shade);
         }
-    } else {
+    } else if (!princess) {
         cv.polygon({top(-24,-56),top(-15,-63),top(14,-56),top(18,-49),top(-6,-43)},lit(c.plate));
         cv.line(top(-21,-55),top(-14,-60),c.edge);
         cv.segment(top(11,-53),top(-9,-32),4*scale,c.shade);
@@ -827,7 +864,16 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
         }
     }
 
-    if (!gore || !dead || actor.death!=Death::Cleave) {
+    if (princess && headVisible) {
+        const Color skin{198,130,96,255};
+        cv.disk(top(1,-71),12*scale,13*scale,outline);
+        cv.polygon({top(-6,-76),top(8,-78),top(11,-70),top(14,-66),top(10,-64),top(8,-58),top(-2,-59),top(-7,-66)},lit(skin));
+        cv.polygon({top(-11,-69),top(-10,-78),top(-3,-83),top(9,-81),top(12,-75),top(1,-75),top(-5,-66),top(-8,-61)},lit({93,48,53,255}));
+        cv.polygon({top(-10,-76),top(-7,-82),top(-3,-78),top(3,-86),top(7,-78),top(12,-82),top(12,-74),top(-6,-73)},lit(c.accent));
+        cv.diamond(top(3,-78),2.1f*scale,c.cloth);
+        cv.segment(top(6,-70),top(10,-71),1.2f*scale,outline);
+        cv.diamond(top(-3,-63),1.6f*scale,c.accent);
+    } else if (headVisible) {
         const Vec head=top(raker ? 12.f : 2.f,-67);
         cv.disk(head,13*scale,(wisp ? 13 : 11)*scale,outline);
         cv.polygon({top(-9,-66),top(-7,-77),top(7,-79),top(14,-70),top(15,-63),top(2,-56)},lit(c.plate));
@@ -911,8 +957,9 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
         const auto shield=[&](float x,float y) {
             return top(offhand.x+x*cTilt-y*sTilt,offhand.y+x*sTilt+y*cTilt);
         };
-        const Color rim=blend({177,133,78,255},cream,rebound*.82f);
-        const Color face=blend({42,94,99,255},{100,153,155,255},rebound*.65f);
+        const Color rim=blend(princess ? c.accent : Color{177,133,78,255},cream,rebound*.82f);
+        const Color face=blend(princess ? c.cloth : Color{42,94,99,255},
+                               princess ? c.edge : Color{100,153,155,255},rebound*.65f);
         cv.polygon({shield(-17,-18),shield(0,-23),shield(17,-18),shield(17,4),
                     shield(11,14),shield(0,22),shield(-11,14),shield(-17,4)},outline);
         cv.polygon({shield(-15,-16),shield(0,-20),shield(15,-16),shield(15,4),
@@ -921,8 +968,15 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore) {
                     shield(7,10),shield(0,15),shield(-7,10),shield(-12,3)},face);
         cv.polygon({shield(0,-16),shield(12,-13),shield(12,3),shield(7,10),shield(0,15)},
                     blend(face,outline,.32f));
-        cv.segment(shield(-9,-7),shield(0,-11),2*scale,rim);
-        cv.segment(shield(0,-11),shield(9,-7),2*scale,rim);
+        if (princess) {
+            cv.segment(shield(-8,0),shield(8,0),1.5f*scale,rim);
+            cv.segment(shield(0,-11),shield(0,10),1.5f*scale,rim);
+            cv.segment(shield(-5,-6),shield(5,6),1.4f*scale,rim);
+            cv.segment(shield(5,-6),shield(-5,6),1.4f*scale,rim);
+        } else {
+            cv.segment(shield(-9,-7),shield(0,-11),2*scale,rim);
+            cv.segment(shield(0,-11),shield(9,-7),2*scale,rim);
+        }
         cv.diamond(shield(0,0),4*scale,actor.guard==1 ? teal : rim);
         cv.disk(shield(-12,-13),1.5f,1.5f,cream);
         cv.disk(shield(12,-13),1.5f,1.5f,cream);
@@ -958,7 +1012,7 @@ bool View::ready() const {
     return std::all_of(backdrops.begin(),backdrops.end(),[](auto* value) { return value != nullptr; });
 }
 
-void View::title(int menu, bool hasSave, float time) {
+void View::title(int menu, bool hasSave, Character character, float time) {
     const Canvas cv{renderer};
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     lighthouse(cv,764,374,1.26f,true);
@@ -974,7 +1028,7 @@ void View::title(int menu, bool hasSave, float time) {
     keeper.position={651,477};
     keeper.gait=time*1.8f;
     keeper.facing={-1,0};
-    figure(cv,keeper,0,false);
+    figure(cv,keeper,playerStyle(character),false);
     cv.line({492,477},{930,477},alpha(muted,59));
     cv.frame(22,22,916,496,alpha(moss,100));
     cv.line({52,95},{270,95},moss);
@@ -987,6 +1041,43 @@ void View::title(int menu, bool hasSave, float time) {
         button(cv,53,titleMenuY+i*titleMenuPitch,267,labels[i+(hasSave ? 0 : 1)],menu==i);
     }
     text(cv,{53,494},"ENTER SELECT  /  ARROWS MOVE",1,muted);
+}
+
+void View::characterSelect(int menu, float time) {
+    const Canvas cv{renderer};
+    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
+    atmosphere(cv,time,4);
+    cv.rect(0,0,width,height,alpha(ink,172));
+    cv.frame(22,22,916,496,alpha(moss,100));
+    center(cv,480,53,"CHOOSE YOUR CHARACTER",4,cream);
+    cv.line({characterCardX,95},{width-characterCardX,95},rule);
+
+    for (int i=0;i<static_cast<int>(playableCharacters.size());i++) {
+        const auto character=playableCharacters[i];
+        const bool princess=character==Character::WarPrincess;
+        const bool active=menu==i;
+        const float x=characterCardX+i*characterCardPitch;
+        const float middle=x+characterCardWidth*.5f;
+        const Color accent=princess ? amber : teal;
+        cv.rect(x,characterCardY,characterCardWidth,characterCardHeight,pane);
+        cv.disk({middle,223},85,85,alpha(accent,active ? 25 : 14));
+        cv.disk({middle,223},92,92,alpha(accent,active ? 92 : 51),false);
+        cv.disk({middle,223},95,95,alpha(accent,31),false);
+
+        Fighter preview;
+        preview.position={middle,322};
+        preview.facing={princess ? -1.f : 1.f,0};
+        preview.gait=time*1.7f+i;
+        figure(cv,preview,playerStyle(character),false,2.0f);
+
+        cv.rect(x,339,characterCardWidth,73,active ? blend(pane,accent,.13f) : pane);
+        cv.line({x,339},{x+characterCardWidth,339},active ? accent : rule);
+        center(cv,middle,353,characterName(character),3,active ? accent : cream);
+        center(cv,middle,388,princess ? "FEMALE" : "MALE",1,muted);
+        cv.frame(x,characterCardY,characterCardWidth,characterCardHeight,active ? accent : rule);
+    }
+    button(cv,characterCardX,characterBackY,characterBackWidth,"BACK",false);
+    text(cv,{414,495},"ARROWS / D-PAD MOVE   ENTER / A SELECT   ESC / B BACK",1,muted);
 }
 
 void View::chart(const Expedition& run, int selected, float time) {
@@ -1199,7 +1290,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         }
     }
     struct Layer { const Fighter* fighter; int style; };
-    std::vector<Layer> layers{{&battle.player,0}};
+    std::vector<Layer> layers{{&battle.player,playerStyle(battle.character)}};
     layers.reserve(1 + battle.enemies.size());
     for (const auto& enemy : battle.enemies) layers.push_back({&enemy.body,1+static_cast<int>(enemy.type)});
     std::sort(layers.begin(),layers.end(),[](const Layer& a,const Layer& b) {
@@ -1394,7 +1485,8 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     cv.color(ink);
     SDL_RenderClear(renderer);
     switch (screen) {
-    case Screen::Title: title(menu,hasSave,time); break;
+    case Screen::Title: title(menu,hasSave,expedition.character,time); break;
+    case Screen::CharacterSelect: characterSelect(menu,time); break;
     case Screen::Chart: chart(expedition,selected,time); break;
     case Screen::Chapter: chapter(sites[selected].region); break;
     case Screen::Ending: ending(expedition); break;

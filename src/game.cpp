@@ -272,14 +272,22 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     Expedition entry;
     if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
+    const bool hasCharacter = magic == "TIDEWARD-4";
     if (legacy) {
         if (entry.cleared >= (std::uint64_t{1} << (floodgate + 1))) return false;
-    } else if ((magic != "TIDEWARD-2" && magic != "TIDEWARD-3") || !(file >> entry.blade >> entry.coat)) return false;
-    const bool migrated=magic!="TIDEWARD-3";
+    } else if ((magic != "TIDEWARD-2" && magic != "TIDEWARD-3" && !hasCharacter)
+               || !(file >> entry.blade >> entry.coat)) return false;
+    const bool migrated=legacy || magic=="TIDEWARD-2";
     if (!migrated) {
         int drivenOff;
         if (!(file >> entry.lastSite >> drivenOff) || (drivenOff!=0 && drivenOff!=1)) return false;
         entry.drakeDrivenOff=drivenOff==1;
+    }
+    if (hasCharacter) {
+        int character;
+        if (!(file >> character) || (character!=static_cast<int>(Character::Knight)
+            && character!=static_cast<int>(Character::WarPrincess))) return false;
+        entry.character=static_cast<Character>(character);
     }
     if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > 100
         || entry.flares < 0 || entry.flares > maxFlares || entry.salvage < 0
@@ -326,10 +334,10 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-3\n" << expedition.cleared << ' ' << expedition.health << ' '
+    contents << "TIDEWARD-4\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
-             << expedition.drakeDrivenOff << '\n';
+             << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << '\n';
     return persist(path, contents.str());
 }
 
@@ -356,7 +364,8 @@ bool save(const std::filesystem::path& path, const Options& options) {
 }
 
 Battle::Battle(int site, const Expedition& expedition)
-    : node(site), flares(expedition.flares), rising(expedition.highTide()), blade(expedition.blade), coat(expedition.coat) {
+    : character(expedition.character), node(site), flares(expedition.flares), rising(expedition.highTide()),
+      blade(expedition.blade), coat(expedition.coat) {
     player.position = {275, 348};
     player.health = static_cast<float>(std::max(40, expedition.health));
     if (!expedition.done(node)) courtKey=courtKeyAt(node);
@@ -1073,13 +1082,26 @@ bool selfTest(const std::filesystem::path& directory) {
     }
     if (!load(path,reload) || reload.blade!=1 || reload.health!=78 || reload.lastSite!=4
         || reload.drakeDrivenOff || !reload.drake().hunting || reload.drake().site<0) return false;
+    {
+        std::ofstream previous(path);
+        previous << "TIDEWARD-3\n23 78 1 2 3 1 0 2 0\n";
+    }
+    reload.character=Character::WarPrincess;
+    if (!load(path,reload) || reload.character!=Character::Knight || reload.lastSite!=2) return false;
+    {
+        std::ofstream invalid(path);
+        invalid << "TIDEWARD-4\n1 100 0 2 0 0 0 0 0 2\n";
+    }
+    if (load(path,reload)) return false;
+    run.character=Character::WarPrincess;
     if (!run.upgrade(Gear::Blade) || run.upgrade(Gear::Coat)) return false;
     for (const int node : {9,12,10,13,16,17,18,21,19,22,25,26}) {
         if (!run.reachable(node)) return false;
         run.complete(node, 25, 0);
     }
     if (!save(path, run) || !load(path, reload) || !reload.done(tideheart) || reload.done(finalNode)
-        || reload.activeRegion()!=3 || !reload.reachable(27) || reload.reachable(finalNode)) return false;
+        || reload.activeRegion()!=3 || !reload.reachable(27) || reload.reachable(finalNode)
+        || reload.character!=Character::WarPrincess) return false;
     for (const int node : {27,30,28,31,34,mirrorWarden}) {
         if (!run.reachable(node)) return false;
         run.complete(node,25,0);

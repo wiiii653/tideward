@@ -31,6 +31,8 @@ enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa,
 enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
 enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat };
+enum class Character { Knight = 0, WarPrincess = 1 };
+constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess};
 enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
@@ -97,6 +99,7 @@ struct Expedition {
     int blade = 0, coat = 0;
     int lastSite = 0;
     bool drakeDrivenOff = false;
+    Character character = Character::Knight;
 
     bool done(int node) const;
     bool reachable(int node) const;
@@ -173,6 +176,7 @@ struct Stain {
 };
 
 struct Battle {
+    Character character;
     Fighter player;
     std::vector<Enemy> enemies;
     std::vector<Surge> surges;

@@ -29,6 +29,12 @@ Look for key icons on the regional charts. The Copper, Cinder, Pearl, and Ivory 
 
 The game generates its artwork and audio at startup. It runs offline.
 
+### Choose your character
+
+Select **New Expedition** to play as the **Knight** (male) or the **War Princess** (female). Both use the same controls, combat moves, and upgrade paths. Your choice is saved with the expedition, and earlier saves continue as the Knight. If you already have a checkpoint, confirm again on the character screen to replace it.
+
+Select **Training** to try either character without affecting your expedition. Use the arrow keys or D-pad to move between characters and Enter or A to select, or click a character card.
+
 ### Storm Drake
 
 After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. Move out of the marked fire lane before it ignites.

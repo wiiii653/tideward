@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tideward VERSION 1.7.0 LANGUAGES CXX)
+project(Tideward VERSION 1.8.0 LANGUAGES CXX)
 
 find_package(SDL2 2.0.18 REQUIRED CONFIG)
 add_executable(tideward WIN32

@@ -11,12 +11,19 @@ namespace tideward {
 constexpr int width = 960;
 constexpr int height = 540;
 
-enum class Screen { Title, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings };
+enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings };
 constexpr int firstChartTexture = 11;
 constexpr int chartTabWidth = 133;
 constexpr int chartTabX = 25;
 constexpr int titleMenuY = 280;
 constexpr int titleMenuPitch = 40;
+constexpr int characterCardX = 192;
+constexpr int characterCardY = 114;
+constexpr int characterCardWidth = 276;
+constexpr int characterCardHeight = 298;
+constexpr int characterCardPitch = 300;
+constexpr int characterBackY = 480;
+constexpr int characterBackWidth = 112;
 constexpr int settingsRowY = 155;
 constexpr int settingsRowPitch = 47;
 enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Back, Count };
@@ -35,7 +42,8 @@ public:
 private:
     SDL_Renderer* renderer;
     std::array<SDL_Texture*, firstChartTexture + regionCount> backdrops{};
-    void title(int menu, bool hasSave, float time);
+    void title(int menu, bool hasSave, Character character, float time);
+    void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time);
     void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse);
     void banner(Screen overlay, const Battle& battle, int menu, bool practice, bool replay);

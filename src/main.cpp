@@ -61,7 +61,7 @@ private:
     Screen settingsReturn = Screen::Title;
     Expedition expedition;
     std::unique_ptr<Battle> battle;
-    bool hasSave = false, confirmingNew = false, replay = false;
+    bool hasSave = false, confirmingNew = false, choosingTraining = false, replay = false;
     int selected = 1, menu = 0, lesson = -1;
     float time = 0, pulse = 0, noticeTime = 0;
     std::string notice;
@@ -75,13 +75,15 @@ private:
     void navigate(Vec direction);
     void changeMenu(int offset);
     void selectRegion(int region);
-    void practice(int step);
+    void practice(int step, Character character);
     void openSettings();
     void changeSetting(Setting setting, int amount);
     void persistOptions();
 };
 
 void Game::setScreen(Screen next) {
+    if (confirmingNew) noticeTime=0;
+    confirmingNew=false;
     screen=next;
     menu=0;
     actions={};
@@ -135,10 +137,12 @@ void Game::changeSetting(Setting setting, int amount) {
     persistOptions();
 }
 
-void Game::practice(int step) {
+void Game::practice(int step, Character character) {
     lesson=step;
     replay=false;
-    battle=std::make_unique<Battle>(1,Expedition{});
+    Expedition supplies;
+    supplies.character=character;
+    battle=std::make_unique<Battle>(1,supplies);
     battle->flares=0;
     if (step>=3) {
         auto& sentry=battle->enemies.front().body;
@@ -218,6 +222,7 @@ void Game::navigate(Vec direction) {
 
 void Game::changeMenu(int offset) {
     const int size=screen==Screen::Title ? (hasSave ? 5 : 4)
+        : screen==Screen::CharacterSelect ? static_cast<int>(playableCharacters.size())
         : screen==Screen::Settings ? static_cast<int>(Setting::Count)
         : screen==Screen::Paused ? 3 : screen==Screen::Victory ? 1 : 2;
     if (size>1) {
@@ -237,21 +242,28 @@ void Game::advance() {
             running=false;
         } else if (menu==(hasSave ? 3 : 2)) {
             openSettings();
-        } else if (menu==(hasSave ? 2 : 1)) {
-            practice(0);
         } else if (hasSave && menu==0) {
             selectRegion(expedition.activeRegion());
             setScreen(expedition.done(finalNode) ? Screen::Ending : Screen::Chart);
+        } else {
+            choosingTraining=menu==(hasSave ? 2 : 1);
+            noticeTime=0;
+            setScreen(Screen::CharacterSelect);
+            if (choosingTraining && expedition.character==Character::WarPrincess) menu=1;
+        }
+        break;
+    case Screen::CharacterSelect:
+        if (choosingTraining) {
+            practice(0,playableCharacters[menu]);
         } else if (!hasSave || confirmingNew) {
             expedition={};
+            expedition.character=playableCharacters[menu];
             selected=1;
-            confirmingNew=false;
-            noticeTime=0;
             setScreen(Screen::Chart);
             checkpoint();
         } else {
             confirmingNew=true;
-            say("PRESS ENTER AGAIN TO START OVER");
+            say("CONFIRM AGAIN TO REPLACE YOUR EXPEDITION");
         }
         break;
     case Screen::Chart:
@@ -328,13 +340,9 @@ void Game::key(Key key) {
         if (screen==Screen::Settings) setScreen(settingsReturn);
         else if (screen==Screen::Field) setScreen(Screen::Paused);
         else if (screen==Screen::Paused) setScreen(Screen::Field);
-        else if (screen==Screen::Chart || screen==Screen::Ending) setScreen(Screen::Title);
+        else if (screen==Screen::Chart || screen==Screen::Ending || screen==Screen::CharacterSelect) setScreen(Screen::Title);
         else if (screen==Screen::Victory || screen==Screen::Chapter) advance();
         else if (screen==Screen::Defeat) setScreen(Screen::Chart);
-        else if (confirmingNew) {
-            confirmingNew=false;
-            noticeTime=0;
-        }
         return;
     }
     if (screen==Screen::Field) {
@@ -351,6 +359,10 @@ void Game::key(Key key) {
     if (screen==Screen::Settings && (key==Key::Left || key==Key::Right)) {
         if (menu!=static_cast<int>(Setting::Back))
             changeSetting(static_cast<Setting>(menu),key==Key::Left ? -1 : 1);
+        return;
+    }
+    if (screen==Screen::CharacterSelect && (key==Key::Left || key==Key::Right)) {
+        changeMenu(key==Key::Left ? -1 : 1);
         return;
     }
     if (screen==Screen::Chart) {
@@ -392,14 +404,18 @@ void Game::click(Vec p) {
     if (screen==Screen::Title) {
         const int count=hasSave ? 5 : 4;
         for (int i=0;i<count;i++) if (hit(53,titleMenuY+i*titleMenuPitch,267,35)) {
-            if (menu!=i && confirmingNew) {
-                confirmingNew=false;
-                noticeTime=0;
-            }
             menu=i;
             advance();
             return;
         }
+    } else if (screen==Screen::CharacterSelect) {
+        for (int i=0;i<static_cast<int>(playableCharacters.size());i++) {
+            if (!hit(characterCardX+i*characterCardPitch,characterCardY,characterCardWidth,characterCardHeight)) continue;
+            if (menu!=i) changeMenu(i-menu);
+            advance();
+            return;
+        }
+        if (hit(characterCardX,characterBackY,characterBackWidth,35)) key(Key::Back);
     } else if (screen==Screen::Settings) {
         for (int i=0;i<static_cast<int>(Setting::Count);i++) {
             if (!hit(235,settingsRowY+i*settingsRowPitch,490,35)) continue;
@@ -468,7 +484,7 @@ void Game::update(Input input) {
         if (event==Event::Flare) pulse=.92f;
         if (lesson==1 && event==Event::Parry) lesson=2;
         if (lesson==2 && event==Event::Riposte) {
-            practice(3);
+            practice(3,battle->character);
             return;
         }
     }
@@ -477,7 +493,7 @@ void Game::update(Input input) {
         if (lesson==3 && battle->bestChain>=3) lesson=4;
         if (battle->aftermath>=.80f) {
             if (battle->won && lesson==4) setScreen(Screen::Victory);
-            else practice(lesson==2 ? 1 : lesson);
+            else practice(lesson==2 ? 1 : lesson,battle->character);
         }
         return;
     }
@@ -652,7 +668,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.key(Key::Confirm);
     game.key(Key::Back);
     game.click({65,titleMenuY+titleMenuPitch+16});
-    if (game.screen!=Screen::Field) return false;
+    if (game.screen!=Screen::CharacterSelect) return false;
+    keyboard(game,SDLK_RETURN);
+    if (game.screen!=Screen::Field || game.encounter()->character!=Character::Knight) return false;
     game.draw();
     if (!frame("training.bmp")) return false;
     Input guard;
@@ -698,11 +716,21 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (!frame("chain.bmp")) return false;
     game.key(Key::Confirm);
     game.key(Key::Confirm);
+    if (game.screen!=Screen::CharacterSelect || std::filesystem::exists(checkpoint)) return false;
+    controller(game,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    game.draw();
+    if (!frame("character-select.bmp")) return false;
+    const Vec princessCard{characterCardX+characterCardPitch+20,characterCardY+20};
+    game.click(princessCard);
     if (game.screen!=Screen::Chart) return false;
+    Expedition starting;
+    if (!load(checkpoint,starting) || starting.character!=Character::WarPrincess) return false;
     game.draw();
     if (!frame("chart.bmp")) return false;
     game.key(Key::Confirm);
-    if (game.screen!=Screen::Field) return false;
+    if (game.screen!=Screen::Field || game.encounter()->character!=Character::WarPrincess) return false;
+    game.draw();
+    if (!frame("war-princess.bmp")) return false;
     for (int i=0;i<88;i++) {
         Input input;
         input.move={1,0};
@@ -757,6 +785,11 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.draw();
     if (!frame("result.bmp")) return false;
     game.key(Key::Confirm);
+    Game continued(view,sound,checkpoint);
+    continued.key(Key::Confirm);
+    if (continued.screen!=Screen::Chart) return false;
+    continued.key(Key::Confirm);
+    if (continued.screen!=Screen::Field || continued.encounter()->character!=Character::WarPrincess) return false;
     const auto cross=[&](int node) {
         if (game.screen!=Screen::Chart) return false;
         Expedition state;
@@ -830,7 +863,8 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.click(sites[1].chart);
     game.key(Key::Confirm);
     if (game.screen!=Screen::Field || game.encounter()->node!=1
-        || game.encounter()->player.health!=100 || game.encounter()->flares!=2) return false;
+        || game.encounter()->player.health!=100 || game.encounter()->flares!=2
+        || game.encounter()->character!=Character::WarPrincess) return false;
     if (!finish(game)) return false;
     game.draw();
     if (!frame("replay.bmp")) return false;
@@ -838,7 +872,36 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     Expedition afterReplay;
     if (game.screen!=Screen::Chart || !load(checkpoint,afterReplay) || afterReplay.cleared!=complete.cleared
         || afterReplay.crossings!=complete.crossings || afterReplay.health!=complete.health
-        || afterReplay.salvage!=complete.salvage || afterReplay.flares!=complete.flares) return false;
+        || afterReplay.salvage!=complete.salvage || afterReplay.flares!=complete.flares
+        || afterReplay.character!=Character::WarPrincess) return false;
+
+    game.key(Key::Back);
+    game.click({65,titleMenuY+2*titleMenuPitch+16});
+    if (game.screen!=Screen::CharacterSelect) return false;
+    controller(game,SDL_CONTROLLER_BUTTON_A);
+    if (game.screen!=Screen::Field || game.encounter()->character!=Character::WarPrincess) return false;
+    for (int i=0;i<10;i++) game.update(guard);
+    game.draw();
+    if (!frame("war-princess-shield.bmp")) return false;
+    game.key(Key::Back);
+    game.key(Key::Down);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Title) return false;
+
+    const Vec newExpedition{65,titleMenuY+titleMenuPitch+16};
+    game.click(newExpedition);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::CharacterSelect) return false;
+    game.click(princessCard);
+    if (game.screen!=Screen::CharacterSelect) return false;
+    game.click({characterCardX+10,characterBackY+10});
+    if (game.screen!=Screen::Title || !load(checkpoint,afterReplay) || afterReplay.cleared!=complete.cleared
+        || afterReplay.character!=Character::WarPrincess) return false;
+    game.click(newExpedition);
+    game.key(Key::Confirm);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Chart || !load(checkpoint,starting) || starting.crossings!=0
+        || starting.character!=Character::Knight) return false;
 
     const auto drakeCheckpoint=folder.path/"drake-expedition.dat";
     Expedition scout;
