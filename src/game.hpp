@@ -134,7 +134,7 @@ struct Input {
 struct Fighter {
     Vec position, facing{1, 0}, aim{1, 0}, recoil;
     float health = 100, maxHealth = 100;
-    Action action = Action::Idle;
+    Action action = Action::Idle, previousAction = Action::Idle;
     float timer = 0, guard = 0, flash = 0, cooldown = 0;
     float gait = 0, pace = 0, fall = 0, windup = 0;
     float warningReach = 72, warningCone = .38f;

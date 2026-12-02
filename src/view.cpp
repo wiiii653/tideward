@@ -504,8 +504,12 @@ constexpr std::array<Costume,8> costumes{{
 }};
 constexpr int drakeStyle=1+static_cast<int>(EnemyType::Drake);
 constexpr int princessStyle=drakeStyle+1;
+constexpr int wardenStyle=princessStyle+1;
 constexpr Costume princessCostume{
-    {148,47,83,255}, {65,34,65,255}, {161,138,172,255}, {236,213,225,255}, {255,195,99,255}, 1.10f
+    {166,51,85,255}, {65,34,65,255}, {181,147,177,255}, {244,218,217,255}, {255,199,105,255}, 1.10f
+};
+constexpr Costume wardenCostume{
+    {43,73,112,255}, {29,36,64,255}, {137,167,196,255}, {216,244,249,255}, {157,216,253,255}, 1.53f
 };
 
 int playerStyle(Character character) { return character==Character::WarPrincess ? princessStyle : 0; }
@@ -523,14 +527,27 @@ struct Pose {
     float bend=0, drop=0, blade=-.83f;
 };
 
-Pose pose(const Fighter& fighter, float stride) {
+Pose blendPose(const Pose& a, const Pose& b, float t) {
+    return {interpolate(a.hand,b.hand,t),a.bend+(b.bend-a.bend)*t,a.drop+(b.drop-a.drop)*t,
+            a.blade+(b.blade-a.blade)*t};
+}
+
+Pose pose(const Fighter& fighter, float stride, int style) {
     Pose p;
     p.hand.x-=stride*.37f;
+    p.hand.y+=stride*.1f;
     p.bend=fighter.pace*4;
+    const Pose enemyCoil=style==1 ? Pose{{-22,-30},-12,16,-2.62f}
+        : style==3 ? Pose{{-10,-49},-7,-11,-1.62f}
+        : style==7 ? Pose{{-23,-65},-16,-5,-2.91f}
+        : Pose{{-18,-71},-12,9,-2.78f};
+    const Pose enemyHit=style==1 ? Pose{{46,-34},22,14,.08f}
+        : style==3 ? Pose{{44,-51},13,4,.02f}
+        : style==7 ? Pose{{44,-43},19,8,.44f}
+        : Pose{{38,-35},13,10,.64f};
     if (fighter.action==Action::Idle && fighter.shieldRaise>0) {
-        const float raised=ease(fighter.shieldRaise);
-        return {interpolate(p.hand,{10,-47},raised),
-                p.bend+(-5-p.bend)*raised,5*raised,p.blade+(-1.32f-p.blade)*raised};
+        const float rebound=fighter.shieldImpact;
+        return blendPose(p,{{10-6*rebound,-47},-5-8*rebound,5+5*rebound,-1.32f},ease(fighter.shieldRaise));
     }
     switch (fighter.action) {
     case Action::Light:
@@ -540,45 +557,43 @@ Pose pose(const Fighter& fighter, float stride) {
         const auto& attack=*attackProfile(fighter.action);
         const bool reverse=fighter.action==Action::Crosscut;
         const bool finisher=fighter.action==Action::Finisher;
-        const float start=attack.heavy ? .10f : .038f;
+        const float start=attack.impact*(attack.heavy ? .69f : .49f);
         const Vec coil=reverse ? Vec{-9,-27} : Vec{-13,finisher ? -85.f : attack.heavy ? -70.f : -49.f};
         const Vec end=reverse ? Vec{41,-54} : Vec{finisher ? 53.f : attack.heavy ? 48.f : 34.f,attack.heavy ? -33.f : -43.f};
-        const float wind=reverse ? 2.65f : -2.83f;
-        const float edge=reverse ? -1.32f : finisher ? .82f : .43f;
-        if (fighter.timer<start) {
-            const float t=ease(fighter.timer/start);
-            return {interpolate(p.hand,coil,t),-9*t,4*t,p.blade+(wind-p.blade)*t};
-        }
-        const float swing=ease((fighter.timer-start)/(attack.impact+.055f-start));
-        const float reset=ease((fighter.timer-attack.impact-.055f)/(attack.recovery-attack.impact-.055f));
-        const auto hand=interpolate(coil,end,swing);
-        return {interpolate(hand,p.hand,reset),(-9+24*swing)*(1-reset),4*swing*(1-reset),
-                (wind+(edge-wind)*swing)*(1-reset)+p.blade*reset};
+        const Pose anticipation{coil,-(attack.heavy ? 14.f : 8.f),attack.heavy ? 7.f : 3.f,reverse ? 2.65f : -2.83f};
+        const Pose contact{end,attack.heavy ? 18.f : 11.f,attack.heavy ? 11.f : 4.f,
+                           reverse ? -1.32f : finisher ? .91f : .42f};
+        const float reachEnd=attack.impact+.018f;
+        if (fighter.timer<start) return blendPose(p,anticipation,ease(fighter.timer/start));
+        if (fighter.timer<attack.activeEnd)
+            return blendPose(anticipation,contact,ease((fighter.timer-start)/(reachEnd-start)));
+        return blendPose(contact,p,ease((fighter.timer-attack.activeEnd)/(attack.recovery-attack.activeEnd)));
     }
     case Action::Lunge: {
-        const float t=ease((fighter.timer-.07f)/.16f);
-        const float settle=ease((fighter.timer-.28f)/.26f);
-        return {interpolate(interpolate({3,-38},{56,-42},t),p.hand,settle),
-                (-4+28*t)*(1-settle),8*t*(1-settle),p.blade*settle-.08f*(1-settle)};
+        const auto& attack=*attackProfile(fighter.action);
+        const Pose coil{{0,-42},-9,9,-.15f}, thrust{{57,-47},25,10,-.04f};
+        const float start=attack.impact*.64f;
+        if (fighter.timer<start) return blendPose(p,coil,ease(fighter.timer/start));
+        if (fighter.timer<attack.activeEnd)
+            return blendPose(coil,thrust,ease((fighter.timer-start)/(attack.impact+.014f-start)));
+        return blendPose(thrust,p,ease((fighter.timer-attack.activeEnd)/(attack.recovery-attack.activeEnd)));
     }
     case Action::Windup: {
-        const float t=ease(fighter.windup);
-        return {interpolate(p.hand,{-18,-64},t),-11*t,7*t,-.83f-1.95f*t};
+        return blendPose(p,enemyCoil,ease(fighter.windup));
     }
     case Action::Strike: {
-        const float t=ease(fighter.timer/.10f);
-        return {interpolate({-18,-64},{37,-40},t),-11+22*t,8, -2.78f+3.15f*t};
+        return blendPose(enemyCoil,enemyHit,ease(.64f+fighter.timer/.14f));
     }
     case Action::Recover: {
-        const float t=ease(fighter.timer/.25f);
-        return {interpolate({37,-40},p.hand,t),11*(1-t),8*(1-t),.37f-1.2f*t};
+        return fighter.previousAction==Action::Strike
+            ? blendPose(enemyHit,p,ease(fighter.timer/.36f)) : p;
     }
     case Action::Dodge: {
         const float tuck=std::sin(pi*std::clamp(fighter.timer/.25f,0.f,1.f));
-        return {{14,-32},16*tuck,26*tuck,-.41f};
+        return blendPose(p,{{10,-27},20,26,-.37f},tuck);
     }
     case Action::Stagger:
-        return {{12,-32},-17*(1-ease(fighter.timer/.33f)),10,-1.45f};
+        return blendPose({{8,-27},-23,13,-1.65f},p,ease(fighter.timer/.29f));
     default:
         return p;
     }
@@ -651,7 +666,8 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
     const auto at=[&](float a,float r) {
         return fighter.position+Vec{std::cos(a)*r,-32+std::sin(a)*r*.57f};
     };
-    const float fade=attack && fighter.timer<=attack->activeEnd ? 1.f : 1-since/.15f;
+    const float active=attack ? attack->activeEnd-attack->impact : .032f;
+    const float fade=1-ease((since-active)/(.15f-active));
     const Color hue=fighter.charged ? teal : fighter.action==Action::Finisher ? amber : player ? cream : coral;
     if (fighter.action==Action::Lunge) {
         const Vec tip=at(angle,length);
@@ -660,6 +676,7 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
         const Vec origin=at(angle,18);
         cv.polygon({origin+side*spread,tip,origin-side*spread},alpha(hue,static_cast<Uint8>(125*fade)));
         cv.segment(origin,tip,2,alpha(hue,static_cast<Uint8>(236*fade)));
+        cv.segment(interpolate(origin,tip,.54f),tip,1,alpha(cream,static_cast<Uint8>(237*fade)));
         return;
     }
     const bool wide=fighter.action==Action::Crosscut || fighter.action==Action::Finisher;
@@ -671,7 +688,11 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
         const auto edge=alpha(hue,static_cast<Uint8>(218*fade));
         cv.polygon({at(a,r-thickness),at(a,r),at(a+step,r),at(a+step,r-thickness*.85f)},
                    alpha(hue,static_cast<Uint8>(83*fade)));
+        cv.polygon({at(a,r-thickness*.46f),at(a,r),at(a+step,r),at(a+step,r-thickness*.40f)},
+                   alpha(hue,static_cast<Uint8>(77*fade)));
         cv.segment(at(a,r),at(a+step,r),2.f,edge);
+        const float shine=std::max(0.f,1-std::abs(i-(4+since*34))/4);
+        cv.line(at(a,r-1),at(a+step,r-1),alpha(cream,static_cast<Uint8>(184*fade*shine)));
     }
 }
 
@@ -761,36 +782,56 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const bool dead=actor.health<=0;
     const float fall=dead ? ease(actor.fall/.43f) : 0;
     const float face=actor.facing.x<0 ? -1.f : 1.f;
-    const float pulse=std::sin(actor.gait*.74f);
-    const float stride=actor.pace*std::sin(actor.gait);
-    const float flap=(1-fall)*(pulse*(5+14*actor.pace)+(fire ? 10 : 0));
+    const float pulse=std::sin(actor.gait*.74f)*(1-fall);
+    const float stride=actor.pace*std::cos(actor.gait)*(1-fall);
+    const float charge=fire ? ease(fire->age/fire->warning()) : 0;
+    const float flap=(1-fall)*(pulse*(5+14*actor.pace)+13*charge);
     float lean=0, lift=0, jaw=2;
     if (fire) {
-        const bool firing=fire->age>=fire->warning();
-        const float charge=ease(fire->age/fire->warning());
-        lean=firing ? 16.f : -11*charge;
-        lift=firing ? -1.f : -9*charge;
-        jaw=firing ? 17.f : 3+7*charge;
+        const float shot=ease((fire->age-fire->warning()+.035f)/.075f);
+        const float falloff=ease((fire->age-fire->warning()-.18f)/.27f);
+        lean=(-11*charge+27*shot)*(1-falloff);
+        lift=(-9*charge+8*shot)*(1-falloff);
+        jaw=2+(8*charge+9*shot)*(1-falloff);
     } else if (actor.action==Action::Strike) {
-        lean=16;
-        jaw=8;
+        const float hit=ease(.45f+actor.timer/.085f);
+        lean=-10+26*hit;
+        jaw=3+9*hit;
     } else if (actor.action==Action::Windup) {
-        lean=-10*actor.windup;
+        lean=-10*ease(actor.windup);
+        lift=-6*ease(actor.windup);
+    } else if (actor.action==Action::Recover && actor.previousAction==Action::Strike) {
+        const float remaining=1-ease(actor.timer/.38f);
+        lean=16*remaining;
+        jaw=2+10*remaining;
     }
-    const auto joint=[&](float x,float y) { return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)}; };
+    const float bob=-3.7f*std::abs(std::sin(actor.gait))*actor.pace+1.6f*pulse;
+    const auto joint=[&](float x,float y) {
+        const float weight=std::clamp((-y-8)/55,0.f,1.f);
+        return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)+bob*weight};
+    };
     const auto head=[&](float x,float y) { return joint(x+lean,y+lift); };
     const auto lit=[&](Color color) { return blend(color,cream,std::min(.28f,actor.flash)); };
     const Color hide=lit({45,83,98,255}), scale=lit({68,117,131,255}), edge{141,187,172,255};
     const Color shadow{27,49,65,255}, bone{177,180,143,255};
 
-    cv.disk(joint(-11,3),83,14,alpha(outline,185));
+    cv.disk(joint(-11,3),88,17,alpha(outline,89));
+    cv.disk(joint(-11,3),73,10,alpha(outline,170));
     warningArc(cv,actor);
-    cv.segment(joint(-25,-39),joint(-69,-31+4*pulse),18,outline);
-    cv.segment(joint(-69,-31+4*pulse),joint(-106,-24+6*pulse),13,outline);
-    cv.segment(joint(-106,-24+6*pulse),joint(-132,-35+8*pulse),8,outline);
-    cv.segment(joint(-25,-40),joint(-69,-32+4*pulse),12,hide);
-    cv.segment(joint(-69,-32+4*pulse),joint(-106,-25+6*pulse),8,scale);
-    cv.polygon({joint(-107,-23+6*pulse),joint(-125,-40+8*pulse),joint(-141,-44+8*pulse),joint(-130,-29+8*pulse)},scale);
+    Vec tail=joint(-29,-40);
+    for (int i=1;i<=7;++i) {
+        const float t=i/7.f;
+        const float curl=std::sin(actor.gait*.74f-i*.61f)*(1-fall);
+        const Vec tip=joint(-29-14.4f*i,-39+24*t-19*t*t*t+curl*(3+11*t));
+        const float thickness=17-13*t;
+        cv.segment(tail,tip,thickness+3,outline);
+        cv.segment(tail,tip,thickness,hide);
+        cv.segment(interpolate(tail,tip,.23f)+Vec{0,-2},tip+Vec{0,-2},thickness*.42f,scale);
+        if (i>1) cv.polygon({tail+Vec{-3*face,1},tail+Vec{-8*face,-10+t*3},tip+Vec{4*face,2}},edge);
+        tail=tip;
+    }
+    cv.polygon({tail+Vec{7*face,1},tail+Vec{-12*face,-12},tail+Vec{-6*face,2},tail+Vec{-14*face,8}},outline);
+    cv.polygon({tail+Vec{4*face,0},tail+Vec{-9*face,-8},tail+Vec{-6*face,3}},edge);
     for (int i=0;i<4;i++) {
         const float x=-74-i*11.f, y=-34+i*2.f+5*pulse;
         cv.polygon({joint(x+6,y),joint(x-3,y-9+i),joint(x-7,y+3)},edge);
@@ -807,7 +848,18 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
             cv.line(notch,tips[i+1],outline);
         }
         cv.polygon({wrist,tips.back(),root},blend(membrane,shadow,.4f));
-        for (const Vec tip : tips) cv.segment(wrist,tip,2.7f,rib);
+        for (std::size_t i=0;i<tips.size();++i) {
+            const Vec tip=tips[i];
+            const Vec knuckle=interpolate(wrist,tip,.53f)+Vec{2*face,-3*(1-fall)};
+            cv.segment(wrist,knuckle,3.8f,outline);
+            cv.segment(wrist,knuckle,2.4f,rib);
+            cv.segment(knuckle,tip,1.8f,rib);
+            if (i+1<tips.size()) {
+                const Vec next=tips[i+1];
+                cv.segment(knuckle,interpolate(tip,next,.29f),1.2f,alpha(rib,130));
+                cv.line(interpolate(wrist,tip,.36f),interpolate(tip,next,.5f),alpha(rib,78));
+            }
+        }
         cv.segment(root,wrist,11,outline);
         cv.segment(root,wrist,6,rib);
     };
@@ -840,6 +892,11 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
         cv.polygon({joint(x,y),joint(x-9,y-12+i*.6f),joint(x+8,y+2)},edge);
         cv.segment(joint(x+4,-48),joint(x-3,-31+i*.25f),3,hide);
     }
+    for (int i=0;i<7;++i) {
+        const float x=-36+i*8.f, y=-34-3*std::sin(i*.67f);
+        cv.polygon({joint(x-5,y-5),joint(x+1,y-7),joint(x+5,y-2),joint(x+1,y+1)},hide);
+        cv.line(joint(x-4,y-5),joint(x+1,y-7),edge);
+    }
     leg(-35,-stride*18,false);
     leg(20,stride*21,false);
     wing(joint(17,-60),joint(-23,-109-flap),
@@ -862,25 +919,30 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     cv.polygon({head(74,-66),head(79,-67),head(77,-62+std::min(jaw,6.f))},bone);
     cv.polygon({head(86,-68),head(91,-69),head(88,-65+std::min(jaw,5.f))},bone);
     cv.segment(head(66,-77),head(76,-77),3,fire ? fireCore : amber);
+    cv.line(head(70,-81),head(81,-78),edge);
+    cv.line(head(77,-75),head(87,-73),scale);
+    cv.disk(head(72,-77),1.35f,1.35f,fire ? cream : outline);
     cv.disk(head(88,-73),2,2,outline);
     if (!dead) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f) {
     const bool princess=style==princessStyle;
-    const bool player=style==0 || princess, raker=style==1, shell=style==2 || style==5, wisp=style==3;
-    const bool keeper=style==4 || style==6;
+    const bool knight=style==0, raker=style==1, bulwark=style==2, wisp=style==3;
+    const bool drowned=style==4, regent=style==5, tideheart=style==6, warden=style==wardenStyle;
+    const bool keeper=drowned || tideheart, shell=bulwark || regent || warden, player=knight || princess;
     const bool gorgon=style==7;
     const bool dead=actor.health<=0;
     const bool warning=actor.action==Action::Windup && !dead;
     const float collapse=dead ? ease(actor.fall/.43f) : 0;
-    const auto& c=princess ? princessCostume : costumes[style];
+    const auto& c=princess ? princessCostume : warden ? wardenCostume : costumes[style];
     const float scale=c.scale*size;
     const float front=actor.facing.x<0 ? -1.f : 1.f;
-    const float stride=actor.pace*std::sin(actor.gait);
-    const float floatHeight=wisp ? 12+5*std::sin(actor.gait*.8f) : 0;
-    const auto p=pose(actor,stride*25);
-    const float bounce=std::sin(actor.gait*2)*actor.pace*2.f+(1-actor.pace)*std::sin(actor.gait)*1.4f;
+    const float pace=actor.pace*(1-collapse);
+    const float stride=pace*std::cos(actor.gait);
+    const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
+    const auto p=pose(actor,stride*25,style);
+    const float bounce=-pace*std::abs(std::sin(actor.gait))*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
     const bool rolling=!dead && actor.action==Action::Dodge;
     const float roll=rolling ? ease(actor.timer/.25f) : 0;
@@ -903,12 +965,17 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     const auto limb=[&](Vec from,Vec bend,Vec end,float width) {
         cv.segment(from,bend,width+3,outline); cv.segment(bend,end,width+3,outline);
         cv.segment(from,bend,width,lit(c.shade)); cv.segment(bend,end,width-2,lit(c.cloth));
+        cv.segment(interpolate(from,bend,.19f),interpolate(from,bend,.79f),width*.29f,lit(c.cloth));
+        cv.disk(bend,width*.25f,width*.25f,lit(c.plate));
+        cv.segment(interpolate(bend,end,.25f),interpolate(bend,end,.69f),width*.25f,lit(c.plate));
     };
     if (rolling) {
         for (int i=3;i>0;i--)
             cv.disk(actor.position-actor.aim*(i*16.f)+Vec{0,3},27-i*4.f,5,alpha(moss,27-i*4));
     }
-    cv.disk(actor.position+Vec{19*collapse*fallSide,3},29*scale+14*collapse,8*scale,alpha(outline,171));
+    const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
+    cv.disk(shadow,35*scale+14*collapse,10*scale,alpha(outline,68));
+    cv.disk(shadow,27*scale+14*collapse,6*scale,alpha(outline,wisp ? 112 : 174));
     if (dead && wisp && collapse>.78f) {
         cv.disk(actor.position,20,6,alpha(c.accent,65),false);
         return;
@@ -917,47 +984,68 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         warningArc(cv,actor);
         cv.disk(actor.position,29*scale,10*scale,alpha(coral,147),false);
     }
-    const float flutter=(5*std::sin(actor.gait*1.4f)+8*actor.pace)*(1-collapse);
+    const float clothPhase=actor.gait*1.28f;
+    const float flutter=(6*std::sin(clothPhase)+9*pace+.38f*p.bend)*(1-collapse);
     if (princess) {
         cv.polygon({top(-19,-56),top(3,-53),joint(7,-14),joint(-20-flutter,-6),joint(-36-flutter,-16)},outline);
         cv.polygon({top(-17,-54),top(0,-51),joint(3,-16),joint(-20-flutter,-9),joint(-32-flutter,-17)},lit(c.cloth));
         cv.polygon({top(-17,-54),top(-10,-52),joint(-12-flutter,-17),joint(-32-flutter,-17)},lit(c.shade));
         cv.segment(joint(-31-flutter,-17),joint(-20-flutter,-9),1.6f*scale,c.accent);
         cv.segment(joint(-20-flutter,-9),joint(3,-16),1.6f*scale,c.accent);
-    } else if (player || keeper || wisp) {
+    } else if (knight) {
+        const float tip=-43-flutter, hem=-14-3*std::cos(clothPhase)-2*pace;
+        cv.polygon({top(-17,-60),top(3,-53),joint(-8,-26),joint(tip+19,hem-4),
+                    joint(tip,hem),joint(tip+12,-35)},outline);
+        cv.polygon({top(-17,-56),top(-3,-53),joint(-11,-28),joint(tip+18,hem-6),joint(tip+4,hem-4)},lit(c.cloth));
+        cv.polygon({top(-16,-55),top(-9,-54),joint(tip+18,hem-6),joint(tip+4,hem-4)},lit(c.shade));
+        cv.segment(joint(tip+6,hem-5),joint(tip+20,hem-7),1.6f*scale,lit(c.edge));
+    } else if (keeper || wisp) {
         const float tail=wisp ? 7.f : keeper ? 14.f : 2.f;
         for (int i=0;i<3;i++) {
             const float x=-20+i*11.f, y=-11+i*3.f;
             cv.polygon({top(x,-56),top(x+14,-53),joint(x+9,y),joint(x-flutter*.84f,y+tail),
                         joint(x-11-flutter,y-12)},i%2==0 ? c.shade : c.cloth);
-            cv.line(top(x+4,-50),joint(x-3-flutter*.7f,y+tail-4),alpha(c.edge,100));
+            cv.line(top(x+4,-50),joint(x-3-flutter*.7f,y+tail-4),alpha(c.edge,137));
         }
     }
     if (gorgon) {
         Vec previous=top(-7,-33);
-        for (int i=1;i<=9;i++) {
-            const Vec end=joint(-5-i*5.2f,-27+i*3.4f+std::sin(actor.gait+i*.65f)*9);
-            const float width=23-i*1.95f;
+        for (int i=1;i<=11;i++) {
+            const float wave=std::sin(actor.gait*.92f-i*.61f)*(6+5*pace)*(1-collapse);
+            const Vec end=joint(-5-i*5.45f,-27+i*2.85f+wave);
+            const float width=24-i*1.82f;
             cv.segment(previous,end,width+3,outline);
-            cv.segment(previous,end,width,lit(c.cloth));
-            cv.segment(interpolate(previous,end,.42f),end,width*.42f,lit(c.plate));
+            cv.segment(previous,end,width,lit(c.shade));
+            cv.segment(previous,end,width*.78f,lit(c.cloth));
+            const Vec along=unit(end-previous), across{-along.y,along.x};
+            const Vec center=interpolate(previous,end,.53f);
+            cv.segment(center-across*(width*.31f),center+across*(width*.11f),width*.22f,lit(c.plate));
+            cv.line(center,center+across*(width*.31f),lit(c.edge));
             previous=end;
         }
     } else if (!wisp) {
         for (int i : {-1,1}) {
-            const float step=stride*16*i;
-            const Vec foot=joint(i*10+step,-std::max(0.f,step*.43f));
-            const Vec knee=joint(i*10+step*.65f+4,-15+p.drop*.40f);
-            limb(top(i*8-lean*.55f,-29),knee,foot,(keeper || shell ? 10.f : 8.f)*scale);
-            cv.segment(knee,interpolate(knee,foot,.65f),4*scale,lit(c.plate));
-            cv.segment(foot,foot+Vec{9*front*scale,0},5*scale,outline);
-            cv.line(foot,foot+Vec{7*front*scale,-1},c.plate);
+            const float open=std::abs(p.bend)*.29f;
+            const float step=stride*(raker ? 24.f : shell ? 14.f : 20.f)*i;
+            const float footLift=std::max(0.f,std::sin(actor.gait)*i)*(raker ? 13.f : 10.f)*pace;
+            const float footX=i*(9+open)+step;
+            const float footY=-footLift-std::max(0.f,p.drop-12)*.48f+i*1.5f-1.5f;
+            const Vec foot=joint(footX,footY);
+            const Vec knee=joint(footX*.72f+6+lean*.27f,-16+p.drop*.30f-footLift*.40f);
+            const float armorWidth=(keeper || shell ? 11.f : 8.5f)*scale;
+            limb(top(i*8-lean*.70f,-28),knee,foot,armorWidth);
+            cv.segment(knee,interpolate(knee,foot,.68f),4.4f*scale,lit(i<0 ? c.cloth : c.plate));
+            cv.diamond(knee,3.8f*scale,lit(i<0 ? c.plate : c.edge));
+            cv.polygon({joint(footX-4,footY-3),joint(footX+4,footY-4),joint(footX+11,footY-1),
+                        joint(footX+11,footY+3),joint(footX-5,footY+3)},outline);
+            cv.segment(joint(footX-2,footY),joint(footX+8,footY+1),2.5f*scale,lit(i<0 ? c.cloth : c.plate));
         }
     } else {
         for (int i=0;i<5;i++) {
             const Vec root=top(-19+i*9.f,-40);
             const Vec tip=joint(-26+i*10.f+std::sin(actor.gait+i)*11,-8+i%2*13.f);
-            cv.polygon({root,root+Vec{9*front,2},tip},alpha(c.edge,125));
+            cv.polygon({root,root+Vec{9*front,2},tip},alpha(c.cloth,204));
+            cv.segment(interpolate(root,tip,.45f),tip,2*scale,alpha(c.edge,133));
         }
     }
 
@@ -969,7 +1057,21 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.segment(braid,tail,9*scale,outline);
         cv.segment(top(-10,-74),braid,7*scale,{94,53,53,255});
         cv.segment(braid,tail,5*scale,{127,69,55,255});
+        for (int i=0;i<5;++i) {
+            const Vec braidKnot=interpolate(braid,tail,(i+.5f)/5);
+            cv.line(braidKnot+Vec{-2*front,-1}*scale,braidKnot+Vec{2*front,2}*scale,{174,108,66,255});
+        }
         cv.diamond(tail,3*scale,c.accent);
+    }
+    if (bulwark) {
+        cv.polygon({top(1,-73),top(-23,-75),top(-41,-55),top(-38,-31),top(-23,-19),top(-4,-25)},outline);
+        cv.polygon({top(-3,-69),top(-22,-71),top(-36,-54),top(-33,-33),top(-22,-24),top(-7,-29)},lit(c.shade));
+        for (int i=0;i<4;++i) {
+            const float y=-67+i*10.f, edge=-22-11*std::sin((i+.4f)*.76f);
+            cv.polygon({top(-9,y-6),top(edge,y-4),top(edge-4,y+1),top(edge+4,y+6),top(-11,y+3)},
+                       lit(i%2==0 ? c.plate : c.cloth));
+            cv.segment(top(edge-2,y),top(-12,y-4),1.4f*scale,lit(c.edge));
+        }
     }
     if (princess) {
         cv.polygon({top(-20,-55),top(1,-64),top(19,-53),top(12,-36),top(18,-23),top(-19,-26),top(-13,-38)},outline);
@@ -978,6 +1080,10 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.polygon({top(8,-57),top(17,-57),top(23,-51),top(16,-44)},lit(c.plate));
         cv.segment(top(-13,-54),top(1,-45),2*scale,c.edge);
         cv.segment(top(1,-45),top(12,-52),2*scale,c.edge);
+        cv.polygon({top(-13,-50),top(0,-43),top(13,-49),top(8,-39),top(-8,-39)},lit(c.shade));
+        cv.segment(top(-13,-50),top(0,-43),1.2f*scale,c.accent);
+        cv.segment(top(0,-43),top(13,-49),1.2f*scale,c.accent);
+        cv.diamond(top(0,-45),2.3f*scale,lit(c.edge));
         cv.polygon({top(-11,-37),top(11,-37),top(14,-26),top(2,-23),top(-15,-29)},lit(c.cloth));
         cv.segment(top(-12,-36),top(11,-36),2*scale,c.accent);
         cv.diamond(top(1,-35),3.2f*scale,c.accent);
@@ -990,12 +1096,23 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
             const float y=-59+i*8.f;
             cv.polygon({top(-25+i*2.f,y),top(-13,y-8),top(13,y-3),top(22-i*2.f,y+3),top(-13,y+8)},lit(i%2==0 ? c.plate : c.cloth));
             cv.line(top(-24+i*2.f,y),top(11,y-3),c.edge);
+            cv.segment(top(-11,y+6),top(14,y+3),1.8f*scale,lit(c.shade));
+            cv.diamond(top(12,y-2),1.55f*scale,lit(c.edge));
+        }
+        if (regent || warden) {
+            const float width=warden ? 9.f : 6.f;
+            cv.polygon({top(-8,-57),top(0,-63),top(9,-54),top(0,-34)},outline);
+            cv.polygon({top(-width,-55),top(0,-60),top(width,-53),top(0,-39)},lit(c.shade));
+            cv.segment(top(0,-58),top(2,-50),2*scale,c.accent);
+            cv.segment(top(2,-50),top(-1,-46),2*scale,c.accent);
+            cv.segment(top(-1,-46),top(0,-41),1.7f*scale,c.accent);
         }
     } else if (raker) {
         for (int i=0;i<4;i++) {
             const float y=-59+i*6.f;
             cv.polygon({top(-18,y+4),top(-30,y-7),top(-11,y-1)},lit(i%2==0 ? c.edge : c.plate));
-            cv.segment(top(-10,y+6),top(13,y),2*scale,c.shade);
+            cv.segment(top(-14,y+4),top(2,y+7),2*scale,c.shade);
+            cv.segment(top(2,y+7),top(17,y),2*scale,lit(c.plate));
         }
     } else if (!princess) {
         cv.polygon({top(-24,-56),top(-15,-63),top(14,-56),top(18,-49),top(-6,-43)},lit(c.plate));
@@ -1004,6 +1121,28 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.segment(top(-17,-34),top(14,-32),4*scale,outline);
         cv.diamond(top(0,-34),3*scale,c.accent);
         for (int i=0;i<3;i++) cv.diamond(top(-10+i*7.f,-47-i*2.f),1.25f*scale,c.edge);
+        if (knight) {
+            cv.polygon({top(-16,-54),top(-4,-59),top(14,-53),top(8,-38),top(-7,-41)},lit(c.plate));
+            cv.polygon({top(0,-57),top(14,-53),top(8,-38),top(1,-43)},lit(c.cloth));
+            cv.segment(top(-13,-53),top(-4,-57),2*scale,lit(c.edge));
+            cv.segment(top(-4,-57),top(9,-54),1.6f*scale,lit(c.edge));
+            cv.segment(top(-7,-40),top(8,-36),2*scale,lit(c.shade));
+            cv.diamond(top(0,-49),3*scale,c.accent);
+            cv.diamond(top(0,-49),1.4f*scale,c.edge);
+        } else if (tideheart || wisp) {
+            const Vec core=top(5,-48);
+            cv.disk(core,13*scale,11*scale,alpha(c.accent,31));
+            cv.diamond(core,9*scale,outline);
+            cv.diamond(core,6.6f*scale,c.accent);
+            cv.diamond(core+Vec{-1,-2}*scale,2.4f*scale,cream);
+        } else if (drowned) {
+            for (int i=0;i<3;++i)
+                cv.segment(top(-12,-47+i*3.f),top(12,-51+i*3.f),1.35f*scale,lit(c.edge));
+        } else if (gorgon) {
+            cv.segment(top(-14,-57),top(0,-43),2*scale,lit(c.edge));
+            cv.segment(top(0,-43),top(15,-54),2*scale,lit(c.edge));
+            cv.diamond(top(0,-43),3.7f*scale,c.accent);
+        }
     }
     if (gore && actor.wounds>0) {
         for (int i=0;i<actor.wounds;i++) {
@@ -1017,11 +1156,29 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         const Color skin{198,130,96,255};
         cv.disk(top(1,-71),12*scale,13*scale,outline);
         cv.polygon({top(-6,-76),top(8,-78),top(11,-70),top(14,-66),top(10,-64),top(8,-58),top(-2,-59),top(-7,-66)},lit(skin));
+        cv.polygon({top(-7,-70),top(1,-73),top(1,-63),top(8,-60),top(3,-58),top(-2,-59),top(-7,-66)},lit({148,84,76,255}));
+        cv.line(top(7,-66),top(12,-66),lit({244,179,128,255}));
+        cv.line(top(5,-61),top(9,-62),lit({116,54,67,255}));
         cv.polygon({top(-11,-69),top(-10,-78),top(-3,-83),top(9,-81),top(12,-75),top(1,-75),top(-5,-66),top(-8,-61)},lit({93,48,53,255}));
         cv.polygon({top(-10,-76),top(-7,-82),top(-3,-78),top(3,-86),top(7,-78),top(12,-82),top(12,-74),top(-6,-73)},lit(c.accent));
         cv.diamond(top(3,-78),2.1f*scale,c.cloth);
-        cv.segment(top(6,-70),top(10,-71),1.2f*scale,outline);
-        cv.diamond(top(-3,-63),1.6f*scale,c.accent);
+        cv.segment(top(5,-70),top(10,-71),1.5f*scale,outline);
+        cv.line(top(7,-69),top(9,-69),c.edge);
+        cv.segment(top(-3,-65),top(-4,-60),1.3f*scale,c.accent);
+        cv.diamond(top(-4,-60),1.7f*scale,c.accent);
+    } else if (headVisible && wisp) {
+        const Vec halo=top(1,-71);
+        cv.disk(halo,22*scale,20*scale,alpha(c.accent,39));
+        cv.polygon({top(-20,-60),top(-12,-83),top(3,-88),top(18,-77),top(19,-61),top(8,-57)},outline);
+        cv.polygon({top(-17,-62),top(-10,-81),top(3,-85),top(15,-75),top(17,-63),top(4,-59)},lit(c.plate));
+        cv.polygon({top(-8,-71),top(4,-79),top(13,-72),top(12,-63),top(2,-61)},outline);
+        cv.segment(top(5,-70),top(12,-70),2*scale,c.accent);
+        const float charge=warning ? actor.windup : .35f;
+        for (int i=0;i<5;++i) {
+            const float a=actor.gait*.78f+i*2*pi/5;
+            const Vec mote=top(-2+26*std::cos(a),-62+20*std::sin(a));
+            cv.diamond(mote,(1.2f+1.4f*charge)*scale,alpha(c.accent,143+i*16));
+        }
     } else if (headVisible) {
         const Vec head=top(raker ? 12.f : 2.f,-67);
         cv.disk(head,13*scale,(wisp ? 13 : 11)*scale,outline);
@@ -1030,31 +1187,82 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.segment(top(3,-69),top(12,-68),2.3f*scale,c.accent);
         cv.line(top(-4,-75),top(6,-77),c.edge);
         if (raker) {
-            cv.polygon({top(6,-65),top(14,-70),top(24,-66),top(21,-59),top(11,-56)},lit(c.edge));
-            cv.polygon({top(17,-60),top(22,-60),top(20,-54)},bone);
-            cv.segment(top(17,-65),top(23,-64),2,outline);
+            cv.polygon({top(-5,-66),top(-21,-87),top(-9,-85),top(4,-76)},outline);
+            cv.polygon({top(-6,-70),top(-17,-83),top(-8,-81),top(1,-75)},lit(c.plate));
+            cv.polygon({top(2,-64),top(13,-73),top(27,-67),top(24,-58),top(11,-54)},outline);
+            cv.polygon({top(5,-64),top(15,-70),top(25,-65),top(19,-61),top(12,-60)},lit(c.edge));
+            cv.segment(top(7,-73),top(16,-71),2.2f*scale,c.accent);
+            for (int i=0;i<3;++i)
+                cv.polygon({top(12+4*i,-62),top(15+4*i,-62),top(14+4*i,-57)},bone);
         }
         if (gorgon) {
             for (int i=0;i<7;i++) {
                 const float f=static_cast<float>(i);
-                const Vec root=top(-11+f*3.7f,-75);
-                const Vec bend=top(-28+f*7.7f,-84-std::sin(f*.70f)*13);
-                const Vec end=top(-32+f*9.2f,-90-std::sin(actor.gait+f)*8);
-                cv.segment(root,bend,5*scale,outline);
-                cv.segment(bend,end,5*scale,outline);
-                cv.segment(root,bend,3.2f*scale,c.cloth);
-                cv.segment(bend,end,3.2f*scale,c.plate);
-                cv.diamond(end,3.5f*scale,c.accent);
+                const float flick=std::sin(actor.gait*.82f-f*.92f)*(1-collapse);
+                const float spread=warning ? actor.windup*5 : 0;
+                const Vec root=top(-11+f*3.7f,-74);
+                const Vec bend=top(-28+f*7.7f,-82-std::sin(f*.53f)*14+4*flick);
+                const Vec neck=top(-34+f*10.1f+(f-3)*spread*.30f,-87-std::sin(f*.5f)*16+8*flick);
+                const Vec jaw=unit(neck-bend+Vec{front*(i<3 ? -9.f : 9.f),5});
+                const Vec end=neck+jaw*(6*scale);
+                cv.segment(root,bend,6.6f*scale,outline);
+                cv.segment(bend,neck,6.3f*scale,outline);
+                cv.segment(root,bend,3.9f*scale,lit(c.cloth));
+                cv.segment(bend,neck,3.7f*scale,lit(i%2==0 ? c.plate : c.cloth));
+                cv.disk(bend,1.8f*scale,1.8f*scale,lit(c.cloth));
+                cv.segment(neck,end,6.3f*scale,outline);
+                cv.segment(neck,end,4.4f*scale,lit(c.plate));
+                cv.diamond(interpolate(neck,end,.61f),1.5f*scale,c.accent);
             }
+            cv.polygon({top(-8,-74),top(5,-82),top(14,-74),top(12,-67),top(16,-64),top(9,-58),
+                        top(0,-57),top(-7,-64)},outline);
+            cv.polygon({top(-5,-73),top(5,-79),top(11,-73),top(10,-66),top(13,-64),top(7,-60),
+                        top(0,-60),top(-4,-65)},lit(c.plate));
+            cv.polygon({top(-5,-73),top(3,-76),top(3,-69),top(1,-64),top(7,-60),top(0,-60),top(-4,-65)},
+                       lit(c.cloth));
+            cv.segment(top(-6,-74),top(7,-78),2.4f*scale,lit(c.edge));
+            cv.diamond(top(5,-76),2.4f*scale,c.accent);
+            cv.segment(top(4,-71),top(11,-72),2.6f*scale,outline);
+            cv.line(top(7,-70),top(10,-71),warning ? cream : c.accent);
+            cv.line(top(6,-67),top(10,-66),c.edge);
+            cv.line(top(7,-62),top(11,-63),c.shade);
         }
         if (shell || keeper) {
-            cv.polygon({top(-8,-72),top(-21,-91),top(1,-78)},c.plate);
-            cv.polygon({top(5,-76),top(17,-91),top(13,-74)},c.edge);
-            if (keeper) cv.polygon({top(-3,-74),top(0,-99),top(6,-78)},c.accent);
+            if (warden || regent || tideheart) {
+                for (int i=0;i<5;++i) {
+                    const float x=-15+i*7.2f, y=-94+std::abs(i-2)*4.f;
+                    const Vec tip=top(x+(i-2)*(tideheart ? 4.5f : 1.5f),y-(warden ? 6.f : 0.f));
+                    cv.polygon({top(x-5,-76),tip,top(x+4,-77)},outline);
+                    cv.polygon({top(x-3,-77),interpolate(tip,top(x,-81),.14f),top(x+3,-77)},
+                               lit(i%2==0 ? c.plate : c.edge));
+                }
+            } else {
+                cv.polygon({top(-8,-72),top(-21,-91),top(1,-78)},lit(c.plate));
+                cv.polygon({top(5,-76),top(17,-91),top(13,-74)},lit(c.edge));
+            }
+            cv.segment(top(-6,-72),top(13,-70),3.7f*scale,outline);
+            cv.segment(top(3,-71),top(12,-70),1.9f*scale,c.accent);
+            if (drowned || regent) {
+                for (int i=0;i<3;++i)
+                    cv.segment(top(-1+i*3.f,-64),top(-2+i*3.f,-59),1.25f*scale,lit(c.shade));
+            }
+            if (warden) {
+                cv.polygon({top(-4,-69),top(4,-67),top(13,-69),top(9,-58),top(1,-56)},lit(c.cloth));
+                cv.polygon({top(4,-67),top(13,-69),top(9,-58),top(5,-57)},lit(c.plate));
+                cv.line(top(4,-67),top(5,-57),c.edge);
+            }
         }
-        if (player) {
-            cv.polygon({top(-15,-72),top(-6,-78),top(9,-77),top(-3,-73),top(-9,-61)},c.shade);
-            cv.line(top(-12,-63),top(-17,-54),c.edge);
+        if (knight) {
+            cv.polygon({top(-17,-73),top(-12,-81),top(1,-88),top(13,-79),top(14,-66),
+                        top(9,-57),top(-9,-56),top(-15,-63)},outline);
+            cv.polygon({top(-13,-73),top(-9,-80),top(1,-84),top(10,-77),top(11,-67),
+                        top(7,-60),top(-8,-59),top(-12,-64)},lit(c.plate));
+            cv.polygon({top(-9,-79),top(1,-84),top(10,-77),top(-1,-77),top(-6,-69),top(-12,-70)},lit(c.edge));
+            cv.polygon({top(-2,-74),top(12,-72),top(11,-65),top(5,-63),top(-2,-67)},lit(c.shade));
+            cv.segment(top(0,-71),top(11,-70),2*scale,outline);
+            cv.line(top(5,-71),top(10,-70),c.accent);
+            for (int i=0;i<3;++i) cv.line(top(i*3,-64),top(i*3-1,-61),c.shade);
+            cv.disk(top(-9,-68),1.65f*scale,1.65f*scale,c.accent);
         }
     } else {
         cv.disk(top(1,-58),9*scale,4*scale,bloodDark);
@@ -1064,7 +1272,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     const float raised=ease(actor.shieldRaise)*(1-collapse);
     const float rebound=actor.shieldImpact*raised;
     const Vec elbow=interpolate({-22,-43},{4,-43},raised);
-    const Vec offhand=interpolate({-23-stride*3,-28},{24-7*rebound,-48},raised);
+    const Vec offhand=interpolate({-23-stride*4-p.bend*.35f,-28-p.drop*.27f},{24-7*rebound,-48},raised);
     const Vec farElbow=top(elbow.x,elbow.y);
     const Vec farHand=player ? top(offhand.x,offhand.y) : top(-19,-24);
     limb(top(-14,-54),farElbow,farHand,7*scale);
@@ -1077,27 +1285,81 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.line(lamp+Vec{-3,-5},lamp+Vec{3,-5},cream);
     }
     const Vec grip=joint(p.hand.x,p.hand.y+lift);
-    limb(top(15,-53),top(18+(p.hand.x-20)*.50f,-45),grip,(shell || keeper ? 11.f : 8.f)*scale);
+    const Vec elbowNear=top(18+(p.hand.x-20)*.56f,-45+(p.hand.y+39)*.40f);
+    limb(top(15,-53),elbowNear,grip,(shell || keeper ? 11.f : 8.f)*scale);
+    if (player || shell || keeper) {
+        cv.polygon({top(8,-55),top(13,-63),top(23,-59),top(27,-52),top(18,-45)},outline);
+        cv.polygon({top(11,-55),top(14,-60),top(22,-56),top(23,-52),top(18,-48)},lit(c.plate));
+        cv.segment(top(14,-60),top(22,-56),1.46f*scale,lit(c.edge));
+    }
     if (wisp) {
-        cv.disk(grip,10*scale,10*scale,alpha(c.accent,57));
-        cv.diamond(grip,5*scale,c.edge);
+        const float pulse=.5f+.5f*std::sin(actor.gait*2.7f);
+        const float radius=8+4*pulse+(warning ? 7*actor.windup : 0);
+        cv.disk(grip,radius*scale,radius*.84f*scale,alpha(c.accent,37));
+        cv.disk(grip,radius*.6f*scale,radius*.55f*scale,alpha(c.accent,130),false);
+        cv.diamond(grip,(4+pulse)*scale,c.edge);
     } else {
-        const Vec tip=joint(p.hand.x+std::cos(p.blade)*(keeper ? 62 : 38),
-            p.hand.y+lift+std::sin(p.blade)*(keeper ? 62 : 38));
+        const float length=keeper || regent ? 59.f : knight || warden ? 46.f : raker ? 23.f : 41.f;
+        const Vec tip=joint(p.hand.x+std::cos(p.blade)*length,p.hand.y+lift+std::sin(p.blade)*length);
         const Vec basePoint=interpolate(grip,tip,.20f);
         const Vec axis=unit(tip-grip), normal{-axis.y,axis.x};
-        cv.segment(grip,tip,(keeper ? 7 : 6)*scale,outline);
-        cv.segment(grip,basePoint,4*scale,c.shade);
-        if (shell) {
-            cv.segment(basePoint,tip,3*scale,c.plate);
-            cv.polygon({tip-normal*11,tip+axis*6,tip+normal*12,tip-axis*12},c.plate);
-            cv.segment(tip-normal*10,tip+axis*5,2,c.edge);
+        const auto blade=[&](float x,float y) { return tip+(axis*x+normal*y)*scale; };
+        if (raker) {
+            for (float claw : {-1.f,0.f,1.f}) {
+                const Vec knuckle=grip+normal*(claw*3*scale);
+                const Vec hook=tip+normal*(claw*5*scale)+axis*((1-std::abs(claw))*4*scale);
+                cv.polygon({knuckle-normal*2,knuckle+normal*2,hook+normal*2,hook-axis*(4*scale)},outline);
+                cv.segment(knuckle,hook,2.1f*scale,lit(bone));
+            }
+        } else if (bulwark || regent || keeper) {
+            cv.segment(grip-axis*(10*scale),tip,6*scale,outline);
+            cv.segment(grip-axis*(8*scale),tip,2.6f*scale,lit(c.plate));
+            cv.segment(basePoint,basePoint+axis*(5*scale),3.7f*scale,lit(c.accent));
+            if (tideheart) {
+                cv.segment(blade(-10,-8),blade(-10,8),5*scale,outline);
+                cv.segment(blade(-10,-8),blade(-10,8),2.3f*scale,lit(c.plate));
+                for (float tine : {-1.f,0.f,1.f}) {
+                    const float y=tine*8;
+                    const Vec point=blade(6-std::abs(tine)*4,y);
+                    cv.polygon({blade(-14,y-3),point,blade(-14,y+3)},outline);
+                    cv.segment(blade(-12,y),point,1.8f*scale,lit(c.edge));
+                }
+            } else if (drowned) {
+                cv.disk(blade(-3,0),5*scale,5*scale,outline);
+                cv.disk(blade(-3,0),3*scale,3*scale,lit(c.plate),false);
+                for (float side : {-1.f,1.f}) {
+                    cv.polygon({blade(-21,side*12),blade(-14,side*14),blade(-7,side*9),blade(-5,side*3),
+                                blade(-12,side*3),blade(-14,side*9)},outline);
+                    cv.segment(blade(-18,side*11),blade(-13,side*11),2.8f*scale,lit(c.edge));
+                    cv.segment(blade(-13,side*11),blade(-8,side*4),3.3f*scale,lit(c.plate));
+                }
+            } else {
+                const float width=bulwark ? 10.f : 13.f;
+                cv.polygon({blade(-16,-width*.79f),blade(-4,-width),blade(5,-width*.61f),blade(5,width*.58f),
+                            blade(-5,width),blade(-16,width*.71f)},outline);
+                cv.polygon({blade(-13,-width*.62f),blade(-4,-width*.79f),blade(2,-width*.53f),blade(2,width*.48f),
+                            blade(-5,width*.78f),blade(-13,width*.55f)},lit(c.plate));
+                cv.polygon({blade(-12,-width*.51f),blade(-4,-width*.72f),blade(-4,width*.65f),blade(-12,width*.48f)},
+                           lit(c.shade));
+                cv.segment(blade(1,-width*.49f),blade(1,width*.45f),2*scale,lit(c.edge));
+                cv.diamond(blade(-7,0),2.5f*scale,c.accent);
+            }
         } else {
             const Vec wide=interpolate(basePoint,tip,.72f);
-            cv.polygon({basePoint-normal*3,wide-normal*(raker ? 7.f : 4.f),tip,wide+normal*4,basePoint+normal*3},c.plate);
-            cv.segment(basePoint-normal*2,tip,actor.charged ? 3 : 2,actor.charged ? teal : c.edge);
-            cv.segment(basePoint-normal*8,basePoint+normal*8,3*scale,c.accent);
-            if (gore && actor.stainedBlade) cv.segment(wide+normal*2,tip,2,alpha(blood,190));
+            const float width=(princess ? 3.2f : gorgon ? 5.7f : 4.7f)*scale;
+            const Vec end=gorgon ? tip-normal*(6*scale) : tip;
+            cv.segment(grip-axis*(5*scale),basePoint,6*scale,outline);
+            cv.segment(grip-axis*(4*scale),basePoint,3*scale,lit(c.shade));
+            cv.diamond(grip-axis*(6*scale),2.8f*scale,c.accent);
+            cv.polygon({basePoint-normal*(width+2),wide-normal*(width+2),end+axis*(2*scale),
+                        wide+normal*(width+2),basePoint+normal*(width+2)},outline);
+            cv.polygon({basePoint-normal*width,wide-normal*width,end,wide+normal*width,basePoint+normal*width},lit(c.plate));
+            cv.polygon({basePoint,wide,end,wide+normal*width,basePoint+normal*width},lit(c.cloth));
+            cv.segment(basePoint-normal*(width*.7f),end,actor.charged ? 3 : 1.65f*scale,actor.charged ? teal : c.edge);
+            cv.segment(basePoint+axis*(4*scale),wide,1.1f*scale,lit(c.edge));
+            cv.segment(basePoint-normal*(8*scale),basePoint+normal*(8*scale),4.6f*scale,outline);
+            cv.segment(basePoint-normal*(7*scale),basePoint+normal*(7*scale),2.3f*scale,c.accent);
+            if (gore && actor.stainedBlade) cv.segment(wide+normal*2,end,2,alpha(blood,190));
         }
     }
     if (player) {
@@ -1127,8 +1389,12 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
             cv.segment(shield(0,-11),shield(9,-7),2*scale,rim);
         }
         cv.diamond(shield(0,0),4*scale,actor.guard==1 ? teal : rim);
-        cv.disk(shield(-12,-13),1.5f,1.5f,cream);
-        cv.disk(shield(12,-13),1.5f,1.5f,cream);
+        cv.diamond(shield(0,0),1.6f*scale,cream);
+        for (float side : {-1.f,1.f}) {
+            cv.disk(shield(12*side,-13),1.45f*scale,1.45f*scale,cream);
+            cv.disk(shield(13*side,1),1.22f*scale,1.22f*scale,rim);
+            cv.disk(shield(6*side,11),1.12f*scale,1.12f*scale,rim);
+        }
     }
     if (!dead) slash(cv,actor,player);
     if (warning) text(cv,top(-4,keeper || shell ? -109.f : -94.f),"!",2,coral);
@@ -1472,7 +1738,11 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     struct Layer { const Fighter* fighter; int style; };
     std::vector<Layer> layers{{&battle.player,playerStyle(battle.character)}};
     layers.reserve(1 + battle.enemies.size());
-    for (const auto& enemy : battle.enemies) layers.push_back({&enemy.body,1+static_cast<int>(enemy.type)});
+    for (const auto& enemy : battle.enemies) {
+        const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
+            ? wardenStyle : 1+static_cast<int>(enemy.type);
+        layers.push_back({&enemy.body,style});
+    }
     std::sort(layers.begin(),layers.end(),[](const Layer& a,const Layer& b) {
         return a.fighter->position.y < b.fighter->position.y;
     });

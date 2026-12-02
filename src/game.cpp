@@ -30,6 +30,7 @@ Vec arena(Vec position) {
 }
 
 void action(Fighter& fighter, Action state) {
+    fighter.previousAction = fighter.action;
     fighter.action = state;
     fighter.timer = 0;
 }
