@@ -6,6 +6,8 @@ Collect two of each region's three relics to open its main route. In the Ashen R
 
 Walk over arena pickups to collect them. Vitality restores up to 28 health, Stamina restores up to 65 stamina, and Fury adds 10 damage per hit for seven seconds. Ward absorbs the next unblocked hit within 14 seconds. Watch for drops when the first enemy in a pair falls. Medusa starts with a Ward in her arena and exposes more pickups between phases. Her gaze petrifies on contact. Leave the marked beam before it fires and watch for a delayed second beam in the final phase.
 
+After the final enemy falls, the arena stays open until you collect every remaining pickup and any court key. You can pick up Vitality and Stamina at full capacity once the area is clear.
+
 Salvage buys field kits, blade tempering for more damage, and coat reinforcement for reduced damage. Each gear upgrade costs five salvage for the first rank and eight for the second. The chart checkpoint preserves progress and gear. A save from an earlier version that cleared the Floodgate opens in the Ashen Reach when you select Continue.
 
 ## The four court keys
@@ -18,7 +20,7 @@ Look for key icons on the regional charts. The Copper, Cinder, Pearl, and Ivory 
 
 | Drowned Coast chart | Storm Drake at Bell Reef |
 | --- | --- |
-| [![Regional chart marking a Storm Drake interception at Bell Reef](docs/screenshots/drowned-coast-chart.png)](docs/screenshots/drowned-coast-chart.png) | [![A knight raises a shield as the Storm Drake marks a lane of fire](docs/screenshots/storm-drake.png)](docs/screenshots/storm-drake.png) |
+| [![Regional chart marking a Storm Drake interception at Bell Reef](docs/screenshots/drowned-coast-chart.png)](docs/screenshots/drowned-coast-chart.png) | [![The Storm Drake breathes fire across Bell Reef as the knight sidesteps](docs/screenshots/storm-drake.png)](docs/screenshots/storm-drake.png) |
 | **Iron Regent** | **Medusa's Court** |
 | [![The knight clashes with the Iron Regent in the Ashen Reach](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Medusa telegraphs a gaze beam and a sweeping attack](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
 
@@ -37,7 +39,7 @@ Select **Training** to try either character without affecting your expedition. U
 
 ### Storm Drake
 
-After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. Move out of the marked fire lane before it ignites.
+After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. When the drake plants its feet and its jaws start to glow, sidestep the marked lane before it breathes fire. A flare can interrupt the wind-up if you're close enough.
 
 Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Swing trails stay bright during the active part of an attack, when enemies can still step into the blade. A swing damages each enemy at most once.
 

@@ -679,45 +679,183 @@ void warningArc(const Canvas& cv, const Fighter& actor) {
     }
 }
 
-void drake(const Canvas& cv, const Fighter& actor) {
+constexpr Color fireRed{240,68,31,255};
+constexpr Color fireGold{255,161,53,255};
+constexpr Color fireCore{255,234,159,255};
+
+void fireLane(const Canvas& cv, const Surge& fire) {
+    const bool lit=fire.age>=fire.warning();
+    const float warning=std::min(fire.age/fire.warning(),1.f);
+    const Vec side{-fire.aim.y,fire.aim.x};
+    const auto at=[&](float x,float y) { return fire.position+fire.aim*x+side*y; };
+    const float radius=fire.radius;
+    cv.polygon({at(0,-radius),at(1100,-radius),at(1100,radius),at(0,radius)},alpha(fireRed,lit ? 72 : 40));
+    for (float edge : {-radius,radius}) cv.segment(at(0,edge),at(1100,edge),2,alpha(lit ? fireGold : coral,lit ? 184 : 202));
+    if (lit) return;
+    for (int x=36;x<1100;x+=48) {
+        const auto color=alpha(coral,static_cast<Uint8>(77+120*warning));
+        cv.segment(at(x,-12),at(x+15,0),2,color);
+        cv.segment(at(x+15,0),at(x,12),2,color);
+    }
+}
+
+void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
+    const Vec side{-fire.aim.y,fire.aim.x};
+    if (fire.age<fire.warning()) {
+        const float charge=ease(fire.age/fire.warning());
+        cv.disk(mouth,9+charge*15,7+charge*11,alpha(fireRed,static_cast<Uint8>(126*charge)));
+        cv.disk(mouth,4+charge*6,3+charge*4,alpha(fireGold,static_cast<Uint8>(225*charge)));
+        for (int i=0;i<8;i++) {
+            const float t=std::fmod(fire.age*(1+random(i,406))+random(i,410),1.f);
+            const Vec spark=mouth+fire.aim*(10+22*t)+side*((random(i,422)-.5f)*13*t)+Vec{0,-12*t};
+            cv.diamond(spark,1.4f+charge*1.6f,alpha(fireGold,static_cast<Uint8>(220*charge*(1-t))));
+        }
+        return;
+    }
+    const float time=fire.age-fire.warning();
+    const float fade=1-ease((time-.17f)/(Surge::afterglow-.17f));
+    const Vec fromGround=mouth-fire.position;
+    const float lead=fromGround.x*fire.aim.x+fromGround.y*fire.aim.y;
+    const Vec lift=fromGround-fire.aim*lead;
+    const auto at=[&](float x,float y) {
+        // The airborne jet bends into the lane marked on the ground.
+        const float curl=std::sin(x*.029f-time*21)*5*ease(x/145)*fade;
+        return fire.position+fire.aim*(lead+x)+side*(y+curl)+lift*(1-ease(x/182));
+    };
+    const auto plume=[&](float x) {
+        const float swell=.85f+.15f*std::sin(x*.057f-time*29);
+        return (5+fire.radius*.70f*ease(x/130)*swell)*(.55f+.45f*fade);
+    };
+    constexpr float step=20;
+    for (float x=0;x<1100;x+=step) {
+        const float a=plume(x), b=plume(x+step);
+        cv.polygon({at(x,-a),at(x+step,-b),at(x+step,b),at(x,a)},alpha(fireRed,static_cast<Uint8>(189*fade)));
+        cv.polygon({at(x,-a*.45f),at(x+step,-b*.45f),at(x+step,b*.45f),at(x,a*.45f)},
+                   alpha(fireGold,static_cast<Uint8>(240*fade)));
+        cv.polygon({at(x,-a*.26f),at(x+step*.45f,-b*.25f),at(x+step*1.8f,0),at(x+step*.26f,a*.24f)},
+                   alpha(fireCore,static_cast<Uint8>(223*fade)));
+    }
+    for (int i=0;i<72;i++) {
+        const float x=8+std::fmod(random(i,530)*1100+time*(620+random(i,531)*730),1100.f);
+        const float y=(random(i,544)-.5f)*plume(x)*2.65f;
+        const float length=14+random(i,550)*40;
+        const Vec base=at(x,y);
+        const Vec tip=at(x+length,y*.68f)+Vec{0,-random(i,551)*12};
+        cv.polygon({base-side*4,base+side*5,tip},alpha(i%3==0 ? fireCore : fireGold,static_cast<Uint8>(222*fade)));
+        if (i%2==0) cv.diamond(tip+Vec{0,-8*random(i,521)},1.4f+random(i,522)*2.5f,alpha(amber,static_cast<Uint8>(214*fade)));
+    }
+}
+
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const bool dead=actor.health<=0;
     const float fall=dead ? ease(actor.fall/.43f) : 0;
     const float face=actor.facing.x<0 ? -1.f : 1.f;
-    const float flap=(1-fall)*std::sin(actor.gait*.72f);
-    const float lean=actor.action==Action::Strike ? 15.f : actor.action==Action::Windup ? -8.f : 0.f;
-    const auto joint=[&](float x,float y) { return actor.position+Vec{x*face,y*(1-fall*.70f)}; };
-    const Color hide{64,104,115,255}, pale{126,185,173,255}, wing{71,66,108,255};
-    cv.disk(actor.position,47,10,alpha(outline,165));
-    warningArc(cv,actor);
-    cv.segment(joint(-21,-27),joint(-51,-24+flap*4),10,outline);
-    cv.segment(joint(-51,-24+flap*4),joint(-70,-12+flap*9),7,hide);
-    for (int i : {-1,1}) {
-        const float leg=6.f*i+flap*i*7;
-        cv.segment(joint(leg,-27),joint(leg+9,-11),12,outline);
-        cv.segment(joint(leg+9,-11),joint(leg+18,-1),8,hide);
+    const float pulse=std::sin(actor.gait*.74f);
+    const float stride=actor.pace*std::sin(actor.gait);
+    const float flap=(1-fall)*(pulse*(5+14*actor.pace)+(fire ? 10 : 0));
+    float lean=0, lift=0, jaw=2;
+    if (fire) {
+        const bool firing=fire->age>=fire->warning();
+        const float charge=ease(fire->age/fire->warning());
+        lean=firing ? 16.f : -11*charge;
+        lift=firing ? -1.f : -9*charge;
+        jaw=firing ? 17.f : 3+7*charge;
+    } else if (actor.action==Action::Strike) {
+        lean=16;
+        jaw=8;
+    } else if (actor.action==Action::Windup) {
+        lean=-10*actor.windup;
     }
-    cv.polygon({joint(-28,-34),joint(-11,-51),joint(19,-44),joint(40+lean,-37),
-                joint(17,-19),joint(-17,-18)},outline);
-    cv.polygon({joint(-25,-33),joint(-11,-47),joint(19,-40),joint(37+lean,-37),
-                joint(15,-24),joint(-13,-22)},hide);
-    cv.polygon({joint(9,-43),joint(-23,-75-flap*15),joint(-61,-85-flap*19),
-                joint(-43,-58),joint(-51,-48),joint(-25,-48),joint(-15,-33)},wing);
-    cv.segment(joint(0,-38),joint(-23,-75-flap*15),5,pale);
-    cv.segment(joint(-23,-75-flap*15),joint(-61,-85-flap*19),4,pale);
-    for (int i=0;i<5;i++) cv.line(joint(-13+i*5.f,-40),joint(-20+i*5.f,-29),pale);
-    cv.polygon({joint(22+lean,-47),joint(34+lean,-63),joint(47+lean,-54),joint(62+lean,-42),
-                joint(56+lean,-33),joint(27+lean,-38)},hide);
-    cv.polygon({joint(34+lean,-60),joint(27+lean,-73),joint(43+lean,-57)},pale);
-    cv.segment(joint(47+lean,-47),joint(54+lean,-46),2,amber);
-    cv.segment(joint(48+lean,-39),joint(60+lean,-41),3,outline);
-    if (!dead) bar(cv,{actor.position.x-32,actor.position.y+13},64,actor.health/actor.maxHealth,coral,4);
+    const auto joint=[&](float x,float y) { return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)}; };
+    const auto head=[&](float x,float y) { return joint(x+lean,y+lift); };
+    const auto lit=[&](Color color) { return blend(color,cream,std::min(.28f,actor.flash)); };
+    const Color hide=lit({45,83,98,255}), scale=lit({68,117,131,255}), edge{141,187,172,255};
+    const Color shadow{27,49,65,255}, bone{177,180,143,255};
+
+    cv.disk(joint(-11,3),83,14,alpha(outline,185));
+    warningArc(cv,actor);
+    cv.segment(joint(-25,-39),joint(-69,-31+4*pulse),18,outline);
+    cv.segment(joint(-69,-31+4*pulse),joint(-106,-24+6*pulse),13,outline);
+    cv.segment(joint(-106,-24+6*pulse),joint(-132,-35+8*pulse),8,outline);
+    cv.segment(joint(-25,-40),joint(-69,-32+4*pulse),12,hide);
+    cv.segment(joint(-69,-32+4*pulse),joint(-106,-25+6*pulse),8,scale);
+    cv.polygon({joint(-107,-23+6*pulse),joint(-125,-40+8*pulse),joint(-141,-44+8*pulse),joint(-130,-29+8*pulse)},scale);
+    for (int i=0;i<4;i++) {
+        const float x=-74-i*11.f, y=-34+i*2.f+5*pulse;
+        cv.polygon({joint(x+6,y),joint(x-3,y-9+i),joint(x-7,y+3)},edge);
+    }
+
+    const auto wing=[&](Vec root, Vec wrist, const std::array<Vec,4>& tips, Color membrane, Color rib) {
+        cv.polygon({root,wrist,tips.front()},membrane);
+        for (std::size_t i=0;i+1<tips.size();i++) {
+            const Vec notch=interpolate(tips[i],tips[i+1],.53f)+Vec{11*face,-11}*(1-fall);
+            const Color tint=blend(membrane,shadow,static_cast<float>(i)*.16f);
+            cv.polygon({wrist,tips[i],notch},tint);
+            cv.polygon({wrist,notch,tips[i+1]},blend(tint,rib,.12f));
+            cv.line(tips[i],notch,outline);
+            cv.line(notch,tips[i+1],outline);
+        }
+        cv.polygon({wrist,tips.back(),root},blend(membrane,shadow,.4f));
+        for (const Vec tip : tips) cv.segment(wrist,tip,2.7f,rib);
+        cv.segment(root,wrist,11,outline);
+        cv.segment(root,wrist,6,rib);
+    };
+    wing(joint(10,-54),joint(40,-103+flap*.55f),
+         {joint(39,-142+flap*.55f),joint(14,-119+flap*.45f),joint(-11,-102+flap*.28f),joint(-21,-77)},
+         {43,57,79,255},{82,111,126,255});
+
+    const auto leg=[&](float x,float weight,bool far) {
+        const float z=far ? -7.f : 0.f;
+        const Vec shoulder=joint(x,-42+z), knee=joint(x-13+weight*.4f,-20+z);
+        const Vec foot=joint(x+9+weight,-3+z-std::max(0.f,weight*.35f));
+        cv.segment(shoulder,knee,19,outline);
+        cv.segment(knee,foot,14,outline);
+        cv.segment(shoulder,knee,14,far ? shadow : hide);
+        cv.segment(knee,foot,9,far ? hide : scale);
+        for (int i=0;i<3;i++) {
+            const Vec toe=foot+Vec{-3*face,i*2.f};
+            cv.polygon({toe+Vec{0,-2},toe+Vec{(16-i*3.f)*face,2},toe+Vec{2*face,5}},far ? scale : bone);
+        }
+    };
+    leg(-31,stride*16,true);
+    leg(16,-stride*18,true);
+    cv.polygon({joint(-55,-43),joint(-40,-63),joint(-10,-72),joint(25,-63),head(53,-51),
+                joint(26,-28),joint(-7,-22),joint(-46,-27)},outline);
+    cv.polygon({joint(-50,-43),joint(-35,-60),joint(-10,-67),joint(23,-59),head(47,-49),
+                joint(23,-33),joint(-8,-27),joint(-42,-30)},hide);
+    cv.polygon({joint(-47,-38),joint(-14,-50),joint(29,-55),joint(22,-34),joint(-8,-27),joint(-39,-30)},scale);
+    for (int i=0;i<6;i++) {
+        const float x=-47+i*12.f, y=-59-8*std::sin(i*.57f);
+        cv.polygon({joint(x,y),joint(x-9,y-12+i*.6f),joint(x+8,y+2)},edge);
+        cv.segment(joint(x+4,-48),joint(x-3,-31+i*.25f),3,hide);
+    }
+    leg(-35,-stride*18,false);
+    leg(20,stride*21,false);
+    wing(joint(17,-60),joint(-23,-109-flap),
+         {joint(-101,-130-flap),joint(-105,-83-flap*.76f),joint(-70,-55-flap*.40f),joint(-27,-50)},
+         {87,71,109,255},scale);
+    cv.polygon({joint(-23,-110-flap),joint(-33,-122-flap),joint(-13,-107-flap)},edge);
+
+    cv.polygon({joint(15,-35),joint(21,-62),head(42,-83),head(65,-77),head(61,-57),joint(31,-32)},outline);
+    cv.polygon({joint(20,-40),joint(26,-61),head(44,-79),head(60,-75),head(56,-58),joint(30,-37)},scale);
+    for (int i=0;i<3;i++) cv.segment(head(42+i*5.f,-72-i*4.f),joint(30+i*4.f,-52+i*3.f),3,hide);
+    if (fire) fireBreath(cv,*fire,head(87,-65));
+    cv.polygon({head(52,-80),head(40,-102),head(61,-92),head(69,-82)},outline);
+    cv.polygon({head(53,-83),head(43,-100),head(65,-87)},bone);
+    cv.polygon({head(46,-74),head(60,-91),head(80,-83),head(98,-73),head(95,-64),head(73,-62),head(53,-59)},outline);
+    cv.polygon({head(51,-74),head(61,-86),head(77,-79),head(93,-73),head(91,-68),head(72,-66),head(55,-64)},hide);
+    cv.polygon({head(57,-76),head(67,-84),head(84,-77),head(69,-74)},scale);
+    cv.polygon({head(53,-66),head(69,-63+jaw),head(86,-65+jaw),head(91,-68+jaw),
+                head(84,-59+jaw),head(65,-56+jaw)},outline);
+    cv.segment(head(62,-59+jaw),head(85,-62+jaw),3,scale);
+    cv.polygon({head(74,-66),head(79,-67),head(77,-62+std::min(jaw,6.f))},bone);
+    cv.polygon({head(86,-68),head(91,-69),head(88,-65+std::min(jaw,5.f))},bone);
+    cv.segment(head(66,-77),head(76,-77),3,fire ? fireCore : amber);
+    cv.disk(head(88,-73),2,2,outline);
+    if (!dead) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f) {
-    if (style==drakeStyle) {
-        drake(cv,actor);
-        return;
-    }
     const bool princess=style==princessStyle;
     const bool player=style==0 || princess, raker=style==1, shell=style==2 || style==5, wisp=style==3;
     const bool keeper=style==4 || style==6;
@@ -1236,25 +1374,34 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
     constexpr std::array<const char*,4> powerSymbols{"+","S","F","W"};
-    for (const auto& pickup : battle.pickups) {
-        const auto i=static_cast<int>(pickup.kind);
-        const auto tint=powerColors[i];
-        const auto floor=pickup.position;
-        const auto p=floor+Vec{0,-12-std::sin(battle.time*5)*3};
-        world.disk(floor,12,5,alpha(tint,155),false);
-        world.diamond(p,13,outline);
-        world.diamond(p,10,tint);
-        center(world,p.x,p.y-3,powerSymbols[i],1,ink);
-        center(world,floor.x,floor.y+10,powerNames[i],1,tint);
-    }
+    const bool collecting=battle.collecting();
+    const auto drawPickups=[&]() {
+        for (const auto& pickup : battle.pickups) {
+            const auto i=static_cast<int>(pickup.kind);
+            const auto tint=powerColors[i];
+            const auto floor=pickup.position;
+            const auto p=floor+Vec{0,-12-std::sin(battle.time*5)*3};
+            world.disk(floor,collecting ? 20 : 12,collecting ? 8 : 5,alpha(tint,collecting ? 211 : 155),false);
+            world.diamond(p,13,outline);
+            world.diamond(p,10,tint);
+            center(world,p.x,p.y-3,powerSymbols[i],1,ink);
+            center(world,floor.x,floor.y+10,powerNames[i],1,tint);
+        }
+    };
+    if (!collecting) drawPickups();
+    const Surge* fire=nullptr;
     for (const auto& surge : battle.surges) {
         if (surge.age<0) continue;
         const bool live=surge.age>=surge.warning();
+        if (surge.kind==TerrainHazard::Fire) {
+            fire=&surge;
+            fireLane(world,surge);
+            continue;
+        }
         const Color c=surge.kind==TerrainHazard::Cinders ? (live ? amber : coral) : live ? teal : coral;
         const float progress=std::min(surge.age/surge.warning(),1.f);
         if (surge.beam()) {
-            const Color beamColor=surge.kind==TerrainHazard::Fire ? (live ? amber : coral)
-                : live ? Color{222,246,139,255} : Color{188,225,101,255};
+            const Color beamColor=live ? Color{222,246,139,255} : Color{188,225,101,255};
             const Vec end=surge.position+surge.aim*1100;
             const Vec side=Vec{-surge.aim.y,surge.aim.x}*surge.radius;
             world.polygon({surge.position-side,end-side,end+side,surge.position+side},alpha(beamColor,live ? 142 : 51));
@@ -1300,8 +1447,17 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(battle.player.position,34,11,alpha(teal,184),false);
         world.diamond(battle.player.position+Vec{0,16},3,teal);
     }
-    for (const auto& layer : layers) figure(world,*layer.fighter,layer.style,options.gore);
-    const bool collectKey=battle.keyPickup && !battle.won;
+    for (const auto& layer : layers) {
+        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire);
+        else figure(world,*layer.fighter,layer.style,options.gore);
+    }
+    if (battle.petrified>0) {
+        world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
+        center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
+    }
+    debris(world,battle,options.gore);
+    if (collecting) drawPickups();
+    const bool collectKey=battle.keyPickup.has_value();
     if (collectKey) {
         const Vec floor=*battle.keyPickup;
         const Vec p=floor+Vec{0,-26-std::sin(battle.time*5)*4};
@@ -1311,11 +1467,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(p,25,17,alpha(ink,220));
         keyIcon(world,p,2.1f,color);
     }
-    if (battle.petrified>0) {
-        world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
-        center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
-    }
-    debris(world,battle,options.gore);
     if (pulse > 0) {
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
         cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
@@ -1329,13 +1480,17 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     text(cv,{23,52},"STAMINA",1,cream);
     bar(cv,{23,66},205,battle.stamina/100,amber,7);
     center(cv,480,22,lesson>=0 ? "TRAINING YARD" : sites[battle.node].name,3,cream);
-    if (battle.riposte>0) {
+    if (collecting) {
+        center(cv,480,53,"AREA CLEAR",2,teal);
+    } else if (battle.riposte>0) {
         center(cv,480,53,"RIPOSTE READY",2,teal);
         bar(cv,{403,74},154,battle.riposte/2.5f,teal,3);
     } else if (battle.followTime>0 && (battle.canLink() || battle.chainHits>1)) {
         const bool chain=battle.chainHits>1;
         center(cv,480,53,chain ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",2,amber);
         bar(cv,{403,74},154,battle.followTime/.47f,amber,3);
+    } else if (fire) {
+        center(cv,480,53,"FIRE BREATH",2,fire->age<fire->warning() ? coral : amber);
     } else if (lesson<0) {
         const auto tide=battle.rising ? "HIGH TIDE" : "LOW TIDE";
         center(cv,480,55,replay ? std::string("REPLAY / ")+tide : tide,1,battle.rising ? coral : teal);
@@ -1345,10 +1500,15 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             "WAVE " + std::to_string(battle.wave) + " / " + std::to_string(battle.totalWaves),1,amber);
     if (battle.node==finalNode)
         center(cv,612,69,"PHASE "+std::to_string(battle.medusaPhase)+" / 3",1,amber);
-    if (collectKey) {
-        cv.rect(327,108,306,35,pane);
-        cv.frame(327,108,306,35,rule);
-        center(cv,480,119,std::string("COLLECT THE ")+battle.courtKey->name,2,courtKeyColors[sites[battle.node].region]);
+    if (collecting) {
+        const auto remaining=battle.collectiblesRemaining();
+        const bool onlyKey=collectKey && remaining==1;
+        const auto message=onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
+            : std::to_string(remaining)+(remaining==1 ? " COLLECTIBLE LEFT" : " COLLECTIBLES LEFT");
+        cv.rect(327,108,306,49,pane);
+        cv.frame(327,108,306,49,rule);
+        center(cv,480,118,message,2,onlyKey ? courtKeyColors[sites[battle.node].region] : amber);
+        center(cv,480,140,"WALK OVER THE MARKED ITEMS",1,cream);
     } else if (battle.powerNotice>0) {
         const auto i=static_cast<int>(battle.lastPower);
         center(cv,480,111,std::string(powerNames[i])+" COLLECTED",1,powerColors[i]);

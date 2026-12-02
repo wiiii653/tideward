@@ -33,7 +33,7 @@ enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat };
 enum class Character { Knight = 0, WarPrincess = 1 };
 constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess};
-enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge };
+enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
     HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Count
@@ -147,6 +147,9 @@ struct Enemy {
 };
 
 struct Surge {
+    static constexpr float fireWarning = .92f;
+    static constexpr float afterglow = .44f;
+
     Vec position;
     float age = 0;
     float radius = 0;
@@ -155,7 +158,10 @@ struct Surge {
     Vec aim{};
     float gap(Vec point) const;
     bool beam() const { return kind==TerrainHazard::Gaze || kind==TerrainHazard::Fire; }
-    float warning() const { return kind == TerrainHazard::Cinders ? 1.04f : kind == TerrainHazard::Gaze ? .96f : .92f; }
+    float warning() const {
+        if (kind==TerrainHazard::Fire) return fireWarning;
+        return kind==TerrainHazard::Cinders ? 1.04f : kind==TerrainHazard::Gaze ? .96f : .92f;
+    }
 };
 
 struct Pickup {
@@ -204,6 +210,8 @@ struct Battle {
 
     Battle(int site, const Expedition& expedition);
     void update(float dt, const Input& input);
+    std::size_t collectiblesRemaining() const { return pickups.size() + (keyPickup ? 1 : 0); }
+    bool collecting() const { return fieldCleared && collectiblesRemaining()>0; }
     bool canLink() const {
         return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
     }
@@ -221,6 +229,7 @@ private:
     int blade = 0, coat = 0;
     bool alternateHazard = false;
     bool waveDrop = false;
+    bool fieldCleared = false;
     std::uint32_t effectsSeed = 41737;
     bool wasGuarding = false;
     void updatePlayer(float dt, const Input& input);

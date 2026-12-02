@@ -684,6 +684,15 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     const bool enraged = boss && body.health < body.maxHealth * .48f;
     switch (body.action) {
     case Action::Idle: {
+        if (drake && time>=nextSurge) {
+            body.aim=range>.1f ? forward : length(body.facing)>.1f ? body.facing : Vec{-1,0};
+            body.facing=body.aim;
+            action(body,Action::Breathe);
+            surges.push_back({body.position,0,31.f,TerrainHazard::Fire,false,body.aim});
+            nextSurge=time+3.9f;
+            events.push_back(Event::Warning);
+            break;
+        }
         body.facing = forward;
         const bool pounce=(raker || drake) && enemy.lunges%2==0;
         if (range <= stats.reach*.84f+(pounce ? 43 : 0) && body.timer > .21f+enemy.phase*.065f) {
@@ -719,6 +728,9 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     case Action::Strike:
         if (body.timer > .16f) action(body, Action::Recover);
         break;
+    case Action::Breathe:
+        if (body.timer>=Surge::fireWarning+Surge::afterglow) action(body,Action::Recover);
+        break;
     case Action::Recover:
         if (wisp && range<147)
             body.position=arena(body.position-forward*(dt*63.f));
@@ -744,25 +756,26 @@ float Surge::gap(Vec point) const {
 
 void Battle::updateSurges(float dt) {
     const auto& site = sites[node];
-    auto kind=drakeIntercepted && wave==1 ? TerrainHazard::Fire : site.hazard;
+    const bool drakeWave=drakeIntercepted && wave==1;
+    auto kind=site.hazard;
     if (kind == TerrainHazard::None && rising && site.kind != Kind::Skirmish) kind = TerrainHazard::Flood;
-    if (nextWave == 0 && kind != TerrainHazard::None && time >= nextSurge) {
+    if (!drakeWave && nextWave == 0 && kind != TerrainHazard::None && time >= nextSurge) {
         nextSurge = time + (rising ? 3.5f : 4.8f);
-        if (kind==TerrainHazard::Gaze || kind==TerrainHazard::Fire) {
+        if (kind==TerrainHazard::Gaze) {
             const auto& source=enemies.front().body;
             if (source.health<=0) return;
             Vec direction=unit(player.position-source.position);
             if (length(direction)<.1f) direction=source.facing;
             if (length(direction)<.1f) direction={-1,0};
-            const int phase=kind==TerrainHazard::Gaze ? medusaPhase : 0;
-            const float radius=kind==TerrainHazard::Fire ? 31.f : phase==3 ? 45.f : 38.f;
+            const int phase=medusaPhase;
+            const float radius=phase==3 ? 45.f : 38.f;
             surges.push_back({source.position,0,radius,kind,false,direction});
             if (phase>=2) surges.push_back({player.position,-.42f,phase==3 ? 55.f : 45.f,TerrainHazard::Cinders});
             if (phase==3) {
                 surges.push_back({source.position,-.50f,32.f,kind,false,rotate(direction,alternateHazard ? .46f : -.46f)});
                 alternateHazard=!alternateHazard;
             }
-            nextSurge=time+(kind==TerrainHazard::Fire ? 3.9f : phase==3 ? 2.55f : phase==2 ? 3.2f : 4.f);
+            nextSurge=time+(phase==3 ? 2.55f : phase==2 ? 3.2f : 4.f);
         } else if (kind == TerrainHazard::Cinders) {
             surges.push_back({player.position, 0, 62.f, kind});
             if (site.kind == Kind::Boss || rising) {
@@ -780,7 +793,9 @@ void Battle::updateSurges(float dt) {
         }
         events.push_back(Event::Warning);
     }
+    const bool breathing=drakeWave && enemies.front().body.action==Action::Breathe && enemies.front().body.health>0;
     for (auto& surge : surges) {
+        if (surge.kind==TerrainHazard::Fire && !breathing) continue;
         surge.age += dt;
         const float warning = surge.warning();
         if (surge.age >= warning && surge.age - dt < warning && surge.gap(player.position) < surge.radius) {
@@ -790,8 +805,8 @@ void Battle::updateSurges(float dt) {
             if (surge.kind==TerrainHazard::Gaze && player.health<health) petrified=.78f;
         }
     }
-    surges.erase(std::remove_if(surges.begin(), surges.end(), [](const Surge& surge) {
-        return surge.age > surge.warning() + .44f;
+    surges.erase(std::remove_if(surges.begin(), surges.end(), [breathing](const Surge& surge) {
+        return surge.age > surge.warning()+Surge::afterglow || (surge.kind==TerrainHazard::Fire && !breathing);
     }), surges.end());
 }
 
@@ -823,7 +838,8 @@ void Battle::updatePickups(float dt) {
     if (player.health<=0 || petrified>0) return;
     pickups.erase(std::remove_if(pickups.begin(),pickups.end(),[&](const Pickup& item) {
         if (length(item.position-player.position)>25) return false;
-        if ((item.kind==Power::Vitality && player.health>=100) || (item.kind==Power::Stamina && stamina>=100)) return false;
+        if (!fieldCleared && ((item.kind==Power::Vitality && player.health>=100)
+            || (item.kind==Power::Stamina && stamina>=100))) return false;
         switch (item.kind) {
         case Power::Vitality: player.health=std::min(100.f,player.health+28); break;
         case Power::Stamina: stamina=std::min(100.f,stamina+65); break;
@@ -884,7 +900,7 @@ void Battle::update(float dt, const Input& input) {
         const Vec previous = enemy.body.position;
         updateEnemy(enemy, dt);
         animate(enemy.body, previous);
-        if (enemy.body.health > 0) {
+        if (enemy.body.health > 0 && enemy.body.action!=Action::Breathe) {
             const Vec gap = enemy.body.position - player.position;
             if (length(gap) < 27.f)
                 enemy.body.position = arena(enemy.body.position + (length(gap) > .01f ? unit(gap) : Vec{1, 0}) * 7.f);
@@ -900,35 +916,41 @@ void Battle::update(float dt, const Input& input) {
             second.position = arena(second.position - shove);
         }
     }
-    if (!keyPickup) updateSurges(dt);
-    updatePickups(dt);
-    lost = player.health <= 0;
-    const auto& site = sites[node];
     const bool waveCleared = std::all_of(enemies.begin() + waveStart, enemies.end(), [](const Enemy& enemy) {
         return enemy.body.health <= 0;
     });
+    if (!waveCleared) {
+        updateSurges(dt);
+    } else if (wave==totalWaves && !fieldCleared && player.health>0) {
+        fieldCleared=true;
+        surges.clear();
+        petrified=0;
+        if (courtKey) keyPickup=Vec{480,308};
+    }
+    updatePickups(dt);
+    lost = player.health <= 0;
     if (!lost && waveCleared && wave<totalWaves) {
         if (nextWave == 0) {
             nextWave = .94f;
             surges.clear();
             player.health = std::min(100.f, player.health + 10);
             stamina = std::min(100.f, stamina + 38);
-            if (drakeIntercepted && wave==1) pickups.push_back({player.position+Vec{28,0},Power::Ward});
+            if (drakeIntercepted && wave==1) pickups.push_back({arena(player.position+Vec{28,0}),Power::Ward});
             events.push_back(Event::Warning);
         } else if ((nextWave -= dt) <= 0) {
             nextWave = 0;
             ++wave;
+            const auto& site=sites[node];
             if (drakeIntercepted && wave==2) deploy(site.enemies,site.count);
             else deploy(site.reinforcements,site.reinforcementCount);
             nextSurge = time + 2.8f;
         }
-    } else if (!lost && waveCleared) {
-        if (courtKey && !keyPickup) {
-            keyPickup=Vec{480,308};
-            surges.clear();
+    } else if (!lost && fieldCleared) {
+        if (keyPickup && length(player.position-*keyPickup)<=25.f) {
+            keyPickup.reset();
+            events.push_back(Event::Pickup);
         }
-        won=!keyPickup || length(player.position-*keyPickup)<=25.f;
-        if (won && courtKey) events.push_back(Event::Pickup);
+        won=collectiblesRemaining()==0;
     }
     if (won || lost) events.push_back(won ? Event::Win : Event::Loss);
 }
@@ -1058,9 +1080,32 @@ bool selfTest(const std::filesystem::path& directory) {
     Battle interception(hunt.site,drakeRun);
     if (!interception.drakeIntercepted || interception.totalWaves<2
         || interception.enemies.front().type!=E::Drake) return false;
+    constexpr float step=1.f/120;
+    for (int i=0;i<480 && interception.surges.empty();i++) interception.update(step,{});
+    if (interception.surges.size()!=1 || interception.surges.front().kind!=TerrainHazard::Fire
+        || interception.enemies.front().body.action!=Action::Breathe) return false;
+    const Surge breath=interception.surges.front();
+    const Vec side{-breath.aim.y,breath.aim.x};
+    interception.player.position=breath.position+breath.aim*105;
+    const float vitality=interception.player.health;
+    Battle sidestep=interception;
+    sidestep.player.position+=side*(breath.radius+12);
+    Battle interrupted=interception;
+    Input flare;
+    flare.flare=true;
+    interrupted.update(step,flare);
+    if (!interrupted.surges.empty() || interrupted.enemies.front().body.action!=Action::Stagger) return false;
+    for (int i=0;i<120;i++) {
+        interception.update(step,{});
+        sidestep.update(step,{});
+    }
+    if (interception.player.health!=vitality-23 || sidestep.player.health!=vitality
+        || length(sidestep.enemies.front().body.position-breath.position)>.01f
+        || length(sidestep.enemies.front().body.aim-breath.aim)>.01f) return false;
     interception.enemies.front().body.health=0;
+    interception.player.position={854,348};
     for (int i=0;i<150;++i) interception.update(1.f/120,{});
-    if (interception.won || interception.wave!=2 || interception.waveStart!=1) return false;
+    if (interception.won || interception.wave!=2 || interception.waveStart!=1 || interception.ward<=0) return false;
     const int priorSalvage=drakeRun.salvage;
     drakeRun.complete(hunt.site,100,2,true);
     if (!drakeRun.drakeDrivenOff || drakeRun.drake().site!=-1 || drakeRun.salvage!=priorSalvage+5
@@ -1125,15 +1170,33 @@ bool selfTest(const std::filesystem::path& directory) {
 
     Battle keyBattle(courtKeys.front().site,{});
     for (auto& enemy : keyBattle.enemies) enemy.body.health=0;
-    keyBattle.update(1.f/120,{});
-    if (!keyBattle.keyPickup || keyBattle.won) return false;
+    keyBattle.pickups.push_back({{370,389},Power::Vitality});
+    keyBattle.pickups.push_back({{535,382},Power::Stamina});
+    keyBattle.surges.push_back({keyBattle.player.position,.916f,50,TerrainHazard::Flood});
+    keyBattle.petrified=.2f;
+    keyBattle.update(step,{});
+    if (!keyBattle.keyPickup || !keyBattle.collecting() || keyBattle.collectiblesRemaining()!=4
+        || keyBattle.won || !keyBattle.surges.empty() || keyBattle.petrified>0 || keyBattle.player.health!=100) return false;
     keyBattle.player.position=*keyBattle.keyPickup;
-    keyBattle.update(1.f/120,{});
-    if (!keyBattle.won || std::find(keyBattle.events.begin(),keyBattle.events.end(),Event::Win)==keyBattle.events.end()) return false;
+    keyBattle.update(step,{});
+    if (keyBattle.keyPickup || keyBattle.won || keyBattle.collectiblesRemaining()!=3
+        || std::find(keyBattle.events.begin(),keyBattle.events.end(),Event::Pickup)==keyBattle.events.end()) return false;
+    for (int i=0;i<120;i++) keyBattle.update(step,{});
+    if (keyBattle.won || keyBattle.aftermath!=0 || !keyBattle.collecting()) return false;
+    for (std::size_t count=keyBattle.collectiblesRemaining();count>0;--count) {
+        keyBattle.player.position=keyBattle.pickups.front().position;
+        keyBattle.update(step,{});
+        if (keyBattle.collectiblesRemaining()!=count-1 || keyBattle.won!=(count==1)) return false;
+    }
+    if (keyBattle.player.health!=100 || keyBattle.stamina!=100
+        || std::find(keyBattle.events.begin(),keyBattle.events.end(),Event::Win)==keyBattle.events.end()) return false;
     Battle keyReplay(courtKeys.front().site,run);
     for (auto& enemy : keyReplay.enemies) enemy.body.health=0;
-    keyReplay.update(1.f/120,{});
-    if (keyReplay.keyPickup || !keyReplay.won) return false;
+    keyReplay.update(step,{});
+    if (keyReplay.keyPickup || keyReplay.won || keyReplay.pickups.size()!=1) return false;
+    keyReplay.player.position=keyReplay.pickups.front().position;
+    keyReplay.update(step,{});
+    if (!keyReplay.won || keyReplay.collectiblesRemaining()!=0) return false;
 
     Battle drops(4, {});
     auto& fallen=drops.enemies.back().body;

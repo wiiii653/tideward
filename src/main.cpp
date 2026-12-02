@@ -594,8 +594,9 @@ Input spar(Game& game) {
     const auto& battle=*game.encounter();
     const auto& player=battle.player;
     Input input;
-    if (battle.keyPickup && !battle.won) {
-        input.move=unit(*battle.keyPickup-player.position);
+    if (battle.collecting()) {
+        const auto target=battle.keyPickup ? *battle.keyPickup : battle.pickups.front().position;
+        input.move=unit(target-player.position);
         return input;
     }
     for (const auto& surge : battle.surges) {
@@ -752,7 +753,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
-            if (battle.keyPickup && !battle.won && !capturedKey) {
+            if (battle.keyPickup && !capturedKey) {
+                Expedition progress;
+                if (!battle.collecting() || !load(checkpoint,progress) || progress.done(battle.node)) return false;
                 crossing.draw();
                 if (!frame("court-key.bmp")) return false;
                 capturedKey=true;
@@ -775,7 +778,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 capturedFinish=true;
             }
         }
-        if (crossing.screen==Screen::Victory) return true;
+        if (crossing.screen==Screen::Victory) return crossing.encounter()->collectiblesRemaining()==0;
         const auto& battle=*crossing.encounter();
         std::fprintf(stderr,"Crossing %d failed on wave %d at %.1f seconds (%.0f vitality).\n",
                      battle.node,battle.wave,battle.time,battle.player.health);
@@ -916,11 +919,21 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (!frame("drake-chart.bmp")) return false;
     hunt.key(Key::Confirm);
     if (hunt.screen!=Screen::Field || !hunt.encounter()->drakeIntercepted) return false;
-    for (int i=0;i<240;++i) hunt.update(guard);
     const auto& hazards=hunt.encounter()->surges;
-    if (std::none_of(hazards.begin(),hazards.end(),[](const Surge& surge) { return surge.kind==TerrainHazard::Fire; })) return false;
+    for (int i=0;i<480 && hazards.empty();i++) hunt.update(guard);
+    if (hazards.size()!=1 || hazards.front().kind!=TerrainHazard::Fire) return false;
+    constexpr float telegraphFrame=Surge::fireWarning*.65f;
+    for (int i=0;i<120 && !hazards.empty() && hazards.front().age<telegraphFrame;i++) hunt.update(guard);
+    if (hazards.empty() || hazards.front().age<telegraphFrame) return false;
     hunt.draw();
-    if (!frame("drake.bmp") || !finish(hunt)) return false;
+    if (!frame("drake.bmp")) return false;
+    const auto aim=hazards.front().aim;
+    Input escapeFire;
+    escapeFire.move={aim.y,-aim.x};
+    for (int i=0;i<49;i++) hunt.update(escapeFire);
+    if (hazards.empty() || hazards.front().age<Surge::fireWarning) return false;
+    hunt.draw();
+    if (!frame("drake-fire.bmp") || !finish(hunt)) return false;
     Expedition afterHunt;
     return load(drakeCheckpoint,afterHunt) && afterHunt.done(trail.site) && afterHunt.drakeDrivenOff
         && afterHunt.drake().site==-1 && afterHunt.salvage==scout.salvage+5;
