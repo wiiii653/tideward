@@ -145,14 +145,14 @@ jobs:
           cmake --install build --config Release --prefix "$stage"
           app="$stage/Tideward.app"
           binary="$app/Contents/MacOS/Tideward"
-          lipo -verify_arch x86_64 arm64 "$binary"
-          dependencies=$(otool -L "$binary")
+          lipo "$binary" -verify_arch x86_64 arm64
+          dependencies=$(otool -arch all -L "$binary")
           if grep -q 'SDL.*\(dylib\|framework\)' <<< "$dependencies"; then
             echo 'The macOS app must link SDL2 statically' >&2
             exit 1
           fi
           codesign --force --sign - "$app"
-          codesign --verify --strict "$app"
+          codesign --verify --strict --all-architectures "$app"
           "$binary" --self-test
           SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$binary" --smoke
           mkdir -p dist
