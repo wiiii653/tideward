@@ -1,6 +1,8 @@
 name: Release
+run-name: ${{ github.event_name == 'pull_request' && 'Pull request checks' || format('Release {0}', inputs.tag || github.ref_name) }}
 
 on:
+  pull_request:
   push:
     tags: ['v*']
   workflow_dispatch:
@@ -14,8 +16,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: release-${{ inputs.tag || github.ref_name }}
-  cancel-in-progress: false
+  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('release-{0}', inputs.tag || github.ref_name) }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
@@ -41,7 +43,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
 
       - name: Configure Linux
@@ -68,6 +70,7 @@ jobs:
           cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DSDL2_DIR=$sdk/cmake" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
       - name: Match package version to tag
+        if: github.event_name != 'pull_request'
         id: package
         shell: bash
         run: |
@@ -85,6 +88,7 @@ jobs:
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Package release
+        if: github.event_name != 'pull_request'
         shell: bash
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.name }}
@@ -94,6 +98,7 @@ jobs:
             -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE_NAME"
 
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        if: github.event_name != 'pull_request'
         with:
           name: ${{ matrix.platform }}-x86_64
           path: dist/${{ steps.package.outputs.name }}.${{ matrix.extension }}
@@ -102,6 +107,7 @@ jobs:
 
   publish:
     name: Publish release assets
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10

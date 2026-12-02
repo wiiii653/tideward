@@ -26,7 +26,9 @@ constexpr int floodgate = 8;
 constexpr int tideheart = 26;
 constexpr int mirrorWarden = 35;
 constexpr int finalNode = nodeCount - 1;
-enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet };
+// Lantern is a chart destination with no battle or cleared bit.
+constexpr int lanternNode = nodeCount;
+enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet, Lantern };
 enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake };
 enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
 enum class Power { Vitality, Stamina, Fury, Ward };
@@ -71,9 +73,11 @@ struct Region {
     const char* arrival;
     int first, last;
     int mapEnd() const { return last==mirrorWarden ? finalNode : last; }
+    int mapSiteCount() const { return mapEnd()-first+1+(first==0); }
+    int mapSite(int offset) const { return first+offset<=mapEnd() ? first+offset : lanternNode; }
 };
 
-extern const std::array<Site, nodeCount> sites;
+extern const std::array<Site, nodeCount+1> sites;
 extern const std::array<Region, regionCount> regions;
 extern const std::array<std::array<int, 2>, 47> routes;
 
@@ -100,8 +104,11 @@ struct Expedition {
     int lastSite = 0;
     bool drakeDrivenOff = false;
     Character character = Character::Knight;
+    bool warpstoneDelivered = false;
 
     bool done(int node) const;
+    bool carryingWarpstone() const { return done(finalNode) && !warpstoneDelivered; }
+    bool deliverWarpstone();
     bool reachable(int node) const;
     bool regionalBossesDefeated() const;
     int courtKeyCount() const;
@@ -192,6 +199,7 @@ struct Battle {
     std::vector<Pickup> pickups;
     const CourtKey* courtKey = nullptr;
     std::optional<Vec> keyPickup;
+    std::optional<Vec> warpstonePickup;
     int node = 1, flares = 2;
     std::size_t waveStart = 0;
     int wave = 1, totalWaves = 1;
@@ -210,7 +218,9 @@ struct Battle {
 
     Battle(int site, const Expedition& expedition);
     void update(float dt, const Input& input);
-    std::size_t collectiblesRemaining() const { return pickups.size() + (keyPickup ? 1 : 0); }
+    std::size_t collectiblesRemaining() const {
+        return pickups.size() + (keyPickup ? 1 : 0) + (warpstonePickup ? 1 : 0);
+    }
     bool collecting() const { return fieldCleared && collectiblesRemaining()>0; }
     bool canLink() const {
         return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
@@ -230,6 +240,7 @@ private:
     bool alternateHazard = false;
     bool waveDrop = false;
     bool fieldCleared = false;
+    bool dropsWarpstone = false;
     std::uint32_t effectsSeed = 41737;
     bool wasGuarding = false;
     void updatePlayer(float dt, const Input& input);

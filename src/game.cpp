@@ -55,7 +55,7 @@ constexpr int salvageReward(Kind kind) { return kind == Kind::Cache ? 4 : 2; }
 
 } // namespace
 
-const std::array<Site, nodeCount> sites{{
+const std::array<Site, nodeCount+1> sites{{
     {"WATCH HOUSE", "Your lamp and chart survived the flood. Choose a crossing.", "EXPEDITION START", Kind::Harbor, {92, 293}, {none, none}, 0, 0},
     {"SILT QUAY", "A lone raker hunts between the stranded boats.", "+2 SALVAGE", Kind::Skirmish, {224, 179}, {E::Raker, none}, 1, 0},
     {"SALT ORCHARD", "A wisp slips between the branches above the salt line.", "+2 SALVAGE", Kind::Skirmish, {235, 291}, {E::Wisp, none}, 1, 1},
@@ -120,8 +120,10 @@ const std::array<Site, nodeCount> sites{{
      {491,260}, {E::Bulwark,E::Raker}, 2, 9, 3, {E::Wisp,E::Bulwark},2,TerrainHazard::Current},
     {"MIRROR WARDEN", "The last guardian shields Medusa's court. Defeat it to enter.", "OPEN MEDUSA'S COURT", Kind::Boss,
      {578,187}, {E::Regent,none}, 1, 9, 3, {},0,TerrainHazard::Cinders},
-    {"MEDUSA'S COURT", "Defeat four bosses and bring all four keys.", "BREAK THE GORGON'S CURSE", Kind::Boss,
+    {"MEDUSA'S COURT", "Defeat four bosses and bring all four keys.", "RECOVER THE WARPSTONE", Kind::Boss,
      {646,327}, {E::Medusa,none}, 1, 10, 3, {},0,TerrainHazard::Gaze},
+    {"LANTERN", "The coast's last beacon needs the warpstone from Medusa's Court.", "RELIGHT THE BEACON", Kind::Lantern,
+     {620,151}, {}, 0, 0},
 }};
 
 const std::array<Region, regionCount> regions{{
@@ -179,6 +181,12 @@ Vec unit(Vec value) {
 
 bool Expedition::done(int node) const {
     return node >= 0 && node < nodeCount && (cleared & (std::uint64_t{1} << node)) != 0;
+}
+
+bool Expedition::deliverWarpstone() {
+    if (!carryingWarpstone()) return false;
+    warpstoneDelivered=true;
+    return true;
 }
 
 int Expedition::tokens(int region) const {
@@ -272,7 +280,8 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     Expedition entry;
     if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
-    const bool hasCharacter = magic == "TIDEWARD-4";
+    const bool hasWarpstoneState = magic == "TIDEWARD-5";
+    const bool hasCharacter = magic == "TIDEWARD-4" || hasWarpstoneState;
     if (legacy) {
         if (entry.cleared >= (std::uint64_t{1} << (floodgate + 1))) return false;
     } else if ((magic != "TIDEWARD-2" && magic != "TIDEWARD-3" && !hasCharacter)
@@ -288,6 +297,13 @@ bool load(const std::filesystem::path& path, Expedition& result) {
         if (!(file >> character) || (character!=static_cast<int>(Character::Knight)
             && character!=static_cast<int>(Character::WarPrincess))) return false;
         entry.character=static_cast<Character>(character);
+    }
+    if (hasWarpstoneState) {
+        int delivered;
+        if (!(file >> delivered) || (delivered!=0 && delivered!=1)) return false;
+        entry.warpstoneDelivered=delivered==1;
+    } else {
+        entry.warpstoneDelivered=entry.done(finalNode);
     }
     if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > 100
         || entry.flares < 0 || entry.flares > maxFlares || entry.salvage < 0
@@ -308,6 +324,8 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     if (entry.drakeDrivenOff) earned+=3;
     if (count!=entry.crossings || !entry.done(entry.lastSite) || (entry.crossings>0 && entry.lastSite==0)
         || (entry.drakeDrivenOff && entry.crossings<4)
+        || (entry.warpstoneDelivered && !entry.done(finalNode))
+        || (entry.carryingWarpstone() && entry.courtKeyCount()!=regionCount)
         || entry.salvage>earned-invested[entry.blade]-invested[entry.coat]) return false;
     result = entry;
     return true;
@@ -334,10 +352,11 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-4\n" << expedition.cleared << ' ' << expedition.health << ' '
+    contents << "TIDEWARD-5\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
-             << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << '\n';
+             << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
+             << expedition.warpstoneDelivered << '\n';
     return persist(path, contents.str());
 }
 
@@ -380,7 +399,10 @@ Battle::Battle(int site, const Expedition& expedition)
     effectsSeed += static_cast<std::uint32_t>(site) * 3779;
     particles.reserve(160);
     stains.reserve(96);
-    if (node==finalNode) pickups.push_back({{435,263},Power::Ward});
+    if (node==finalNode) {
+        dropsWarpstone=!expedition.done(node);
+        pickups.push_back({{435,263},Power::Ward});
+    }
 }
 
 void Battle::deploy(const std::array<EnemyType,2>& lineup, int count) {
@@ -926,6 +948,7 @@ void Battle::update(float dt, const Input& input) {
         surges.clear();
         petrified=0;
         if (courtKey) keyPickup=Vec{480,308};
+        if (dropsWarpstone) warpstonePickup=enemies.back().body.position;
     }
     updatePickups(dt);
     lost = player.health <= 0;
@@ -948,6 +971,10 @@ void Battle::update(float dt, const Input& input) {
     } else if (!lost && fieldCleared) {
         if (keyPickup && length(player.position-*keyPickup)<=25.f) {
             keyPickup.reset();
+            events.push_back(Event::Pickup);
+        }
+        if (warpstonePickup && length(player.position-*warpstonePickup)<=25.f) {
+            warpstonePickup.reset();
             events.push_back(Event::Pickup);
         }
         won=collectiblesRemaining()==0;
@@ -1138,6 +1165,11 @@ bool selfTest(const std::filesystem::path& directory) {
         invalid << "TIDEWARD-4\n1 100 0 2 0 0 0 0 0 2\n";
     }
     if (load(path,reload)) return false;
+    {
+        std::ofstream invalid(path);
+        invalid << "TIDEWARD-5\n1 100 0 2 0 0 0 0 0 0 1\n";
+    }
+    if (load(path,reload) || Expedition{}.deliverWarpstone()) return false;
     run.character=Character::WarPrincess;
     if (!run.upgrade(Gear::Blade) || run.upgrade(Gear::Coat)) return false;
     for (const int node : {9,12,10,13,16,17,18,21,19,22,25,26}) {
@@ -1156,7 +1188,16 @@ bool selfTest(const std::filesystem::path& directory) {
     oldVictory.cleared|=std::uint64_t{1}<<finalNode;
     ++oldVictory.crossings;
     oldVictory.lastSite=finalNode;
-    if (!save(path,oldVictory) || !load(path,reload) || !reload.done(finalNode) || reload.courtKeyCount()!=0) return false;
+    {
+        std::ofstream previous(path);
+        previous << "TIDEWARD-4\n" << oldVictory.cleared << ' ' << oldVictory.health << ' '
+                 << oldVictory.salvage << ' ' << oldVictory.flares << ' ' << oldVictory.crossings << ' '
+                 << oldVictory.blade << ' ' << oldVictory.coat << ' ' << oldVictory.lastSite << ' '
+                 << oldVictory.drakeDrivenOff << ' ' << static_cast<int>(oldVictory.character) << '\n';
+    }
+    if (!load(path,reload) || !reload.warpstoneDelivered || reload.carryingWarpstone()
+        || reload.courtKeyCount()!=0 || reload.character!=Character::WarPrincess) return false;
+    if (!save(path,reload) || !load(path,reload) || !reload.warpstoneDelivered) return false;
 
     for (const int node : {3,6,7,15,24,33}) {
         if (!run.reachable(node) || run.reachable(finalNode)) return false;
@@ -1222,7 +1263,27 @@ bool selfTest(const std::filesystem::path& directory) {
     for (int i=0;i<12;++i) gorgon.update(1.f/120,{});
     if (gorgon.player.health!=49 || gorgon.petrified<=0 || gorgon.medusaPhase!=3) return false;
 
-    const bool ok = save(path, run) && load(path, reload) && reload.done(finalNode) && reload.courtKeyCount()==regionCount
+    Battle warpstoneBattle(finalNode,{});
+    auto& medusa=warpstoneBattle.enemies.front().body;
+    warpstoneBattle.player.position=warpstoneBattle.pickups.front().position;
+    warpstoneBattle.update(step,{});
+    if (warpstoneBattle.warpstonePickup || !warpstoneBattle.pickups.empty()) return false;
+    medusa.health=0;
+    warpstoneBattle.update(step,{});
+    if (!warpstoneBattle.warpstonePickup || length(*warpstoneBattle.warpstonePickup-medusa.position)>.01f
+        || !warpstoneBattle.collecting() || warpstoneBattle.won) return false;
+    warpstoneBattle.player.position=*warpstoneBattle.warpstonePickup;
+    warpstoneBattle.update(step,{});
+    if (warpstoneBattle.warpstonePickup || !warpstoneBattle.won) return false;
+    Battle medusaReplay(finalNode,run);
+    medusaReplay.enemies.front().body.health=0;
+    medusaReplay.player.position=medusaReplay.pickups.front().position;
+    medusaReplay.update(step,{});
+    if (medusaReplay.warpstonePickup || !medusaReplay.won) return false;
+
+    if (!save(path,run) || !load(path,reload) || !reload.carryingWarpstone()
+        || !reload.deliverWarpstone() || reload.carryingWarpstone() || reload.deliverWarpstone()) return false;
+    const bool ok = save(path, reload) && load(path, reload) && reload.warpstoneDelivered && reload.courtKeyCount()==regionCount
         && reload.health == 48 && reload.crossings == 30 && reload.flares == 1
         && reload.blade == 1 && reload.coat == 0;
     std::error_code ignored;

@@ -119,6 +119,17 @@ void keyIcon(const Canvas& cv, Vec p, float scale, Color color) {
     cv.segment(at(8,0),at(8,4),2*scale,color);
 }
 
+constexpr Color warpstoneColor{192,175,250,255};
+
+void warpstoneIcon(const Canvas& cv, Vec p, float scale) {
+    const auto at=[&](float x,float y) { return p+Vec{x,y}*scale; };
+    cv.polygon({at(0,-14),at(10,-6),at(8,7),at(0,14),at(-8,7),at(-10,-6)},ink);
+    cv.polygon({at(0,-12),at(8,-5),at(6,6),at(0,12),at(-6,6),at(-8,-5)},warpstoneColor);
+    cv.polygon({at(0,-12),at(8,-5),at(6,6),at(0,12),at(2,-4)},{121,99,199,255});
+    cv.segment(at(-6,-4),at(0,-10),1.5f*scale,cream);
+    cv.diamond(at(-2,-2),2*scale,cream);
+}
+
 constexpr std::array<std::array<unsigned char, 7>, 26> letters{{
     {{14,17,17,31,17,17,17}}, {{30,17,17,30,17,17,30}}, {{15,16,16,16,16,16,15}},
     {{30,17,17,17,17,17,30}}, {{31,16,16,30,16,16,31}}, {{31,16,16,30,16,16,16}},
@@ -1150,7 +1161,7 @@ bool View::ready() const {
     return std::all_of(backdrops.begin(),backdrops.end(),[](auto* value) { return value != nullptr; });
 }
 
-void View::title(int menu, bool hasSave, Character character, float time) {
+void View::title(int menu, bool hasExpedition, Character character, float time) {
     const Canvas cv{renderer};
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     lighthouse(cv,764,374,1.26f,true);
@@ -1175,8 +1186,8 @@ void View::title(int menu, bool hasSave, Character character, float time) {
     text(cv,{52,120},"TIDEWARD",8,cream);
     paragraph(cv,{54,198},"Carry the last light through a flooded coast. Find what keeps the waters rising.",34,cream);
     constexpr std::array<std::string_view,5> labels{"CONTINUE","NEW EXPEDITION","TRAINING","OPTIONS","QUIT"};
-    for (int i=0;i<(hasSave ? 5 : 4);i++) {
-        button(cv,53,titleMenuY+i*titleMenuPitch,267,labels[i+(hasSave ? 0 : 1)],menu==i);
+    for (int i=0;i<(hasExpedition ? 5 : 4);i++) {
+        button(cv,53,titleMenuY+i*titleMenuPitch,267,labels[i+(hasExpedition ? 0 : 1)],menu==i);
     }
     text(cv,{53,494},"ENTER SELECT  /  ARROWS MOVE",1,muted);
 }
@@ -1223,6 +1234,7 @@ void View::chart(const Expedition& run, int selected, float time) {
     const int region=sites[selected].region;
     const auto& chapter=regions[region];
     const auto trail=run.drake();
+    const bool carrying=run.carryingWarpstone();
     SDL_RenderCopy(renderer,backdrops[firstChartTexture+region],nullptr,nullptr);
     cv.rect(0,0,960,78,pane);
     cv.line({0,77},{960,77},rule);
@@ -1231,7 +1243,8 @@ void View::chart(const Expedition& run, int selected, float time) {
     cv.rect(0,481,960,59,pane);
     cv.line({0,481},{960,481},rule);
     text(cv,{24,18},chapter.name,3,cream);
-    text(cv,{26,49},chapter.objective,1,muted);
+    text(cv,{26,49},carrying ? "TAKE THE WARPSTONE TO LANTERN ON THE COAST" : chapter.objective,1,
+         carrying ? warpstoneColor : muted);
     text(cv,{514,23},run.highTide() ? "HIGH TIDE" : "LOW TIDE",2,run.highTide() ? coral : teal);
     text(cv,{514,47},"SECURED " + std::to_string(run.crossings) + " / " + std::to_string(nodeCount-1),1,muted);
     text(cv,{689,23},chapter.tokens,2,cream);
@@ -1244,15 +1257,19 @@ void View::chart(const Expedition& run, int selected, float time) {
 
     for (int x=29;x<713;x+=38) cv.line({static_cast<float>(x),78},{static_cast<float>(x),481},alpha(moss,31));
     for (int y=103;y<481;y+=38) cv.line({0,static_cast<float>(y)},{712,static_cast<float>(y)},alpha(moss,31));
-    for (const auto& pair : routes) {
-        if (sites[pair[0]].region!=region || sites[pair[1]].region!=region) continue;
-        const auto a=sites[pair[0]].chart, b=sites[pair[1]].chart;
-        const bool active = run.done(pair[0]) && (run.reachable(pair[1]) || run.done(pair[1]));
-        const Color routeColor = active ? alpha(teal,142) : alpha(moss,110);
+    const auto drawRoute=[&](int from, int to, Color color) {
+        const auto a=sites[from].chart, b=sites[to].chart;
         const float distance=length(b-a);
         for (float traveled=15;traveled<distance-17;traveled+=9)
-            cv.segment(a+(b-a)*(traveled/distance),a+(b-a)*((traveled+4)/distance),2,routeColor);
+            cv.segment(a+(b-a)*(traveled/distance),a+(b-a)*((traveled+4)/distance),2,color);
+    };
+    for (const auto& pair : routes) {
+        if (sites[pair[0]].region!=region || sites[pair[1]].region!=region) continue;
+        const bool active=run.done(pair[0]) && (run.reachable(pair[1]) || run.done(pair[1]));
+        drawRoute(pair[0],pair[1],active ? alpha(teal,142) : alpha(moss,110));
     }
+    if (region==sites[lanternNode].region)
+        drawRoute(floodgate,lanternNode,carrying ? warpstoneColor : alpha(run.warpstoneDelivered ? teal : moss,142));
     for (int i=0;i<regionCount;i++) {
         const float x=chartTabX+chartTabWidth*i;
         const bool available=i<=run.activeRegion();
@@ -1261,18 +1278,25 @@ void View::chart(const Expedition& run, int selected, float time) {
         text(cv,{x+10,104},regions[i].tab,1,available ? cream : muted);
         if (!available) text(cv,{x+92,104},"LOCK",1,moss);
     }
-    for (int i=chapter.first;i<=chapter.mapEnd();i++) {
+    for (int offset=0;offset<chapter.mapSiteCount();++offset) {
+        const int i=chapter.mapSite(offset);
         const auto& site=sites[i];
         const Vec point=site.chart;
-        const bool cleared=run.done(i), available=run.reachable(i);
-        const Color c=available ? amber : cleared ? teal : muted;
+        const bool lantern=site.kind==Kind::Lantern;
+        const bool cleared=lantern ? run.warpstoneDelivered : run.done(i);
+        const bool available=lantern ? carrying : run.reachable(i);
+        const Color c=available ? (lantern ? warpstoneColor : amber) : cleared ? teal : muted;
         if (i==selected) {
             cv.disk(point,22+std::sin(time*4)*2,22+std::sin(time*4)*2,alpha(cream,181),false);
             cv.disk(point,24,24,alpha(ink,115),false);
         }
         cv.disk(point,14,14,alpha(ink,230));
         cv.disk(point,13,13,available || cleared ? c : rule,false);
-        if (site.kind==Kind::Relay) cv.diamond(point,6,c);
+        if (lantern) {
+            cv.polygon({point+Vec{-5,7},point+Vec{-3,-2},point+Vec{3,-2},point+Vec{5,7}},c);
+            cv.polygon({point+Vec{-6,-3},point+Vec{0,-9},point+Vec{6,-3}},c);
+            cv.rect(point.x-2,point.y-3,4,3,available || cleared ? cream : ink);
+        } else if (site.kind==Kind::Relay) cv.diamond(point,6,c);
         else if (site.kind==Kind::Boss) {
             cv.polygon({{point.x-4,point.y+6},{point.x-3,point.y-3},{point.x+3,point.y-3},{point.x+4,point.y+6}},c);
             cv.diamond({point.x,point.y-7},3,c);
@@ -1303,15 +1327,19 @@ void View::chart(const Expedition& run, int selected, float time) {
     text(cv,{657,376},"N",1,muted);
 
     const auto& site=sites[selected];
+    const bool lantern=site.kind==Kind::Lantern;
     const bool open=run.reachable(selected);
     const bool hunted=trail.hunting && trail.site==selected;
     const bool keysRequired=selected==finalNode && !run.done(selected) && run.regionalBossesDefeated() && !open;
-    text(cv,{730,100},hunted ? "DRAKE INTERCEPTION" : run.done(selected) ? "SECURED" : open ? "CROSSING OPEN"
+    text(cv,{730,100},lantern ? (carrying ? "WARPSTONE IN HAND" : run.warpstoneDelivered ? "BEACON LIT" : "WARPSTONE REQUIRED")
+        : hunted ? "DRAKE INTERCEPTION" : run.done(selected) ? "SECURED" : open ? "CROSSING OPEN"
         : keysRequired ? "FOUR KEYS REQUIRED" : "ROUTE CLOSED",
-         1,hunted ? coral : open ? amber : teal);
+         1,lantern && carrying ? warpstoneColor : hunted ? coral : open ? amber : teal);
     paragraph(cv,{730,124},site.name,17,cream,2);
     cv.line({730,161},{941,161},rule);
-    paragraph(cv,{730,174},selected==finalNode && (open || run.done(selected))
+    paragraph(cv,{730,174},lantern && run.warpstoneDelivered ? "The beacon guides the first boats home."
+        : lantern && carrying ? "Place the warpstone in the tower to light the beacon."
+        : selected==finalNode && (open || run.done(selected))
         ? "Evade her gaze beam. Her attacks overlap as she grows weaker." : site.description,17,muted);
     if (selected==finalNode) {
         for (int i=0;i<regionCount;++i) {
@@ -1327,7 +1355,7 @@ void View::chart(const Expedition& run, int selected, float time) {
         text(cv,{756,248},std::string(key->name)+(run.done(selected) ? " FOUND" : " HERE"),1,color);
     }
     if (hunted) text(cv,{730,266},"DRAKE BOUNTY +3 SALVAGE",1,coral);
-    paragraph(cv,{730,280},site.reward,34,amber,1);
+    paragraph(cv,{730,280},lantern && run.warpstoneDelivered ? "QUEST COMPLETE" : site.reward,34,amber,1);
     cv.line({730,298},{941,298},rule);
     text(cv,{730,310},"VITALITY",1,cream);
     text(cv,{852,310},std::to_string(run.health)+" / 100",1,cream);
@@ -1347,10 +1375,15 @@ void View::chart(const Expedition& run, int selected, float time) {
     gear(Gear::Blade,368,"U TEMPER BLADE");
     gear(Gear::Coat,395,"I REINFORCE COAT");
     const bool replay=selected>0 && run.done(selected);
-    button(cv,730,430,210,open ? "CROSS [ENTER]" : replay ? "REPLAY [ENTER]" : run.done(selected) ? "AREA SECURED"
-        : keysRequired ? "COURT LOCKED" : "ROUTE CLOSED",
-           open || replay,open || replay);
-    text(cv,{25,500},"ARROWS SELECT  /  ENTER CROSS",1,cream);
+    if (lantern) {
+        button(cv,730,430,210,carrying ? "DELIVER STONE" : run.warpstoneDelivered ? "BEACON LIT" : "LANTERN LOCKED",
+               carrying,carrying);
+    } else {
+        button(cv,730,430,210,open ? "CROSS [ENTER]" : replay ? "REPLAY [ENTER]" : run.done(selected) ? "AREA SECURED"
+            : keysRequired ? "COURT LOCKED" : "ROUTE CLOSED",open || replay,open || replay);
+    }
+    text(cv,{25,500},lantern ? (carrying ? "ARROWS SELECT  /  ENTER DELIVER" : "ARROWS SELECT")
+        : "ARROWS SELECT  /  ENTER CROSS",1,cream);
     text(cv,{285,500},"R FIELD KIT - 2 SALVAGE",1,run.salvage>=2 && run.health<100 ? teal : muted);
     text(cv,{485,500},"Q/E REGIONS",1,muted);
     text(cv,{616,500},"ESC TITLE",1,muted);
@@ -1467,6 +1500,14 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(p,25,17,alpha(ink,220));
         keyIcon(world,p,2.1f,color);
     }
+    if (battle.warpstonePickup) {
+        const Vec floor=*battle.warpstonePickup;
+        const Vec p=floor+Vec{0,-29-std::sin(battle.time*5)*4};
+        world.disk(floor,27,9,alpha(warpstoneColor,190),false);
+        world.segment(floor,p,5,alpha(warpstoneColor,90));
+        world.disk(p,22,22,alpha(ink,220));
+        warpstoneIcon(world,p,1.35f);
+    }
     if (pulse > 0) {
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
         cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
@@ -1503,11 +1544,13 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     if (collecting) {
         const auto remaining=battle.collectiblesRemaining();
         const bool onlyKey=collectKey && remaining==1;
-        const auto message=onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
+        const auto message=battle.warpstonePickup ? "COLLECT THE WARPSTONE"
+            : onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
             : std::to_string(remaining)+(remaining==1 ? " COLLECTIBLE LEFT" : " COLLECTIBLES LEFT");
         cv.rect(327,108,306,49,pane);
         cv.frame(327,108,306,49,rule);
-        center(cv,480,118,message,2,onlyKey ? courtKeyColors[sites[battle.node].region] : amber);
+        center(cv,480,118,message,2,battle.warpstonePickup ? warpstoneColor
+            : onlyKey ? courtKeyColors[sites[battle.node].region] : amber);
         center(cv,480,140,"WALK OVER THE MARKED ITEMS",1,cream);
     } else if (battle.powerNotice>0) {
         const auto i=static_cast<int>(battle.lastPower);
@@ -1564,14 +1607,18 @@ void View::banner(Screen overlay, const Battle& battle, int menu, bool practice,
     cv.rect(274,147,412,paused ? 271 : 247,pane);
     cv.frame(274,147,412,paused ? 271 : 247,rule);
     cv.line({293,164},{667,164},moss);
-    const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED" : "CROSSING SECURED";
+    const bool recovered=won && !replay && battle.node==finalNode;
+    const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED"
+        : recovered ? "WARPSTONE RECOVERED" : "CROSSING SECURED";
     center(cv,480,183,paused ? "EXPEDITION PAUSED" : won ? victory : "LAMP EXTINGUISHED",3,won ? teal : cream);
     center(cv,480,222,paused ? (practice ? "TRAINING YARD" : sites[battle.node].name)
+        : recovered ? "TAKE THE WARPSTONE TO LANTERN"
         : won && !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[battle.node].reward)
         : "THE CHART CHECKPOINT IS INTACT",1,muted);
     if (won && battle.courtKey)
         center(cv,480,238,std::string(battle.courtKey->name)+" RECOVERED",1,courtKeyColors[sites[battle.node].region]);
-    button(cv,320,256,320,paused ? "RESUME" : won ? "CONTINUE" : "RETRY CROSSING",menu==0);
+    button(cv,320,256,320,paused ? "RESUME" : recovered ? "RETURN TO THE COAST"
+        : won ? "CONTINUE" : "RETRY CROSSING",menu==0);
     if (!won) button(cv,320,301,320,practice ? "RETURN TO TITLE" : "RETURN TO CHART",menu==1);
     if (paused) button(cv,320,346,320,"OPTIONS",menu==2);
     if (won) {
@@ -1632,20 +1679,20 @@ void View::ending(const Expedition& expedition) {
     cv.rect(35,119,520,291,alpha(ink,221));
     cv.frame(35,119,520,291,rule);
     text(cv,{58,153},"THE CURSE BREAKS",4,cream);
-    paragraph(cv,{61,219},"Medusa falls. By dawn, the statues on the quay stir and the beacon guides the first boats home.",35,cream);
+    paragraph(cv,{61,219},"The warpstone rekindles the beacon. By dawn, the statues on the quay stir and the first boats find their way home.",35,cream);
     text(cv,{61,304},"CROSSINGS SECURED  "+std::to_string(expedition.crossings)+" / "+std::to_string(nodeCount-1),1,teal);
     button(cv,61,332,200,"TITLE [ENTER]",true);
     button(cv,276,332,250,"EXPLORE CHART [E]",false);
 }
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,
-                bool hasSave, const Battle* battle, const Options& options, int lesson, bool replay,
-                float time, float pulse, std::string_view message) {
+                bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
+                float time, float pulse, std::string_view message, SaveIssue saveIssue) {
     const Canvas cv{renderer};
     cv.color(ink);
     SDL_RenderClear(renderer);
     switch (screen) {
-    case Screen::Title: title(menu,hasSave,expedition.character,time); break;
+    case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
     case Screen::Chart: chart(expedition,selected,time); break;
     case Screen::Chapter: chapter(sites[selected].region); break;
@@ -1666,6 +1713,19 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
         cv.rect(480-w/2,451,w,20,pane);
         cv.frame(480-w/2,451,w,20,rule);
         center(cv,480,457,message,1,amber);
+    }
+    if (canRetry(saveIssue) || (saveIssue==SaveIssue::Unreadable
+        && (screen==Screen::Title || screen==Screen::CharacterSelect))) {
+        const auto label=saveIssue==SaveIssue::Unreadable ? "CHECKPOINT COULD NOT BE LOADED"
+            : saveIssue==SaveIssue::BackupFailed ? "UNSAVED / BACKUP FAILED" : "CHECKPOINT COULD NOT BE SAVED";
+        const float y=saveStatusY+7;
+        cv.rect(saveStatusX,saveStatusY,saveStatusWidth,saveStatusHeight,pane);
+        cv.frame(saveStatusX,saveStatusY,saveStatusWidth,saveStatusHeight,amber);
+        text(cv,{saveStatusX+9,y},label,1,amber);
+        if (canRetry(saveIssue)) {
+            cv.line({retrySaveX,saveStatusY},{retrySaveX,saveStatusY+saveStatusHeight},rule);
+            text(cv,{retrySaveX+9,y},"RETRY SAVE [F5 / LS CLICK]",1,teal);
+        }
     }
 }
 

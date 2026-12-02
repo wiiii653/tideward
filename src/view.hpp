@@ -12,6 +12,15 @@ constexpr int width = 960;
 constexpr int height = 540;
 
 enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings };
+enum class SaveIssue { None, Unreadable, BackupFailed, WriteFailed };
+constexpr bool canRetry(SaveIssue issue) {
+    return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
+}
+constexpr int saveStatusX = 512;
+constexpr int saveStatusY = 472;
+constexpr int saveStatusWidth = 424;
+constexpr int saveStatusHeight = 20;
+constexpr int retrySaveX = 755;
 constexpr int firstChartTexture = 11;
 constexpr int chartTabWidth = 133;
 constexpr int chartTabX = 25;
@@ -36,13 +45,13 @@ public:
     View& operator=(const View&) = delete;
     bool ready() const;
     void draw(Screen screen, const Expedition& expedition, int selected, int menu,
-              bool hasSave, const Battle* battle, const Options& options, int lesson, bool replay,
-              float time, float pulse, std::string_view message);
+              bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
+              float time, float pulse, std::string_view message, SaveIssue saveIssue);
 
 private:
     SDL_Renderer* renderer;
     std::array<SDL_Texture*, firstChartTexture + regionCount> backdrops{};
-    void title(int menu, bool hasSave, Character character, float time);
+    void title(int menu, bool hasExpedition, Character character, float time);
     void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time);
     void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse);

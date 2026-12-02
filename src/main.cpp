@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <limits>
 #include <memory>
 #include <string>
@@ -27,7 +29,32 @@ template <typename T, void (*Destroy)(T*)>
 using Sdl = std::unique_ptr<T, decltype(Destroy)>;
 
 constexpr float tick = 1.f / 120;
-enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat };
+enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, RetrySave };
+enum class Confirmation { None, NewExpedition, Quit };
+
+std::filesystem::path savePath();
+
+bool checkpointPresent(const std::filesystem::path& path) {
+    if (path.empty()) return false;
+    std::error_code error;
+    const auto status=std::filesystem::symlink_status(path,error);
+    return status.type()!=std::filesystem::file_type::not_found
+        && error!=std::errc::no_such_file_or_directory;
+}
+
+bool backupCheckpoint(const std::filesystem::path& path) {
+    for (int number=0;;++number) {
+        auto backup=path;
+        if (number>0) backup += "."+std::to_string(number);
+        backup += ".bak";
+        std::error_code error;
+        const auto status=std::filesystem::symlink_status(backup,error);
+        if (std::filesystem::exists(status)) continue;
+        if (error && error!=std::errc::no_such_file_or_directory) return false;
+        if (std::filesystem::copy_file(path,backup,std::filesystem::copy_options::none,error)) return true;
+        if (error!=std::errc::file_exists) return false;
+    }
+}
 
 class Game {
 public:
@@ -38,7 +65,8 @@ public:
         sound.volume(options.music,options.effects);
         if (window && options.fullscreen && SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP)!=0)
             options.fullscreen=false;
-        hasSave=load(this->saveFile, expedition);
+        hasExpedition=load(this->saveFile,expedition);
+        if (!hasExpedition && checkpointPresent(this->saveFile)) saveIssue=SaveIssue::Unreadable;
         selectRegion(expedition.activeRegion());
     }
 
@@ -47,6 +75,7 @@ public:
     void update(Input input);
     void draw();
     void toggleFullscreen();
+    void requestQuit();
     const Battle* encounter() const { return battle.get(); }
     bool running = true;
     Screen screen = Screen::Title;
@@ -61,7 +90,9 @@ private:
     Screen settingsReturn = Screen::Title;
     Expedition expedition;
     std::unique_ptr<Battle> battle;
-    bool hasSave = false, confirmingNew = false, choosingTraining = false, replay = false;
+    bool hasExpedition = false, choosingTraining = false, replay = false;
+    Confirmation confirmation = Confirmation::None;
+    SaveIssue saveIssue = SaveIssue::None;
     int selected = 1, menu = 0, lesson = -1;
     float time = 0, pulse = 0, noticeTime = 0;
     std::string notice;
@@ -70,7 +101,8 @@ private:
     void start();
     void checkpoint();
     void setScreen(Screen next);
-    void say(std::string text);
+    void say(std::string text, Confirmation next = Confirmation::None);
+    void clearConfirmation();
     void advance();
     void navigate(Vec direction);
     void changeMenu(int offset);
@@ -82,8 +114,7 @@ private:
 };
 
 void Game::setScreen(Screen next) {
-    if (confirmingNew) noticeTime=0;
-    confirmingNew=false;
+    clearConfirmation();
     screen=next;
     menu=0;
     actions={};
@@ -153,17 +184,51 @@ void Game::practice(int step, Character character) {
     setScreen(Screen::Field);
 }
 
-void Game::say(std::string text) {
+void Game::say(std::string text, Confirmation next) {
+    confirmation=next;
     notice=std::move(text);
     noticeTime=2.7f;
 }
 
+void Game::clearConfirmation() {
+    if (confirmation!=Confirmation::None) noticeTime=0;
+    confirmation=Confirmation::None;
+}
+
 void Game::checkpoint() {
-    hasSave=true;
-    if (saveFile.empty() || !save(saveFile,expedition)) say("CHECKPOINT COULD NOT BE SAVED");
+    hasExpedition=true;
+    clearConfirmation();
+    if (saveFile.empty() && window) {
+        saveFile=savePath();
+        if (checkpointPresent(saveFile)) saveIssue=SaveIssue::BackupFailed;
+    }
+    if ((saveIssue==SaveIssue::Unreadable || saveIssue==SaveIssue::BackupFailed)
+        && checkpointPresent(saveFile) && !backupCheckpoint(saveFile)) {
+        saveIssue=SaveIssue::BackupFailed;
+        return;
+    }
+    saveIssue=!saveFile.empty() && save(saveFile,expedition) ? SaveIssue::None : SaveIssue::WriteFailed;
+}
+
+void Game::requestQuit() {
+    if (canRetry(saveIssue) && confirmation!=Confirmation::Quit) {
+        say("QUIT AGAIN TO DISCARD UNSAVED PROGRESS",Confirmation::Quit);
+    } else {
+        running=false;
+    }
 }
 
 void Game::start() {
+    if (selected==lanternNode) {
+        if (expedition.deliverWarpstone()) {
+            checkpoint();
+            sound.play(Event::Win);
+            setScreen(Screen::Ending);
+        } else {
+            say(expedition.warpstoneDelivered ? "THE BEACON IS LIT" : "RECOVER THE WARPSTONE FROM MEDUSA FIRST");
+        }
+        return;
+    }
     const bool practiceCrossing=selected>0 && expedition.done(selected);
     if (!practiceCrossing && !expedition.reachable(selected)) {
         const auto& site=sites[selected];
@@ -190,6 +255,10 @@ void Game::start() {
 
 void Game::selectRegion(int region) {
     const auto& chapter=regions[std::clamp(region,0,regionCount-1)];
+    if (chapter.first==0 && expedition.carryingWarpstone()) {
+        selected=lanternNode;
+        return;
+    }
     selected=chapter.first;
     const int last=chapter.mapEnd();
     for (int i=last;i>=chapter.first;i--) {
@@ -204,7 +273,8 @@ void Game::navigate(Vec direction) {
     int choice=selected;
     float closest=std::numeric_limits<float>::max();
     const auto& chapter=regions[sites[selected].region];
-    for (int i=chapter.first;i<=chapter.mapEnd();i++) {
+    for (int offsetIndex=0;offsetIndex<chapter.mapSiteCount();++offsetIndex) {
+        const int i=chapter.mapSite(offsetIndex);
         if (i==selected) continue;
         const Vec offset=sites[i].chart-origin;
         const float forward=offset.x*direction.x+offset.y*direction.y;
@@ -221,14 +291,13 @@ void Game::navigate(Vec direction) {
 }
 
 void Game::changeMenu(int offset) {
-    const int size=screen==Screen::Title ? (hasSave ? 5 : 4)
+    const int size=screen==Screen::Title ? (hasExpedition ? 5 : 4)
         : screen==Screen::CharacterSelect ? static_cast<int>(playableCharacters.size())
         : screen==Screen::Settings ? static_cast<int>(Setting::Count)
         : screen==Screen::Paused ? 3 : screen==Screen::Victory ? 1 : 2;
     if (size>1) {
         menu=(menu+offset+size)%size;
-        if (confirmingNew) noticeTime=0;
-        confirmingNew=false;
+        clearConfirmation();
         sound.play(Event::Select);
     }
 }
@@ -238,15 +307,15 @@ void Game::advance() {
     switch (screen) {
     case Screen::Title:
         lesson=-1;
-        if (menu==(hasSave ? 4 : 3)) {
-            running=false;
-        } else if (menu==(hasSave ? 3 : 2)) {
+        if (menu==(hasExpedition ? 4 : 3)) {
+            requestQuit();
+        } else if (menu==(hasExpedition ? 3 : 2)) {
             openSettings();
-        } else if (hasSave && menu==0) {
-            selectRegion(expedition.activeRegion());
-            setScreen(expedition.done(finalNode) ? Screen::Ending : Screen::Chart);
+        } else if (hasExpedition && menu==0) {
+            selectRegion(expedition.carryingWarpstone() ? sites[lanternNode].region : expedition.activeRegion());
+            setScreen(expedition.warpstoneDelivered ? Screen::Ending : Screen::Chart);
         } else {
-            choosingTraining=menu==(hasSave ? 2 : 1);
+            choosingTraining=menu==(hasExpedition ? 2 : 1);
             noticeTime=0;
             setScreen(Screen::CharacterSelect);
             if (choosingTraining && expedition.character==Character::WarPrincess) menu=1;
@@ -255,15 +324,20 @@ void Game::advance() {
     case Screen::CharacterSelect:
         if (choosingTraining) {
             practice(0,playableCharacters[menu]);
-        } else if (!hasSave || confirmingNew) {
+            break;
+        }
+        if (!hasExpedition && saveIssue==SaveIssue::None && checkpointPresent(saveFile))
+            saveIssue=SaveIssue::Unreadable;
+        if ((!hasExpedition && saveIssue!=SaveIssue::Unreadable) || confirmation==Confirmation::NewExpedition) {
             expedition={};
             expedition.character=playableCharacters[menu];
             selected=1;
             setScreen(Screen::Chart);
             checkpoint();
         } else {
-            confirmingNew=true;
-            say("CONFIRM AGAIN TO REPLACE YOUR EXPEDITION");
+            say(saveIssue==SaveIssue::Unreadable || saveIssue==SaveIssue::BackupFailed
+                ? "CONFIRM AGAIN TO BACK UP THE OLD CHECKPOINT AND START OVER"
+                : "CONFIRM AGAIN TO REPLACE YOUR EXPEDITION",Confirmation::NewExpedition);
         }
         break;
     case Screen::Chart:
@@ -290,7 +364,8 @@ void Game::advance() {
             break;
         }
         if (selected==finalNode) {
-            setScreen(Screen::Ending);
+            selectRegion(sites[lanternNode].region);
+            setScreen(Screen::Chart);
             break;
         }
         if (sites[selected].kind==Kind::Boss && sites[selected].region<regionCount-1) {
@@ -330,6 +405,13 @@ void Game::advance() {
 }
 
 void Game::key(Key key) {
+    if (key==Key::RetrySave) {
+        if (canRetry(saveIssue)) {
+            checkpoint();
+            if (saveIssue==SaveIssue::None) say("CHECKPOINT SAVED");
+        }
+        return;
+    }
     if (screen==Screen::Ending && key==Key::Next) {
         selectRegion(expedition.activeRegion());
         setScreen(Screen::Chart);
@@ -401,9 +483,14 @@ void Game::click(Vec p) {
     const auto hit=[&](float x,float y,float w,float h) {
         return p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h;
     };
-    if (screen==Screen::Title) {
-        const int count=hasSave ? 5 : 4;
+    if (canRetry(saveIssue) && hit(retrySaveX,saveStatusY,saveStatusX+saveStatusWidth-retrySaveX,saveStatusHeight)) {
+        key(Key::RetrySave);
+    } else if (screen==Screen::Field) {
+        key(Key::Light);
+    } else if (screen==Screen::Title) {
+        const int count=hasExpedition ? 5 : 4;
         for (int i=0;i<count;i++) if (hit(53,titleMenuY+i*titleMenuPitch,267,35)) {
+            if (menu!=i) clearConfirmation();
             menu=i;
             advance();
             return;
@@ -434,7 +521,8 @@ void Game::click(Vec p) {
             }
         }
         const auto& chapter=regions[sites[selected].region];
-        for (int i=chapter.first;i<=chapter.mapEnd();i++) {
+        for (int offset=0;offset<chapter.mapSiteCount();++offset) {
+            const int i=chapter.mapSite(offset);
             const auto point=sites[i].chart;
             const float nameWidth=std::strlen(sites[i].name)*6.f+12.f;
             if (length(point-p)<22 || hit(point.x-nameWidth/2,point.y+23,nameWidth,14)) {
@@ -469,7 +557,7 @@ void Game::click(Vec p) {
 void Game::update(Input input) {
     time+=tick;
     noticeTime=std::max(0.f,noticeTime-tick);
-    if (noticeTime==0) confirmingNew=false;
+    if (noticeTime==0) confirmation=Confirmation::None;
     if (screen!=Screen::Field || !battle) return;
     input.light=actions.light;
     input.heavy=actions.heavy;
@@ -505,7 +593,8 @@ void Game::update(Input input) {
 }
 
 void Game::draw() {
-    view.draw(screen,expedition,selected,menu,hasSave,battle.get(),options,lesson,replay,time,pulse,noticeTime>0 ? notice : "");
+    view.draw(screen,expedition,selected,menu,hasExpedition,battle.get(),options,lesson,replay,time,pulse,
+              noticeTime>0 ? notice : "",saveIssue);
 }
 
 void keyboard(Game& game, SDL_Keycode key) {
@@ -525,6 +614,7 @@ void keyboard(Game& game, SDL_Keycode key) {
     case SDLK_k: game.key(Key::Heavy); break;
     case SDLK_SPACE: game.key(Key::Dodge); break;
     case SDLK_f: game.key(Key::Flare); break;
+    case SDLK_F5: game.key(Key::RetrySave); break;
     default: break;
     }
 }
@@ -542,6 +632,7 @@ void controller(Game& game, Uint8 button) {
         game.key(game.screen==Screen::Ending ? Key::Next : game.screen==Screen::Chart ? Key::Blade : Key::Heavy);
         break;
     case SDL_CONTROLLER_BUTTON_RIGHTSTICK: game.key(Key::Coat); break;
+    case SDL_CONTROLLER_BUTTON_LEFTSTICK: game.key(Key::RetrySave); break;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: game.key(Key::Prev); break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: game.key(Key::Next); break;
     case SDL_CONTROLLER_BUTTON_START: game.key(Key::Back); break;
@@ -590,12 +681,83 @@ struct TestFolder {
     }
 };
 
+bool smokeCheckpointRecovery(SDL_Renderer* renderer, View& view, Sound& sound,
+                             const std::filesystem::path& directory, const std::filesystem::path& captures) {
+    const auto write=[](const std::filesystem::path& path, const char* data) {
+        std::ofstream file(path,std::ios::binary);
+        file << data;
+        file.close();
+        return static_cast<bool>(file);
+    };
+    const auto read=[](const std::filesystem::path& path) {
+        std::ifstream file(path,std::ios::binary);
+        return std::string(std::istreambuf_iterator<char>(file),std::istreambuf_iterator<char>());
+    };
+    const auto unreadable=directory/"unreadable.dat";
+    const auto backup=directory/"unreadable.dat.1.bak";
+    const auto olderBackup=directory/"unreadable.dat.bak";
+    const char* unknown="TIDEWARD-99\nfuture checkpoint\n";
+    if (!write(unreadable,unknown) || !write(olderBackup,"older checkpoint")) return false;
+    Game recovery(view,sound,unreadable);
+    recovery.draw();
+    if (!captures.empty() && !screenshot(renderer,captures/"checkpoint-unreadable.bmp")) return false;
+    recovery.key(Key::Confirm);
+    recovery.key(Key::Confirm);
+    if (recovery.screen!=Screen::CharacterSelect || read(unreadable)!=unknown || std::filesystem::exists(backup))
+        return false;
+    recovery.key(Key::Back);
+    recovery.key(Key::Confirm);
+    recovery.key(Key::Confirm);
+    recovery.key(Key::Confirm);
+    Expedition saved;
+    if (recovery.screen!=Screen::Chart || !load(unreadable,saved) || saved.crossings!=0
+        || read(backup)!=unknown || read(olderBackup)!="older checkpoint") return false;
+
+    const auto blocked=directory/"blocked.dat";
+    if (!std::filesystem::create_directory(blocked)) return false;
+    Game backupFailure(view,sound,blocked);
+    backupFailure.key(Key::Confirm);
+    backupFailure.key(Key::Confirm);
+    if (backupFailure.screen!=Screen::CharacterSelect) return false;
+    backupFailure.key(Key::Confirm);
+    if (backupFailure.screen!=Screen::Chart || !std::filesystem::is_directory(blocked)
+        || std::filesystem::exists(directory/"blocked.dat.bak")) return false;
+    if (!std::filesystem::remove(blocked)) return false;
+    controller(backupFailure,SDL_CONTROLLER_BUTTON_LEFTSTICK);
+    if (!load(blocked,saved) || saved.crossings!=0) return false;
+
+    const auto storage=directory/"storage";
+    const auto offline=directory/"offline";
+    if (!std::filesystem::create_directory(storage)) return false;
+    const auto checkpoint=storage/"expedition.dat";
+    Expedition progress;
+    for (const int node : {1,4,2}) progress.complete(node,100,2);
+    if (!save(checkpoint,progress)) return false;
+    Game retry(view,sound,checkpoint);
+    retry.key(Key::Confirm);
+    std::filesystem::rename(storage,offline);
+    retry.key(Key::Blade);
+    if (!load(offline/"expedition.dat",saved) || saved.blade!=0) return false;
+    for (int i=0;i<120*4;++i) retry.update({});
+    retry.draw();
+    if (!captures.empty() && !screenshot(renderer,captures/"checkpoint-retry.bmp")) return false;
+    retry.requestQuit();
+    if (!retry.running) return false;
+    std::filesystem::rename(offline,storage);
+    retry.click({retrySaveX+10,saveStatusY+10});
+    if (!load(checkpoint,saved) || saved.blade!=1 || saved.crossings!=progress.crossings
+        || saved.salvage!=progress.salvage-5) return false;
+    retry.requestQuit();
+    return !retry.running;
+}
+
 Input spar(Game& game) {
     const auto& battle=*game.encounter();
     const auto& player=battle.player;
     Input input;
     if (battle.collecting()) {
-        const auto target=battle.keyPickup ? *battle.keyPickup : battle.pickups.front().position;
+        const auto target=battle.warpstonePickup ? *battle.warpstonePickup
+            : battle.keyPickup ? *battle.keyPickup : battle.pickups.front().position;
         input.move=unit(target-player.position);
         return input;
     }
@@ -653,6 +815,10 @@ Input spar(Game& game) {
 bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesystem::path& captures) {
     const TestFolder folder;
     if (folder.path.empty()) return false;
+    if (!smokeCheckpointRecovery(renderer,view,sound,folder.path,captures)) {
+        std::fputs("Checkpoint recovery smoke check failed.\n",stderr);
+        return false;
+    }
     const auto checkpoint=folder.path/"expedition.dat";
     const auto frame=[&](const char* name) { return captures.empty() || screenshot(renderer,captures/name); };
     Game game(view,sound,checkpoint);
@@ -728,6 +894,13 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (!load(checkpoint,starting) || starting.character!=Character::WarPrincess) return false;
     game.draw();
     if (!frame("chart.bmp")) return false;
+    game.click(sites[lanternNode].chart);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Chart || !load(checkpoint,starting) || starting.crossings!=0
+        || starting.warpstoneDelivered) return false;
+    game.draw();
+    if (!frame("lantern-locked.bmp")) return false;
+    game.click(sites[1].chart);
     game.key(Key::Confirm);
     if (game.screen!=Screen::Field || game.encounter()->character!=Character::WarPrincess) return false;
     game.draw();
@@ -749,6 +922,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedFinish=false;
     bool capturedMedusaPhase=false;
     bool capturedKey=false;
+    bool capturedWarpstone=false;
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
@@ -765,6 +939,13 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 if (!frame("medusa-phase-three.bmp")) return false;
                 capturedMedusaPhase=true;
             }
+            if (battle.warpstonePickup && !capturedWarpstone) {
+                Expedition progress;
+                if (!load(checkpoint,progress) || progress.done(finalNode) || !battle.collecting()) return false;
+                crossing.draw();
+                if (!frame("warpstone-pickup.bmp")) return false;
+                capturedWarpstone=true;
+            }
             if (battle.node==1 && !capturedFinish && battle.aftermath>=.27f) {
                 if (battle.enemies.front().body.death!=Death::Cleave) return false;
                 crossing.draw();
@@ -772,7 +953,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 if (!captures.empty()) {
                     Options clean;
                     clean.gore=false;
-                    view.draw(Screen::Field,{},1,0,true,&battle,clean,-1,false,0,0,"");
+                    view.draw(Screen::Field,{},1,0,true,&battle,clean,-1,false,0,0,"",SaveIssue::None);
                     if (!frame("clean-finisher.bmp")) return false;
                 }
                 capturedFinish=true;
@@ -812,6 +993,10 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             if (!frame(name)) return false;
         }
         if (!finish(game)) return false;
+        if (node==finalNode) {
+            game.draw();
+            if (!frame("warpstone-recovered.bmp")) return false;
+        }
         game.key(Key::Confirm);
         return true;
     };
@@ -848,20 +1033,44 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             || progress.reachable(finalNode)!=(collected==regionCount)) return false;
     }
     if (!capturedKey || !cross(finalNode)) return false;
-    if (game.screen!=Screen::Ending || !capturedMedusaPhase) return false;
+    if (game.screen!=Screen::Chart || !capturedMedusaPhase || !capturedWarpstone) return false;
+    game.draw();
+    if (!frame("lantern-open.bmp")) return false;
     Expedition complete;
-    if (!load(checkpoint,complete) || !complete.done(finalNode) || complete.crossings!=30 || complete.blade==0) return false;
+    if (!load(checkpoint,complete) || !complete.carryingWarpstone() || complete.crossings!=30 || complete.blade==0)
+        return false;
+    const auto pending=folder.path/"warpstone-expedition.dat";
+    if (!save(pending,complete)) return false;
+    Game carrying(view,sound,pending);
+    carrying.click({764,374});
+    if (carrying.screen!=Screen::Title || !load(pending,complete) || !complete.carryingWarpstone()) return false;
+    controller(carrying,SDL_CONTROLLER_BUTTON_A);
+    if (carrying.screen!=Screen::Chart) return false;
+    carrying.click(sites[floodgate].chart);
+    controller(carrying,SDL_CONTROLLER_BUTTON_DPAD_UP);
+    controller(carrying,SDL_CONTROLLER_BUTTON_A);
+    if (carrying.screen!=Screen::Ending || !load(pending,complete) || !complete.warpstoneDelivered) return false;
+    const int salvage=complete.salvage;
+    game.click({760,447});
+    if (game.screen!=Screen::Ending || !load(checkpoint,complete) || !complete.warpstoneDelivered
+        || complete.crossings!=30 || complete.salvage!=salvage) return false;
     Game resumed(view,sound,checkpoint);
     resumed.key(Key::Confirm);
     if (resumed.screen!=Screen::Ending) return false;
     game.draw();
     if (!frame("ending.bmp")) return false;
     game.key(Key::Next);
+    selectNodeRegion(lanternNode);
+    game.click(sites[lanternNode].chart);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Chart) return false;
+    game.draw();
+    if (!frame("lantern-lit.bmp")) return false;
     for (const int node : {11,14,20,23,29,32}) {
         selectNodeRegion(node);
         if (!cross(node)) return false;
     }
-    if (!load(checkpoint,complete) || !complete.done(finalNode) || complete.crossings!=nodeCount-1) return false;
+    if (!load(checkpoint,complete) || !complete.warpstoneDelivered || complete.crossings!=nodeCount-1) return false;
     game.click({static_cast<float>(chartTabX+15),107});
     game.click(sites[1].chart);
     game.key(Key::Confirm);
@@ -1006,7 +1215,7 @@ static int runApp(int argc, char** argv) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
             switch (event.type) {
-            case SDL_QUIT: game.running=false; break;
+            case SDL_QUIT: game.requestQuit(); break;
             case SDL_WINDOWEVENT:
                 if (event.window.event==SDL_WINDOWEVENT_FOCUS_LOST && game.screen==Screen::Field) game.key(Key::Back);
                 break;
@@ -1017,12 +1226,11 @@ static int runApp(int argc, char** argv) {
                 } else keyboard(game,event.key.keysym.sym);
                 break;
             case SDL_MOUSEBUTTONDOWN:
-                if (game.screen==Screen::Field) {
-                    if (event.button.button==SDL_BUTTON_LEFT) game.key(Key::Light);
+                if (event.button.button==SDL_BUTTON_LEFT) {
+                    game.click({static_cast<float>(event.button.x),static_cast<float>(event.button.y)});
+                } else if (game.screen==Screen::Field) {
                     if (event.button.button==SDL_BUTTON_RIGHT) game.key(Key::Heavy);
                     if (event.button.button==SDL_BUTTON_MIDDLE) game.key(Key::Flare);
-                } else if (event.button.button==SDL_BUTTON_LEFT) {
-                    game.click({static_cast<float>(event.button.x),static_cast<float>(event.button.y)});
                 }
                 break;
             case SDL_CONTROLLERDEVICEADDED: openPad(); break;

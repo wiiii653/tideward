@@ -14,6 +14,8 @@ Salvage buys field kits, blade tempering for more damage, and coat reinforcement
 
 Look for key icons on the regional charts. The Copper, Cinder, Pearl, and Ivory keys are guarded in caches, one per region. Clear a cache and walk over the revealed key to collect it and save the crossing. Select Medusa's Court on the chart to see which keys you still need. Caches cleared in older saves count toward the four keys, and completed campaigns stay accessible.
 
+After defeating Medusa, collect the warpstone from her body. The chart returns to the Drowned Coast with **Lantern** selected. Choose **Deliver Stone** to light the beacon and finish the quest. If you quit while carrying the warpstone, **Continue** takes you back to Lantern. Expeditions completed in earlier versions keep their ending.
+
 ## Screenshots
 
 [![Tideward title screen with a lighthouse under a full moon](docs/screenshots/title.png)](docs/screenshots/title.png)
@@ -33,7 +35,9 @@ The game generates its artwork and audio at startup. It runs offline.
 
 ### Choose your character
 
-Select **New Expedition** to play as the **Knight** (male) or the **War Princess** (female). Both use the same controls, combat moves, and upgrade paths. Your choice is saved with the expedition, and earlier saves continue as the Knight. If you already have a checkpoint, confirm again on the character screen to replace it.
+Select **New Expedition** to play as the **Knight** (male) or the **War Princess** (female). Both use the same controls, combat moves, and upgrade paths. Your choice is saved with the expedition, and earlier saves continue as the Knight. If you already have a checkpoint, confirm again on the character screen to replace it. If the checkpoint cannot be loaded, the game copies it to `expedition.dat.bak` (or a numbered backup alongside it) before saving the new expedition.
+
+If a checkpoint fails to save, the warning stays visible. Choose **Retry Save**, press F5, or click the left stick to save your current progress again. Quitting with unsaved progress requires a second quit action.
 
 Select **Training** to try either character without affecting your expedition. Use the arrow keys or D-pad to move between characters and Enter or A to select, or click a character card.
 
