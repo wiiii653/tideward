@@ -1,0 +1,237 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <optional>
+#include <vector>
+
+namespace tideward {
+
+struct Vec {
+    float x = 0, y = 0;
+    Vec operator+(Vec other) const { return {x + other.x, y + other.y}; }
+    Vec operator-(Vec other) const { return {x - other.x, y - other.y}; }
+    Vec operator*(float factor) const { return {x * factor, y * factor}; }
+    Vec& operator+=(Vec other) { return *this = *this + other; }
+};
+
+float length(Vec value);
+Vec unit(Vec value);
+
+constexpr int nodeCount = 37;
+constexpr int regionCount = 4;
+constexpr int floodgate = 8;
+constexpr int tideheart = 26;
+constexpr int mirrorWarden = 35;
+constexpr int finalNode = nodeCount - 1;
+enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet };
+enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake };
+enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
+enum class Power { Vitality, Stamina, Fury, Ward };
+enum class Gear { Blade, Coat };
+enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge };
+enum class Event {
+    Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
+    HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Count
+};
+enum class Death { Fall, Cleave, Burn };
+enum class Debris { Blood, Gore, Head, Spark, Brine, Shell };
+
+struct Attack {
+    float impact, activeEnd, recovery, follow, cost, reach, damage, upgrade, cone, advance;
+    bool heavy;
+};
+
+const Attack* attackProfile(Action action);
+
+struct Site {
+    const char* name;
+    const char* description;
+    const char* reward;
+    Kind kind;
+    Vec chart;
+    std::array<EnemyType, 2> enemies;
+    int count;
+    int theme;
+    int region = 0;
+    std::array<EnemyType, 2> reinforcements{};
+    int reinforcementCount = 0;
+    TerrainHazard hazard = TerrainHazard::None;
+};
+
+struct Region {
+    const char* name;
+    const char* tab;
+    const char* tokens;
+    const char* objective;
+    const char* arrival;
+    int first, last;
+    int mapEnd() const { return last==mirrorWarden ? finalNode : last; }
+};
+
+extern const std::array<Site, nodeCount> sites;
+extern const std::array<Region, regionCount> regions;
+extern const std::array<std::array<int, 2>, 47> routes;
+
+struct CourtKey {
+    int site;
+    const char* name;
+};
+
+extern const std::array<CourtKey, regionCount> courtKeys;
+const CourtKey* courtKeyAt(int site);
+
+struct DrakeTrail {
+    int site = -1;
+    bool hunting = false;
+};
+
+struct Expedition {
+    std::uint64_t cleared = 1;
+    int health = 100;
+    int salvage = 0;
+    int flares = 2;
+    int crossings = 0;
+    int blade = 0, coat = 0;
+    int lastSite = 0;
+    bool drakeDrivenOff = false;
+
+    bool done(int node) const;
+    bool reachable(int node) const;
+    bool regionalBossesDefeated() const;
+    int courtKeyCount() const;
+    int tokens(int region) const;
+    int activeRegion() const;
+    int rank(Gear gear) const { return gear == Gear::Blade ? blade : coat; }
+    int price(Gear gear) const { return 5 + rank(gear) * 3; }
+    bool upgrade(Gear gear);
+    bool highTide() const { return crossings % 4 >= 2; }
+    bool recover();
+    DrakeTrail drake() const;
+    void complete(int node, int remainingHealth, int remainingFlares, bool droveOffDrake=false);
+};
+
+bool load(const std::filesystem::path& path, Expedition& result);
+bool save(const std::filesystem::path& path, const Expedition& expedition);
+
+struct Input {
+    Vec move;
+    bool light = false, heavy = false, dodge = false, guard = false, flare = false;
+};
+
+struct Fighter {
+    Vec position, facing{1, 0}, aim{1, 0}, recoil;
+    float health = 100, maxHealth = 100;
+    Action action = Action::Idle;
+    float timer = 0, guard = 0, flash = 0, cooldown = 0;
+    float gait = 0, pace = 0, fall = 0, windup = 0;
+    float warningReach = 72, warningCone = .38f;
+    float shieldRaise = 0, shieldImpact = 0;
+    int wounds = 0;
+    bool stainedBlade = false;
+    bool charged = false;
+    Death death = Death::Fall;
+};
+
+struct Enemy {
+    Fighter body;
+    EnemyType type{};
+    float phase = 0;
+    int lunges = 0;
+    bool pouncing = false;
+};
+
+struct Surge {
+    Vec position;
+    float age = 0;
+    float radius = 0;
+    TerrainHazard kind = TerrainHazard::Flood;
+    bool vertical = false;
+    Vec aim{};
+    float gap(Vec point) const;
+    bool beam() const { return kind==TerrainHazard::Gaze || kind==TerrainHazard::Fire; }
+    float warning() const { return kind == TerrainHazard::Cinders ? 1.04f : kind == TerrainHazard::Gaze ? .96f : .92f; }
+};
+
+struct Pickup {
+    Vec position;
+    Power kind;
+};
+
+struct Particle {
+    Vec position, velocity;
+    float lift, rise, size, age, lifetime, spin;
+    Debris kind;
+};
+
+struct Stain {
+    Vec position;
+    float size;
+    std::uint32_t pattern;
+};
+
+struct Battle {
+    Fighter player;
+    std::vector<Enemy> enemies;
+    std::vector<Surge> surges;
+    std::vector<Event> events;
+    std::vector<Particle> particles;
+    std::vector<Stain> stains;
+    std::vector<Pickup> pickups;
+    const CourtKey* courtKey = nullptr;
+    std::optional<Vec> keyPickup;
+    int node = 1, flares = 2;
+    std::size_t waveStart = 0;
+    int wave = 1, totalWaves = 1;
+    bool drakeIntercepted = false;
+    float nextWave = 0;
+    float stamina = 100, time = 0;
+    float aftermath = 0, shake = 0;
+    float riposte = 0, damageTaken = 0;
+    float followTime = 0;
+    float fury = 0, ward = 0, petrified = 0, powerNotice = 0;
+    Power lastPower = Power::Vitality;
+    int medusaPhase = 1;
+    int chainHits = 0, bestChain = 0;
+    int parries = 0;
+    bool rising = false, won = false, lost = false, guarding = false;
+
+    Battle(int site, const Expedition& expedition);
+    void update(float dt, const Input& input);
+    bool canLink() const {
+        return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
+    }
+
+private:
+    enum class Command { None, Light, Heavy, Dodge };
+    Command queued = Command::None;
+    Vec queuedMove;
+    float commandTime = 0, flareTime = 0;
+    Action lastHit = Action::Idle;
+    int swingHits = 1;
+    std::uint64_t swingTargets = 0;
+    float guardTime = 0, nextSurge = 0, staminaDelay = 0;
+    float hitStop = 0;
+    int blade = 0, coat = 0;
+    bool alternateHazard = false;
+    bool waveDrop = false;
+    std::uint32_t effectsSeed = 41737;
+    bool wasGuarding = false;
+    void updatePlayer(float dt, const Input& input);
+    void updateEnemy(Enemy& enemy, float dt);
+    void updateSurges(float dt);
+    void updateEffects(float dt);
+    void updatePickups(float dt);
+    void deploy(const std::array<EnemyType,2>& lineup, int count);
+    void spray(Debris kind, Vec position, Vec direction, float elevation, int count);
+    void impact(Fighter& target, Vec direction, bool heavy, Debris kind);
+    float roll();
+    void strike(const Attack& attack);
+    void hurt(float damage, Vec origin, Enemy* enemy);
+};
+
+bool selfTest(const std::filesystem::path& directory);
+
+}

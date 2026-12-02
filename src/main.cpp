@@ -1,0 +1,987 @@
+#include "game.hpp"
+#include "sound.hpp"
+#include "view.hpp"
+
+#include <SDL.h>
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <filesystem>
+#include <limits>
+#include <memory>
+#include <string>
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
+
+namespace tideward {
+namespace {
+
+template <typename T, void (*Destroy)(T*)>
+using Sdl = std::unique_ptr<T, decltype(Destroy)>;
+
+constexpr float tick = 1.f / 120;
+enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat };
+
+class Game {
+public:
+    Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window* window = nullptr)
+        : view(view), sound(sound), saveFile(std::move(saveFile)), window(window) {
+        if (!this->saveFile.empty()) optionsFile=this->saveFile.parent_path()/"settings.dat";
+        load(optionsFile,options);
+        sound.volume(options.music,options.effects);
+        if (window && options.fullscreen && SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP)!=0)
+            options.fullscreen=false;
+        hasSave=load(this->saveFile, expedition);
+        selectRegion(expedition.activeRegion());
+    }
+
+    void key(Key key);
+    void click(Vec point);
+    void update(Input input);
+    void draw();
+    void toggleFullscreen();
+    const Battle* encounter() const { return battle.get(); }
+    bool running = true;
+    Screen screen = Screen::Title;
+
+private:
+    View& view;
+    Sound& sound;
+    std::filesystem::path saveFile;
+    std::filesystem::path optionsFile;
+    SDL_Window* window;
+    Options options;
+    Screen settingsReturn = Screen::Title;
+    Expedition expedition;
+    std::unique_ptr<Battle> battle;
+    bool hasSave = false, confirmingNew = false, replay = false;
+    int selected = 1, menu = 0, lesson = -1;
+    float time = 0, pulse = 0, noticeTime = 0;
+    std::string notice;
+    Input actions;
+
+    void start();
+    void checkpoint();
+    void setScreen(Screen next);
+    void say(std::string text);
+    void advance();
+    void navigate(Vec direction);
+    void changeMenu(int offset);
+    void selectRegion(int region);
+    void practice(int step);
+    void openSettings();
+    void changeSetting(Setting setting, int amount);
+    void persistOptions();
+};
+
+void Game::setScreen(Screen next) {
+    screen=next;
+    menu=0;
+    actions={};
+    sound.intensity(next==Screen::Field,battle ? sites[battle->node].region : 0);
+}
+
+void Game::persistOptions() {
+    if (!optionsFile.empty() && !save(optionsFile,options)) say("OPTIONS COULD NOT BE SAVED");
+}
+
+void Game::toggleFullscreen() {
+    const bool full=!options.fullscreen;
+    if (window && SDL_SetWindowFullscreen(window,full ? SDL_WINDOW_FULLSCREEN_DESKTOP : 0)!=0) {
+        say("FULLSCREEN COULD NOT BE CHANGED");
+        return;
+    }
+    options.fullscreen=full;
+    persistOptions();
+}
+
+void Game::openSettings() {
+    settingsReturn=screen;
+    setScreen(Screen::Settings);
+}
+
+void Game::changeSetting(Setting setting, int amount) {
+    switch (setting) {
+    case Setting::Fullscreen:
+        if (options.fullscreen!=(amount>0)) toggleFullscreen();
+        return;
+    case Setting::Music:
+        options.music=std::clamp(options.music+amount,0,10);
+        break;
+    case Setting::Effects:
+        options.effects=std::clamp(options.effects+amount,0,10);
+        break;
+    case Setting::Shake:
+        options.shake=amount>0;
+        break;
+    case Setting::Gore:
+        options.gore=amount>0;
+        break;
+    case Setting::Back:
+        setScreen(settingsReturn);
+        return;
+    case Setting::Count:
+        return;
+    }
+    sound.volume(options.music,options.effects);
+    sound.play(Event::Select);
+    persistOptions();
+}
+
+void Game::practice(int step) {
+    lesson=step;
+    replay=false;
+    battle=std::make_unique<Battle>(1,Expedition{});
+    battle->flares=0;
+    if (step>=3) {
+        auto& sentry=battle->enemies.front().body;
+        sentry.health=sentry.maxHealth=100;
+        sentry.position={434,348};
+    }
+    pulse=0;
+    setScreen(Screen::Field);
+}
+
+void Game::say(std::string text) {
+    notice=std::move(text);
+    noticeTime=2.7f;
+}
+
+void Game::checkpoint() {
+    hasSave=true;
+    if (saveFile.empty() || !save(saveFile,expedition)) say("CHECKPOINT COULD NOT BE SAVED");
+}
+
+void Game::start() {
+    const bool practiceCrossing=selected>0 && expedition.done(selected);
+    if (!practiceCrossing && !expedition.reachable(selected)) {
+        const auto& site=sites[selected];
+        if (expedition.done(selected)) say("THIS AREA IS SECURED");
+        else if (selected==finalNode) say(expedition.regionalBossesDefeated()
+            ? "RECOVER ALL FOUR COURT KEYS" : "DEFEAT ALL FOUR REGION BOSSES FIRST");
+        else if (site.region>expedition.activeRegion()) say("DEFEAT THE PREVIOUS CHAPTER BOSS FIRST");
+        else if ((selected==floodgate || site.kind==Kind::Gauntlet) && expedition.tokens(site.region)<2)
+            say(std::string("RECOVER TWO ")+regions[site.region].tokens+" FIRST");
+        else say("SECURE A CONNECTED SITE FIRST");
+        return;
+    }
+    lesson=-1;
+    replay=practiceCrossing;
+    Expedition supplies=expedition;
+    if (replay) {
+        supplies.health=100;
+        supplies.flares=2;
+    }
+    battle=std::make_unique<Battle>(selected,supplies);
+    pulse=0;
+    setScreen(Screen::Field);
+}
+
+void Game::selectRegion(int region) {
+    const auto& chapter=regions[std::clamp(region,0,regionCount-1)];
+    selected=chapter.first;
+    const int last=chapter.mapEnd();
+    for (int i=last;i>=chapter.first;i--) {
+        if (expedition.reachable(i)) selected=i;
+    }
+    if (expedition.reachable(last)) selected=last;
+    else if (expedition.reachable(chapter.last)) selected=chapter.last;
+}
+
+void Game::navigate(Vec direction) {
+    const Vec origin=sites[selected].chart;
+    int choice=selected;
+    float closest=std::numeric_limits<float>::max();
+    const auto& chapter=regions[sites[selected].region];
+    for (int i=chapter.first;i<=chapter.mapEnd();i++) {
+        if (i==selected) continue;
+        const Vec offset=sites[i].chart-origin;
+        const float forward=offset.x*direction.x+offset.y*direction.y;
+        const float across=std::abs(offset.x*direction.y-offset.y*direction.x);
+        if (forward<18) continue;
+        const float score=length(offset)+across*2+across*across/forward;
+        if (score<closest) {
+            closest=score;
+            choice=i;
+        }
+    }
+    if (choice!=selected) sound.play(Event::Select);
+    selected=choice;
+}
+
+void Game::changeMenu(int offset) {
+    const int size=screen==Screen::Title ? (hasSave ? 5 : 4)
+        : screen==Screen::Settings ? static_cast<int>(Setting::Count)
+        : screen==Screen::Paused ? 3 : screen==Screen::Victory ? 1 : 2;
+    if (size>1) {
+        menu=(menu+offset+size)%size;
+        if (confirmingNew) noticeTime=0;
+        confirmingNew=false;
+        sound.play(Event::Select);
+    }
+}
+
+void Game::advance() {
+    sound.play(Event::Select);
+    switch (screen) {
+    case Screen::Title:
+        lesson=-1;
+        if (menu==(hasSave ? 4 : 3)) {
+            running=false;
+        } else if (menu==(hasSave ? 3 : 2)) {
+            openSettings();
+        } else if (menu==(hasSave ? 2 : 1)) {
+            practice(0);
+        } else if (hasSave && menu==0) {
+            selectRegion(expedition.activeRegion());
+            setScreen(expedition.done(finalNode) ? Screen::Ending : Screen::Chart);
+        } else if (!hasSave || confirmingNew) {
+            expedition={};
+            selected=1;
+            confirmingNew=false;
+            noticeTime=0;
+            setScreen(Screen::Chart);
+            checkpoint();
+        } else {
+            confirmingNew=true;
+            say("PRESS ENTER AGAIN TO START OVER");
+        }
+        break;
+    case Screen::Chart:
+        start();
+        break;
+    case Screen::Paused:
+        if (menu==0) setScreen(Screen::Field);
+        else if (menu==2) openSettings();
+        else setScreen(lesson>=0 ? Screen::Title : Screen::Chart);
+        break;
+    case Screen::Defeat:
+        if (menu==0) start();
+        else setScreen(Screen::Chart);
+        break;
+    case Screen::Victory:
+        if (lesson>=0) {
+            lesson=-1;
+            setScreen(Screen::Title);
+            break;
+        }
+        if (replay) {
+            replay=false;
+            setScreen(Screen::Chart);
+            break;
+        }
+        if (selected==finalNode) {
+            setScreen(Screen::Ending);
+            break;
+        }
+        if (sites[selected].kind==Kind::Boss && sites[selected].region<regionCount-1) {
+            selectRegion(sites[selected].region+1);
+            setScreen(Screen::Chapter);
+            break;
+        }
+        setScreen(Screen::Chart);
+        if (battle->courtKey && expedition.reachable(finalNode)) {
+            selectRegion(sites[finalNode].region);
+            say("MEDUSA'S COURT IS OPEN");
+            break;
+        }
+        for (const auto& pair : routes) {
+            if (pair[0]==selected && expedition.reachable(pair[1])) {
+                selected=pair[1];
+                return;
+            }
+        }
+        selectRegion(sites[selected].region);
+        break;
+    case Screen::Chapter:
+        setScreen(Screen::Chart);
+        break;
+    case Screen::Ending:
+        setScreen(Screen::Title);
+        break;
+    case Screen::Settings:
+        if (menu==static_cast<int>(Setting::Fullscreen)) toggleFullscreen();
+        else if (menu==static_cast<int>(Setting::Shake)) changeSetting(Setting::Shake,options.shake ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::Gore)) changeSetting(Setting::Gore,options.gore ? -1 : 1);
+        else changeSetting(static_cast<Setting>(menu),1);
+        break;
+    case Screen::Field:
+        break;
+    }
+}
+
+void Game::key(Key key) {
+    if (screen==Screen::Ending && key==Key::Next) {
+        selectRegion(expedition.activeRegion());
+        setScreen(Screen::Chart);
+        sound.play(Event::Select);
+        return;
+    }
+    if (key==Key::Back) {
+        if (screen==Screen::Settings) setScreen(settingsReturn);
+        else if (screen==Screen::Field) setScreen(Screen::Paused);
+        else if (screen==Screen::Paused) setScreen(Screen::Field);
+        else if (screen==Screen::Chart || screen==Screen::Ending) setScreen(Screen::Title);
+        else if (screen==Screen::Victory || screen==Screen::Chapter) advance();
+        else if (screen==Screen::Defeat) setScreen(Screen::Chart);
+        else if (confirmingNew) {
+            confirmingNew=false;
+            noticeTime=0;
+        }
+        return;
+    }
+    if (screen==Screen::Field) {
+        if (key==Key::Light) actions.light=true;
+        if (key==Key::Heavy) actions.heavy=true;
+        if (key==Key::Dodge) actions.dodge=true;
+        if (key==Key::Flare) actions.flare=true;
+        return;
+    }
+    if (key==Key::Confirm) {
+        advance();
+        return;
+    }
+    if (screen==Screen::Settings && (key==Key::Left || key==Key::Right)) {
+        if (menu!=static_cast<int>(Setting::Back))
+            changeSetting(static_cast<Setting>(menu),key==Key::Left ? -1 : 1);
+        return;
+    }
+    if (screen==Screen::Chart) {
+        if (key==Key::Prev || key==Key::Next) {
+            selectRegion(sites[selected].region+(key==Key::Next ? 1 : -1));
+            sound.play(Event::Select);
+        }
+        if (key==Key::Up) navigate({0,-1});
+        if (key==Key::Down) navigate({0,1});
+        if (key==Key::Left) navigate({-1,0});
+        if (key==Key::Right) navigate({1,0});
+        if (key==Key::Heal) {
+            if (expedition.recover()) {
+                say("FIELD KIT USED");
+                sound.play(Event::Flare);
+                checkpoint();
+            } else {
+                say(expedition.health==100 ? "VITALITY IS FULL" : "FIELD KIT COSTS 2 SALVAGE");
+            }
+        }
+        if (key==Key::Blade || key==Key::Coat) {
+            const auto gear=key==Key::Blade ? Gear::Blade : Gear::Coat;
+            if (expedition.upgrade(gear)) {
+                say(gear==Gear::Blade ? "BLADE TEMPERED" : "COAT REINFORCED");
+                sound.play(Event::Block);
+                checkpoint();
+            } else {
+                say(expedition.rank(gear)==2 ? "GEAR FULLY UPGRADED" : "MORE SALVAGE NEEDED");
+            }
+        }
+    } else if (screen!=Screen::Chapter && screen!=Screen::Ending && (key==Key::Up || key==Key::Down))
+        changeMenu(key==Key::Up ? -1 : 1);
+}
+
+void Game::click(Vec p) {
+    const auto hit=[&](float x,float y,float w,float h) {
+        return p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h;
+    };
+    if (screen==Screen::Title) {
+        const int count=hasSave ? 5 : 4;
+        for (int i=0;i<count;i++) if (hit(53,titleMenuY+i*titleMenuPitch,267,35)) {
+            if (menu!=i && confirmingNew) {
+                confirmingNew=false;
+                noticeTime=0;
+            }
+            menu=i;
+            advance();
+            return;
+        }
+    } else if (screen==Screen::Settings) {
+        for (int i=0;i<static_cast<int>(Setting::Count);i++) {
+            if (!hit(235,settingsRowY+i*settingsRowPitch,490,35)) continue;
+            menu=i;
+            if (i==static_cast<int>(Setting::Music) || i==static_cast<int>(Setting::Effects))
+                changeSetting(static_cast<Setting>(i),p.x<627 ? -1 : 1);
+            else advance();
+            return;
+        }
+    } else if (screen==Screen::Chart) {
+        for (int i=0;i<regionCount;i++) {
+            if (hit(chartTabX+i*chartTabWidth,93,chartTabWidth-6,29)) {
+                selectRegion(i);
+                sound.play(Event::Select);
+                return;
+            }
+        }
+        const auto& chapter=regions[sites[selected].region];
+        for (int i=chapter.first;i<=chapter.mapEnd();i++) {
+            const auto point=sites[i].chart;
+            const float nameWidth=std::strlen(sites[i].name)*6.f+12.f;
+            if (length(point-p)<22 || hit(point.x-nameWidth/2,point.y+23,nameWidth,14)) {
+                if (selected!=i) sound.play(Event::Select);
+                selected=i;
+                return;
+            }
+        }
+        if (hit(730,430,210,35)) advance();
+        else if (hit(730,368,211,23)) key(Key::Blade);
+        else if (hit(730,395,211,23)) key(Key::Coat);
+        else if (hit(285,484,174,35)) key(Key::Heal);
+    } else if (screen==Screen::Paused || screen==Screen::Victory || screen==Screen::Defeat) {
+        if (hit(320,256,320,35)) {
+            menu=0;
+            advance();
+        } else if (screen!=Screen::Victory && hit(320,301,320,35)) {
+            menu=1;
+            advance();
+        } else if (screen==Screen::Paused && hit(320,346,320,35)) {
+            menu=2;
+            advance();
+        }
+    } else if (screen==Screen::Ending) {
+        if (hit(61,332,200,35)) advance();
+        else if (hit(276,332,250,35)) key(Key::Next);
+    } else if (screen==Screen::Chapter && hit(61,332,260,35)) {
+        advance();
+    }
+}
+
+void Game::update(Input input) {
+    time+=tick;
+    noticeTime=std::max(0.f,noticeTime-tick);
+    if (noticeTime==0) confirmingNew=false;
+    if (screen!=Screen::Field || !battle) return;
+    input.light=actions.light;
+    input.heavy=actions.heavy;
+    input.dodge=actions.dodge;
+    input.flare=actions.flare;
+    actions={};
+    pulse=std::max(0.f,pulse-tick*1.15f);
+    battle->update(tick,input);
+    if (lesson==0 && length(battle->player.position-Vec{275,348})>=34) lesson=1;
+    for (Event event : battle->events) {
+        sound.play(!options.gore && event==Event::Finish ? Event::HeavyHit : event);
+        if (event==Event::Flare) pulse=.92f;
+        if (lesson==1 && event==Event::Parry) lesson=2;
+        if (lesson==2 && event==Event::Riposte) {
+            practice(3);
+            return;
+        }
+    }
+    if (lesson>=0) {
+        if (lesson==2 && battle->riposte==0 && !battle->player.charged) lesson=1;
+        if (lesson==3 && battle->bestChain>=3) lesson=4;
+        if (battle->aftermath>=.80f) {
+            if (battle->won && lesson==4) setScreen(Screen::Victory);
+            else practice(lesson==2 ? 1 : lesson);
+        }
+        return;
+    }
+    if (!replay && std::find(battle->events.begin(), battle->events.end(), Event::Win)!=battle->events.end()) {
+        expedition.complete(battle->node,static_cast<int>(std::ceil(battle->player.health)),battle->flares,battle->drakeIntercepted);
+        checkpoint();
+    }
+    if (battle->aftermath>=.80f) setScreen(battle->won ? Screen::Victory : Screen::Defeat);
+}
+
+void Game::draw() {
+    view.draw(screen,expedition,selected,menu,hasSave,battle.get(),options,lesson,replay,time,pulse,noticeTime>0 ? notice : "");
+}
+
+void keyboard(Game& game, SDL_Keycode key) {
+    switch (key) {
+    case SDLK_UP: case SDLK_w: game.key(Key::Up); break;
+    case SDLK_DOWN: case SDLK_s: game.key(Key::Down); break;
+    case SDLK_LEFT: case SDLK_a: game.key(Key::Left); break;
+    case SDLK_RIGHT: case SDLK_d: game.key(Key::Right); break;
+    case SDLK_RETURN: case SDLK_KP_ENTER: game.key(Key::Confirm); break;
+    case SDLK_ESCAPE: game.key(Key::Back); break;
+    case SDLK_r: game.key(Key::Heal); break;
+    case SDLK_q: game.key(Key::Prev); break;
+    case SDLK_e: game.key(Key::Next); break;
+    case SDLK_u: game.key(Key::Blade); break;
+    case SDLK_i: game.key(Key::Coat); break;
+    case SDLK_j: game.key(Key::Light); break;
+    case SDLK_k: game.key(Key::Heavy); break;
+    case SDLK_SPACE: game.key(Key::Dodge); break;
+    case SDLK_f: game.key(Key::Flare); break;
+    default: break;
+    }
+}
+
+void controller(Game& game, Uint8 button) {
+    switch (button) {
+    case SDL_CONTROLLER_BUTTON_DPAD_UP: game.key(Key::Up); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_DOWN: game.key(Key::Down); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_LEFT: game.key(Key::Left); break;
+    case SDL_CONTROLLER_BUTTON_DPAD_RIGHT: game.key(Key::Right); break;
+    case SDL_CONTROLLER_BUTTON_A: game.key(game.screen==Screen::Field ? Key::Dodge : Key::Confirm); break;
+    case SDL_CONTROLLER_BUTTON_B: game.key(game.screen==Screen::Field ? Key::Flare : Key::Back); break;
+    case SDL_CONTROLLER_BUTTON_X: game.key(game.screen==Screen::Chart ? Key::Heal : Key::Light); break;
+    case SDL_CONTROLLER_BUTTON_Y:
+        game.key(game.screen==Screen::Ending ? Key::Next : game.screen==Screen::Chart ? Key::Blade : Key::Heavy);
+        break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSTICK: game.key(Key::Coat); break;
+    case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: game.key(Key::Prev); break;
+    case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: game.key(Key::Next); break;
+    case SDL_CONTROLLER_BUTTON_START: game.key(Key::Back); break;
+    default: break;
+    }
+}
+
+Input pollInput(SDL_GameController* pad) {
+    const auto* keys=SDL_GetKeyboardState(nullptr);
+    Input input;
+    input.move={static_cast<float>((keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT])-(keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])),
+                static_cast<float>((keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])-(keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]))};
+    input.guard=keys[SDL_SCANCODE_L];
+    if (!pad) return input;
+    Vec stick{SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_LEFTX)/32768.f,
+              SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_LEFTY)/32768.f};
+    if (length(stick)>.23f) input.move+=stick;
+    const auto held=[pad](SDL_GameControllerButton button) { return SDL_GameControllerGetButton(pad,button)!=0; };
+    input.move+={static_cast<float>(held(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)-held(SDL_CONTROLLER_BUTTON_DPAD_LEFT)),
+                 static_cast<float>(held(SDL_CONTROLLER_BUTTON_DPAD_DOWN)-held(SDL_CONTROLLER_BUTTON_DPAD_UP))};
+    input.guard=input.guard || held(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    return input;
+}
+
+bool screenshot(SDL_Renderer* renderer, const std::filesystem::path& path) {
+    Sdl<SDL_Surface, SDL_FreeSurface> surface(
+        SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
+    return surface && SDL_RenderReadPixels(renderer,nullptr,surface->format->format,surface->pixels,surface->pitch)==0
+        && SDL_SaveBMP(surface.get(),path.string().c_str())==0;
+}
+
+struct TestFolder {
+    std::filesystem::path path;
+    TestFolder() {
+        std::error_code error;
+        const auto base=std::filesystem::temp_directory_path(error);
+        if (error) return;
+        const auto now=std::chrono::steady_clock::now().time_since_epoch().count();
+        const auto candidate=base/("tideward-test-"+std::to_string(now));
+        if (std::filesystem::create_directory(candidate,error)) path=candidate;
+    }
+    ~TestFolder() {
+        if (path.empty()) return;
+        std::error_code ignored;
+        std::filesystem::remove_all(path,ignored);
+    }
+};
+
+Input spar(Game& game) {
+    const auto& battle=*game.encounter();
+    const auto& player=battle.player;
+    Input input;
+    if (battle.keyPickup && !battle.won) {
+        input.move=unit(*battle.keyPickup-player.position);
+        return input;
+    }
+    for (const auto& surge : battle.surges) {
+        const Vec offset=player.position-surge.position;
+        const float until=surge.warning()-surge.age;
+        if (until<.71f && until>0 && surge.gap(player.position)<surge.radius+5) {
+            if (surge.beam()) {
+                const Vec side{-surge.aim.y,surge.aim.x};
+                input.move=side*((offset.x*side.x+offset.y*side.y)<0 ? -1.f : 1.f);
+            } else if (surge.kind==TerrainHazard::Current) {
+                if (surge.vertical) input.move={offset.x<0 ? -1.f : 1.f,0};
+                else input.move={0,offset.y<0 ? -1.f : 1.f};
+            } else input.move=length(offset)>3 ? unit(offset) : Vec{-1,0};
+            if ((player.position.x<170 && input.move.x<0) || (player.position.x>790 && input.move.x>0))
+                input.move.x=-input.move.x;
+            if ((player.position.y<300 && input.move.y<0) || (player.position.y>398 && input.move.y>0))
+                input.move.y=-input.move.y;
+            if (until<.25f) game.key(Key::Dodge);
+            return input;
+        }
+    }
+    if (battle.node==finalNode && player.action==Action::Idle) {
+        for (const auto& pickup : battle.pickups) {
+            const auto need=pickup.kind==Power::Vitality ? player.health<66
+                : pickup.kind==Power::Stamina ? battle.stamina<35 : true;
+            if (need && length(pickup.position-player.position)<205) {
+                input.move=unit(pickup.position-player.position);
+                return input;
+            }
+        }
+    }
+    const Enemy* closest=nullptr;
+    float distance=std::numeric_limits<float>::max();
+    for (const auto& enemy : battle.enemies) {
+        const float gap=length(enemy.body.position-player.position);
+        if (enemy.body.health>0 && gap<distance) {
+            distance=gap;
+            closest=&enemy;
+        }
+    }
+    if (!closest || player.action!=Action::Idle) return input;
+    if (closest->body.action==Action::Windup || closest->body.action==Action::Strike) {
+        input.guard=closest->type!=EnemyType::Medusa || closest->body.windup>.77f;
+        return input;
+    }
+    if (distance>89) input.move=unit(closest->body.position-player.position);
+    else if (battle.stamina>=31) game.key(Key::Heavy);
+    else if (battle.stamina>=18 && distance<72 && closest->type!=EnemyType::Bulwark) game.key(Key::Light);
+    if (battle.flares>0 && distance<105 && (sites[battle.node].kind==Kind::Boss || player.health<28))
+        game.key(Key::Flare);
+    return input;
+}
+
+bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesystem::path& captures) {
+    const TestFolder folder;
+    if (folder.path.empty()) return false;
+    const auto checkpoint=folder.path/"expedition.dat";
+    const auto frame=[&](const char* name) { return captures.empty() || screenshot(renderer,captures/name); };
+    Game game(view,sound,checkpoint);
+    game.draw();
+    if (!frame("title.bmp")) return false;
+    game.click({65,titleMenuY+2*titleMenuPitch+16});
+    if (game.screen!=Screen::Settings) return false;
+    game.key(Key::Left);
+    game.click({270,settingsRowY+static_cast<int>(Setting::Gore)*settingsRowPitch+15});
+    Options persisted;
+    if (!load(folder.path/"settings.dat",persisted) || persisted.music!=7 || persisted.gore) return false;
+    game.draw();
+    if (!frame("options.bmp")) return false;
+    game.key(Key::Confirm);
+    game.key(Key::Back);
+    game.click({65,titleMenuY+titleMenuPitch+16});
+    if (game.screen!=Screen::Field) return false;
+    game.draw();
+    if (!frame("training.bmp")) return false;
+    Input guard;
+    guard.guard=true;
+    for (int i=0;i<10;i++) game.update(guard);
+    if (game.encounter()->player.shieldRaise!=1) return false;
+    game.draw();
+    if (!frame("raised-shield.bmp")) return false;
+    bool showedRiposte=false, showedCrosscut=false, showedFinisher=false;
+    for (int i=0;i<120*15 && game.screen==Screen::Field;i++) {
+        const auto& battle=*game.encounter();
+        const auto& enemy=battle.enemies.front().body;
+        Input input;
+        if (enemy.maxHealth==100) {
+            const auto pose=battle.player.action;
+            bool* shown=pose==Action::Crosscut ? &showedCrosscut : pose==Action::Finisher ? &showedFinisher : nullptr;
+            if (shown && !*shown && battle.player.timer>=attackProfile(pose)->impact) {
+                if (!captures.empty()) {
+                    game.draw();
+                    if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : "chain-finisher.bmp")) return false;
+                }
+                *shown=true;
+            }
+            const float gap=length(enemy.position-battle.player.position);
+            if (battle.canLink()) game.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
+            else if (battle.player.action==Action::Idle && gap<68) game.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
+            else if (gap>=68) input.move=unit(enemy.position-battle.player.position);
+        } else if (battle.riposte>0) {
+            if (!showedRiposte) {
+                game.draw();
+                if (!frame("riposte.bmp")) return false;
+                showedRiposte=true;
+            }
+            game.key(Key::Heavy);
+        } else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
+        else if (length(enemy.position-battle.player.position)>55) input.move=unit(enemy.position-battle.player.position);
+        game.update(input);
+    }
+    if (game.screen!=Screen::Victory || !showedRiposte || !showedCrosscut || !showedFinisher
+        || std::filesystem::exists(checkpoint)
+        || game.encounter()->bestChain!=3) return false;
+    game.draw();
+    if (!frame("chain.bmp")) return false;
+    game.key(Key::Confirm);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Chart) return false;
+    game.draw();
+    if (!frame("chart.bmp")) return false;
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Field) return false;
+    for (int i=0;i<88;i++) {
+        Input input;
+        input.move={1,0};
+        game.update(input);
+    }
+    game.key(Key::Heavy);
+    for (int i=0;i<42;i++) game.update({});
+    game.draw();
+    if (!frame("field.bmp")) return false;
+    game.key(Key::Back);
+    if (game.screen!=Screen::Paused) return false;
+    game.draw();
+    if (!frame("paused.bmp")) return false;
+    game.key(Key::Back);
+    bool capturedFinish=false;
+    bool capturedMedusaPhase=false;
+    bool capturedKey=false;
+    const auto finish=[&](Game& crossing) {
+        for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
+            crossing.update(spar(crossing));
+            const auto& battle=*crossing.encounter();
+            if (battle.keyPickup && !battle.won && !capturedKey) {
+                crossing.draw();
+                if (!frame("court-key.bmp")) return false;
+                capturedKey=true;
+            }
+            if (battle.node==finalNode && battle.medusaPhase==3 && !capturedMedusaPhase) {
+                crossing.draw();
+                if (!frame("medusa-phase-three.bmp")) return false;
+                capturedMedusaPhase=true;
+            }
+            if (battle.node==1 && !capturedFinish && battle.aftermath>=.27f) {
+                if (battle.enemies.front().body.death!=Death::Cleave) return false;
+                crossing.draw();
+                if (!frame("finisher.bmp")) return false;
+                if (!captures.empty()) {
+                    Options clean;
+                    clean.gore=false;
+                    view.draw(Screen::Field,{},1,0,true,&battle,clean,-1,false,0,0,"");
+                    if (!frame("clean-finisher.bmp")) return false;
+                }
+                capturedFinish=true;
+            }
+        }
+        if (crossing.screen==Screen::Victory) return true;
+        const auto& battle=*crossing.encounter();
+        std::fprintf(stderr,"Crossing %d failed on wave %d at %.1f seconds (%.0f vitality).\n",
+                     battle.node,battle.wave,battle.time,battle.player.health);
+        return false;
+    };
+    if (!finish(game) || !capturedFinish) return false;
+    game.draw();
+    if (!frame("result.bmp")) return false;
+    game.key(Key::Confirm);
+    const auto cross=[&](int node) {
+        if (game.screen!=Screen::Chart) return false;
+        Expedition state;
+        if (!load(checkpoint,state)) return false;
+        if (state.blade==0 && state.salvage>=5) game.key(Key::Blade);
+        else if (state.coat==0 && state.salvage>=7) game.key(Key::Coat);
+        else if (state.blade==1 && state.salvage>=10) game.key(Key::Blade);
+        if (state.health<76 && state.salvage>=2) game.key(Key::Heal);
+        game.click(sites[node].chart);
+        game.key(Key::Confirm);
+        if (game.screen!=Screen::Field || game.encounter()->node!=node) return false;
+        if (sites[node].kind==Kind::Boss) {
+            for (int i=0;i<558 && game.screen==Screen::Field;i++) game.update(spar(game));
+            game.draw();
+            const char* name=node==floodgate ? "floodgate.bmp" : node==tideheart ? "tideheart.bmp"
+                : node==mirrorWarden ? "warden.bmp" : node==finalNode ? "medusa.bmp" : "regent.bmp";
+            if (!frame(name)) return false;
+        }
+        if (!finish(game)) return false;
+        game.key(Key::Confirm);
+        return true;
+    };
+    for (const int node : {4,2,5,floodgate,9,12,10,13,16,17,18,21,19,22,25,tideheart,27,30,28,31,34,mirrorWarden}) {
+        if (node==9 || node==18 || node==27) {
+            if (game.screen!=Screen::Chapter) return false;
+            game.draw();
+            if (!frame(node==9 ? "ashen-chapter.bmp" : node==18 ? "deep-chapter.bmp" : "ivory-chapter.bmp")) return false;
+            game.key(Key::Confirm);
+            game.draw();
+            if (!frame(node==9 ? "ashen-chart.bmp" : node==18 ? "deep-chart.bmp" : "ivory-chart.bmp")) return false;
+        }
+        if (!cross(node)) return false;
+    }
+    if (game.screen!=Screen::Chart) return false;
+    game.click(sites[finalNode].chart);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Chart) return false;
+    game.draw();
+    if (!frame("medusa-locked.bmp")) return false;
+
+    const auto selectNodeRegion=[&](int node) {
+        game.click({static_cast<float>(chartTabX+sites[node].region*chartTabWidth+20),107});
+    };
+    selectNodeRegion(courtKeys.front().site);
+    if (!cross(3) || !cross(6)) return false;
+    int collected=0;
+    for (const auto& key : courtKeys) {
+        selectNodeRegion(key.site);
+        if (!cross(key.site)) return false;
+        ++collected;
+        Expedition progress;
+        if (!load(checkpoint,progress) || progress.courtKeyCount()!=collected
+            || progress.reachable(finalNode)!=(collected==regionCount)) return false;
+    }
+    if (!capturedKey || !cross(finalNode)) return false;
+    if (game.screen!=Screen::Ending || !capturedMedusaPhase) return false;
+    Expedition complete;
+    if (!load(checkpoint,complete) || !complete.done(finalNode) || complete.crossings!=30 || complete.blade==0) return false;
+    Game resumed(view,sound,checkpoint);
+    resumed.key(Key::Confirm);
+    if (resumed.screen!=Screen::Ending) return false;
+    game.draw();
+    if (!frame("ending.bmp")) return false;
+    game.key(Key::Next);
+    for (const int node : {11,14,20,23,29,32}) {
+        selectNodeRegion(node);
+        if (!cross(node)) return false;
+    }
+    if (!load(checkpoint,complete) || !complete.done(finalNode) || complete.crossings!=nodeCount-1) return false;
+    game.click({static_cast<float>(chartTabX+15),107});
+    game.click(sites[1].chart);
+    game.key(Key::Confirm);
+    if (game.screen!=Screen::Field || game.encounter()->node!=1
+        || game.encounter()->player.health!=100 || game.encounter()->flares!=2) return false;
+    if (!finish(game)) return false;
+    game.draw();
+    if (!frame("replay.bmp")) return false;
+    game.key(Key::Confirm);
+    Expedition afterReplay;
+    if (game.screen!=Screen::Chart || !load(checkpoint,afterReplay) || afterReplay.cleared!=complete.cleared
+        || afterReplay.crossings!=complete.crossings || afterReplay.health!=complete.health
+        || afterReplay.salvage!=complete.salvage || afterReplay.flares!=complete.flares) return false;
+
+    const auto drakeCheckpoint=folder.path/"drake-expedition.dat";
+    Expedition scout;
+    for (const int node : {1,4,2}) scout.complete(node,100,2);
+    const auto trail=scout.drake();
+    if (!trail.hunting || trail.site!=3 || !scout.upgrade(Gear::Blade) || !save(drakeCheckpoint,scout)) return false;
+    Game hunt(view,sound,drakeCheckpoint);
+    hunt.key(Key::Confirm);
+    if (hunt.screen!=Screen::Chart) return false;
+    hunt.click(sites[trail.site].chart);
+    hunt.draw();
+    if (!frame("drake-chart.bmp")) return false;
+    hunt.key(Key::Confirm);
+    if (hunt.screen!=Screen::Field || !hunt.encounter()->drakeIntercepted) return false;
+    for (int i=0;i<240;++i) hunt.update(guard);
+    const auto& hazards=hunt.encounter()->surges;
+    if (std::none_of(hazards.begin(),hazards.end(),[](const Surge& surge) { return surge.kind==TerrainHazard::Fire; })) return false;
+    hunt.draw();
+    if (!frame("drake.bmp") || !finish(hunt)) return false;
+    Expedition afterHunt;
+    return load(drakeCheckpoint,afterHunt) && afterHunt.done(trail.site) && afterHunt.drakeDrivenOff
+        && afterHunt.drake().site==-1 && afterHunt.salvage==scout.salvage+5;
+}
+
+std::filesystem::path savePath() {
+    std::unique_ptr<char, decltype(&SDL_free)> preference(SDL_GetPrefPath("Tideward","Tideward"),SDL_free);
+    return preference ? std::filesystem::u8path(preference.get()) / "expedition.dat" : std::filesystem::path{};
+}
+
+} // namespace
+} // namespace tideward
+
+static int runApp(int argc, char** argv) {
+    using namespace tideward;
+    using std::strcmp;
+    if (argc>1 && strcmp(argv[1],"--self-test")==0) {
+    const TestFolder folder;
+        const bool ok=!folder.path.empty() && selfTest(folder.path);
+        std::puts(ok ? "Expedition and save checks passed." : "Expedition check failed.");
+        return ok ? 0 : 1;
+    }
+    const bool testing=argc>1 && strcmp(argv[1],"--smoke")==0;
+    const auto captures=testing && argc>2 ? std::filesystem::u8path(argv[2]) : std::filesystem::path{};
+    SDL_SetMainReady();
+    SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"0");
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER)!=0) {
+        std::fprintf(stderr,"%s\n",SDL_GetError());
+        if (!testing) SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR,"Tideward",SDL_GetError(),nullptr);
+        return 1;
+    }
+    struct Shutdown { ~Shutdown() { SDL_Quit(); } } shutdown;
+    Sdl<SDL_Window, SDL_DestroyWindow> window(
+        SDL_CreateWindow("Tideward",SDL_WINDOWPOS_CENTERED,SDL_WINDOWPOS_CENTERED,
+                         testing ? width : 1152,testing ? height : 648,
+                         testing ? SDL_WINDOW_HIDDEN : SDL_WINDOW_RESIZABLE | SDL_WINDOW_ALLOW_HIGHDPI),
+        SDL_DestroyWindow);
+    if (!window) {
+        std::fprintf(stderr,"%s\n",SDL_GetError());
+        return 1;
+    }
+    SDL_SetWindowMinimumSize(window.get(),640,360);
+    Sdl<SDL_Renderer, SDL_DestroyRenderer> renderer(
+        testing ? nullptr : SDL_CreateRenderer(window.get(),-1,SDL_RENDERER_ACCELERATED | SDL_RENDERER_PRESENTVSYNC),
+        SDL_DestroyRenderer);
+    if (!renderer) renderer.reset(SDL_CreateRenderer(window.get(),-1,SDL_RENDERER_SOFTWARE));
+    if (!renderer || SDL_RenderSetLogicalSize(renderer.get(),width,height)!=0) {
+        std::fprintf(stderr,"%s\n",SDL_GetError());
+        return 1;
+    }
+    View view(renderer.get());
+    if (!view.ready()) {
+        std::fprintf(stderr,"%s\n",SDL_GetError());
+        return 1;
+    }
+    Sound sound;
+    if (testing) return smoke(renderer.get(),view,sound,captures) ? 0 : 1;
+    Game game(view,sound,savePath(),window.get());
+    Sdl<SDL_GameController, SDL_GameControllerClose> pad(nullptr,SDL_GameControllerClose);
+    const auto openPad=[&]() {
+        for (int i=0;!pad && i<SDL_NumJoysticks();i++) {
+            if (SDL_IsGameController(i)) pad.reset(SDL_GameControllerOpen(i));
+        }
+    };
+    openPad();
+    const double frequency=static_cast<double>(SDL_GetPerformanceFrequency());
+    auto last=SDL_GetPerformanceCounter();
+    float accumulated=0.f;
+    while (game.running) {
+        SDL_Event event;
+        while (SDL_PollEvent(&event)) {
+            switch (event.type) {
+            case SDL_QUIT: game.running=false; break;
+            case SDL_WINDOWEVENT:
+                if (event.window.event==SDL_WINDOWEVENT_FOCUS_LOST && game.screen==Screen::Field) game.key(Key::Back);
+                break;
+            case SDL_KEYDOWN:
+                if (event.key.repeat) break;
+                if (event.key.keysym.sym==SDLK_F11 || (event.key.keysym.sym==SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))) {
+                    game.toggleFullscreen();
+                } else keyboard(game,event.key.keysym.sym);
+                break;
+            case SDL_MOUSEBUTTONDOWN:
+                if (game.screen==Screen::Field) {
+                    if (event.button.button==SDL_BUTTON_LEFT) game.key(Key::Light);
+                    if (event.button.button==SDL_BUTTON_RIGHT) game.key(Key::Heavy);
+                    if (event.button.button==SDL_BUTTON_MIDDLE) game.key(Key::Flare);
+                } else if (event.button.button==SDL_BUTTON_LEFT) {
+                    game.click({static_cast<float>(event.button.x),static_cast<float>(event.button.y)});
+                }
+                break;
+            case SDL_CONTROLLERDEVICEADDED: openPad(); break;
+            case SDL_CONTROLLERDEVICEREMOVED:
+                if (pad && event.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.get()))) {
+                    pad.reset();
+                    openPad();
+                }
+                break;
+            case SDL_CONTROLLERBUTTONDOWN:
+                if (pad && event.cbutton.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.get())))
+                    controller(game,event.cbutton.button);
+                break;
+            default: break;
+            }
+        }
+        const auto now=SDL_GetPerformanceCounter();
+        accumulated+=std::min(.15f,static_cast<float>((now-last)/frequency));
+        last=now;
+        const Input input=pollInput(pad.get());
+        while (accumulated>=tick) {
+            game.update(input);
+            accumulated-=tick;
+        }
+        game.draw();
+        SDL_RenderPresent(renderer.get());
+        SDL_Delay(1);
+    }
+    return 0;
+}
+
+#ifdef _WIN32
+int WINAPI WinMain(HINSTANCE, HINSTANCE, LPSTR, int) {
+    return runApp(__argc,__argv);
+}
+#else
+int main(int argc, char** argv) { return runApp(argc,argv); }
+#endif

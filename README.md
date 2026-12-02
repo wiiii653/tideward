@@ -1,0 +1,84 @@
+# Tideward
+
+Tideward is a single-player action game for Linux and Windows. Relight the coast's last beacon, cross the Ashen Reach, descend below the tide, and travel through the Ivory Expanse. Defeat all four region bosses and collect four keys to open Medusa's Court. The campaign has 36 battle sites, and the shortest route takes 28 crossings. Side routes remain available after the ending. Earlier saves that cleared the Tideheart continue in the Ivory Expanse.
+
+Collect two of each region's three relics to open its main route. In the Ashen Reach, get out of the marked circles before falling embers land. Below the tide, move across the width of the marked lanes to escape currents. Some sites send a second wave. Clearing the first wave restores 10 vitality and 38 stamina. Each region boss grants full vitality and replenishes one flare on victory.
+
+Walk over arena pickups to collect them. Vitality restores up to 28 health, Stamina restores up to 65 stamina, and Fury adds 10 damage per hit for seven seconds. Ward absorbs the next unblocked hit within 14 seconds. Watch for drops when the first enemy in a pair falls. Medusa starts with a Ward in her arena and exposes more pickups between phases. Her gaze petrifies on contact. Leave the marked beam before it fires and watch for a delayed second beam in the final phase.
+
+Salvage buys field kits, blade tempering for more damage, and coat reinforcement for reduced damage. Each gear upgrade costs five salvage for the first rank and eight for the second. The chart checkpoint preserves progress and gear. A save from an earlier version that cleared the Floodgate opens in the Ashen Reach when you select Continue.
+
+## The four court keys
+
+Look for key icons on the regional charts. The Copper, Cinder, Pearl, and Ivory keys are guarded in caches, one per region. Clear a cache and walk over the revealed key to collect it and save the crossing. Select Medusa's Court on the chart to see which keys you still need. Caches cleared in older saves count toward the four keys, and completed campaigns stay accessible.
+
+## Screenshots
+
+[![Tideward title screen with a lighthouse under a full moon](docs/screenshots/title.png)](docs/screenshots/title.png)
+
+| Drowned Coast chart | Storm Drake at Bell Reef |
+| --- | --- |
+| [![Regional chart marking a Storm Drake interception at Bell Reef](docs/screenshots/drowned-coast-chart.png)](docs/screenshots/drowned-coast-chart.png) | [![A knight raises a shield as the Storm Drake marks a lane of fire](docs/screenshots/storm-drake.png)](docs/screenshots/storm-drake.png) |
+| **Iron Regent** | **Medusa's Court** |
+| [![The knight clashes with the Iron Regent in the Ashen Reach](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Medusa telegraphs a gaze beam and a sweeping attack](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
+
+## Run
+
+- **Linux x86-64** — Extract the archive and run `./Tideward` from its extracted directory. The supplied binary uses the system SDL2 runtime (`libSDL2-2.0.so.0`), glibc 2.38 or newer, and libstdc++ with `GLIBCXX_3.4.26` or newer.
+- **Windows x86-64** — Extract the ZIP and open `Tideward.exe`. Keep the included `SDL2.dll` next to the executable.
+
+The game generates its artwork and audio at startup. It runs offline.
+
+### Storm Drake
+
+After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. Move out of the marked fire lane before it ignites.
+
+Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Swing trails stay bright during the active part of an attack, when enemies can still step into the blade. A swing damages each enemy at most once.
+
+### Training and rematches
+
+Select **Training** from the title screen to practice movement, parries, ripostes, and a three-hit chain. Time a parry just before impact to charge your next strike. The charge lasts 2.5 seconds and adds damage on contact. Attacks, flares, and dodges entered just before recovery ends are queued briefly.
+
+- **Three-hit chain** — Land `J`, then `J`, then `K` (`X`, `X`, `Y` on a controller). Queue each follow-up as the previous strike connects. The second light crosses back through a wider arc and can interrupt rakers and wisps. The heavy finisher hits harder and knocks enemies farther back.
+- **Quick finisher** — Land a light hit, then press heavy to skip the second light. A miss or taking damage breaks the chain.
+- **Lunging thrust** — Move toward an enemy and press heavy to trade a wide sweep for a long, narrow thrust.
+- **Dodge cancel** — Dodge during recovery after a confirmed hit to disengage early. The move still costs stamina.
+
+Select a cleared battle site and choose **Replay** to fight again with full vitality and two flares. Replays use your equipped upgrades, and your campaign checkpoint remains intact. Results show the crossing time, parries, and damage taken.
+
+Open **Options** from the title or pause menu to set music and effects volume, fullscreen, camera shake, and gore. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
+
+## Controls
+
+| Action | Keyboard | Gamepad |
+| --- | --- | --- |
+| Move or select a chart location | WASD or arrows | Left stick in combat, D-pad in menus and combat |
+| Select or cross | Enter | A |
+| Light attack | J | X |
+| Heavy attack | K | Y |
+| Raise shield to guard or parry | Hold L | Hold RB |
+| Dodge | Space | A |
+| Use a flare | F | B |
+| Use a field kit from the chart | R | X |
+| Switch region charts | Q / E | LB / RB |
+| Temper blade from the chart | U | Y |
+| Reinforce coat from the chart | I | Right stick click |
+| Explore side routes from the ending | E | Y |
+| Pause or go back | Esc | Start or B in menus |
+| Toggle fullscreen | F11 or Alt+Enter | |
+
+You can select chart locations and activate menu buttons with the mouse. In combat, left click attacks lightly, right click attacks heavily, and middle click uses a flare. Heavy attacks deal full damage through shell armor and can interrupt many windups. Use a flare near enemies to stagger them. A field kit restores up to 38 vitality for two salvage. Winning a crossing restores up to 23 vitality, and attempts start with at least 40 vitality. Losing a fight lets you retry from the chart checkpoint.
+
+## Build from source
+
+Use a C++17 compiler, CMake 3.20 or newer, and an SDL2 development package that exposes the `SDL2::SDL2` CMake target. The minimum SDL2 version is 2.0.18.
+
+```sh
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+On Windows, point `SDL2_DIR` at the matching SDL2 CMake package if CMake cannot locate it. Use the x64 SDL2 distribution and matching compiler. Alternatively set `CMAKE_TOOLCHAIN_FILE` for a vcpkg installation with SDL2. Run `cmake --install build --config Release --prefix ./package` to stage the executable and the SDL2 DLL on Windows.
+
+The tests cover buffered input, parries and ripostes, the Training Yard, persistent options, replays, earlier saves, pickups, the Storm Drake interception, active strike windows, the four court keys, and all 36 battle sites. Gamepads use SDL's game controller mappings.
