@@ -1,6 +1,6 @@
 # Tideward
 
-Tideward is a single-player C++17 and SDL2 action game for Linux and Windows. Artwork and music are generated in code. Keep additions consistent with the existing visual style and the offline runtime.
+Tideward is a single-player C++17 and SDL2 action game for Linux, Windows, and macOS. Artwork and music are generated in code. Keep additions consistent with the existing visual style and the offline runtime.
 
 ## Code map
 
@@ -30,4 +30,4 @@ Use `cmake --install build --config Release --prefix ./package` to stage a distr
 
 ## GitHub releases
 
-Set the version in `CMakeLists.txt`, then tag the release commit with the matching `vMAJOR.MINOR.PATCH` tag. The Release workflow builds and tests both x86-64 packages, then attaches them to the GitHub release. To rebuild an existing tag or fill in missing downloads, run Release manually with that tag. Published downloads keep their original contents on reruns.
+Set the version in `CMakeLists.txt`, then tag the release commit with the matching `vMAJOR.MINOR.PATCH` tag. The Release workflow builds and tests the Linux and Windows x86-64 packages and the universal macOS app, then attaches them to the GitHub release. To rebuild an existing tag or fill in missing downloads, run Release manually with that tag. Leave the tag blank to build the selected branch and get the macOS ZIP as a workflow artifact. Published downloads keep their original contents on reruns.

@@ -1,5 +1,5 @@
 name: Release
-run-name: ${{ github.event_name == 'pull_request' && 'Pull request checks' || format('Release {0}', inputs.tag || github.ref_name) }}
+run-name: ${{ github.event_name == 'pull_request' && 'Pull request checks' || ((inputs.tag || github.ref_type == 'tag') && format('Release {0}', inputs.tag || github.ref_name)) || format('Build {0}', github.ref_name) }}
 
 on:
   pull_request:
@@ -8,23 +8,23 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing version tag to build
-        required: true
+        description: Existing release tag (leave blank for a build without publishing)
+        required: false
         type: string
 
 permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.event_name == 'pull_request' && format('ci-{0}', github.ref) || format('release-{0}', inputs.tag || github.ref_name) }}
+  group: ${{ (inputs.tag || github.ref_type == 'tag') && format('release-{0}', inputs.tag || github.ref_name) || format('build-{0}', github.ref) }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
-  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+  RELEASE_TAG: ${{ inputs.tag || (github.ref_type == 'tag' && github.ref_name) || '' }}
 
 jobs:
   build:
-    name: ${{ matrix.platform }} x86-64
+    name: ${{ matrix.platform }} ${{ matrix.arch }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     strategy:
@@ -32,19 +32,35 @@ jobs:
       matrix:
         include:
           - platform: Linux
+            arch: x86_64
             runner: ubuntu-24.04
             generator: TGZ
             extension: tar.gz
           - platform: Windows
+            arch: x86_64
             runner: windows-2022
             generator: ZIP
+            extension: zip
+          - platform: macOS
+            arch: universal
+            runner: macos-15
             extension: zip
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && format('refs/tags/{0}', inputs.tag) || github.sha }}
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.sha }}
           persist-credentials: false
+
+      - name: Check macOS support in the checked-out source
+        if: runner.os == 'macOS'
+        id: macos
+        shell: bash
+        run: |
+          # Older release tags predate the macOS app bundle.
+          if [[ -n "$RELEASE_TAG" ]] && ! grep -q MACOSX_BUNDLE CMakeLists.txt; then
+            echo 'skip=true' >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Configure Linux
         if: runner.os == 'Linux'
@@ -69,26 +85,48 @@ jobs:
           Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $sdk 'lib/x64')
           cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DSDL2_DIR=$sdk/cmake" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
 
-      - name: Match package version to tag
-        if: github.event_name != 'pull_request'
-        id: package
+      - name: Configure macOS
+        if: runner.os == 'macOS' && steps.macos.outputs.skip != 'true'
         shell: bash
         run: |
+          sdl_dir="$RUNNER_TEMP/tideward-sdl2"
+          mkdir -p "$sdl_dir/source"
+          archive="$sdl_dir/SDL2-2.32.10.tar.gz"
+          curl --fail --location --retry 3 --output "$archive" \
+            https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-2.32.10.tar.gz
+          echo "5f5993c530f084535c65a6879e9b26ad441169b3e25d789d83287040a9ca5165  $archive" | shasum -a 256 -c
+          tar -xzf "$archive" --strip-components=1 -C "$sdl_dir/source"
+          mac_options=(-DCMAKE_BUILD_TYPE=Release '-DCMAKE_OSX_ARCHITECTURES=x86_64;arm64' -DCMAKE_OSX_DEPLOYMENT_TARGET=11.0)
+          cmake -S "$sdl_dir/source" -B "$sdl_dir/build" "${mac_options[@]}" \
+            -DCMAKE_POLICY_VERSION_MINIMUM=3.10 -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TEST=OFF
+          cmake --build "$sdl_dir/build" --config Release --parallel
+          cmake --install "$sdl_dir/build" --config Release --prefix "$sdl_dir/install"
+          cmake -S . -B build "${mac_options[@]}" "-DCMAKE_PREFIX_PATH=$sdl_dir/install"
+
+      - name: Set package name and check release tag
+        if: steps.macos.outputs.skip != 'true' && (env.RELEASE_TAG != '' || runner.os == 'macOS')
+        id: package
+        shell: bash
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          PACKAGE_ARCH: ${{ matrix.arch }}
+        run: |
           version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt | tr -d '\r')
-          if [[ -z "$version" || "v$version" != "$RELEASE_TAG" ]]; then
+          if [[ -z "$version" || ( -n "$RELEASE_TAG" && "v$version" != "$RELEASE_TAG" ) ]]; then
             echo "Release tag $RELEASE_TAG does not match CMake version $version" >&2
             exit 1
           fi
-          echo "name=Tideward-$version-$RUNNER_OS-x86_64" >> "$GITHUB_OUTPUT"
+          echo "name=Tideward-$version-$PLATFORM-$PACKAGE_ARCH" >> "$GITHUB_OUTPUT"
 
       - name: Build and test
+        if: steps.macos.outputs.skip != 'true'
         shell: bash
         run: |
           cmake --build build --config Release --parallel
           ctest --test-dir build -C Release --output-on-failure --no-tests=error
 
       - name: Package release
-        if: github.event_name != 'pull_request'
+        if: env.RELEASE_TAG != '' && runner.os != 'macOS'
         shell: bash
         env:
           PACKAGE_NAME: ${{ steps.package.outputs.name }}
@@ -97,17 +135,40 @@ jobs:
           cpack --config build/CPackConfig.cmake -C Release -G "$GENERATOR" -B dist \
             -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE_NAME"
 
+      - name: Package and verify the macOS app
+        if: runner.os == 'macOS' && steps.macos.outputs.skip != 'true'
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.package.outputs.name }}
+        run: |
+          stage="$RUNNER_TEMP/$PACKAGE_NAME"
+          cmake --install build --config Release --prefix "$stage"
+          app="$stage/Tideward.app"
+          binary="$app/Contents/MacOS/Tideward"
+          lipo -verify_arch x86_64 arm64 "$binary"
+          dependencies=$(otool -L "$binary")
+          if grep -q 'SDL.*\(dylib\|framework\)' <<< "$dependencies"; then
+            echo 'The macOS app must link SDL2 statically' >&2
+            exit 1
+          fi
+          codesign --force --sign - "$app"
+          codesign --verify --strict "$app"
+          "$binary" --self-test
+          SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy "$binary" --smoke
+          mkdir -p dist
+          ditto -c -k --keepParent "$stage" "dist/$PACKAGE_NAME.zip"
+
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
-        if: github.event_name != 'pull_request'
+        if: steps.macos.outputs.skip != 'true' && (env.RELEASE_TAG != '' || runner.os == 'macOS')
         with:
-          name: ${{ matrix.platform }}-x86_64
+          name: ${{ matrix.platform }}-${{ matrix.arch }}
           path: dist/${{ steps.package.outputs.name }}.${{ matrix.extension }}
           if-no-files-found: error
           compression-level: 0
 
   publish:
     name: Publish release assets
-    if: github.event_name != 'pull_request'
+    if: inputs.tag != '' || github.ref_type == 'tag'
     needs: build
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -120,13 +181,17 @@ jobs:
           path: dist
           merge-multiple: true
 
-      - name: Upload Linux and Windows packages
+      - name: Upload release packages
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=${RELEASE_TAG#v}
           packages=("dist/Tideward-$version-Linux-x86_64.tar.gz" "dist/Tideward-$version-Windows-x86_64.zip")
+          mac_package="dist/Tideward-$version-macOS-universal.zip"
+          if [[ -f "$mac_package" ]]; then
+            packages+=("$mac_package")
+          fi
           for package in "${packages[@]}"; do
             test -s "$package"
           done

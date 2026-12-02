@@ -1,6 +1,6 @@
 # Tideward
 
-Tideward is a single-player action game for Linux and Windows. Relight the coast's last beacon, cross the Ashen Reach, descend below the tide, and travel through the Ivory Expanse. Defeat all four region bosses and collect four keys to open Medusa's Court. The campaign has 36 battle sites, and the shortest route takes 28 crossings. Side routes remain available after the ending. Earlier saves that cleared the Tideheart continue in the Ivory Expanse.
+Tideward is a single-player action game for Linux, Windows, and macOS. Relight the coast's last beacon, cross the Ashen Reach, descend below the tide, and travel through the Ivory Expanse. Defeat all four region bosses and collect four keys to open Medusa's Court. The campaign has 36 battle sites, and the shortest route takes 28 crossings. Side routes remain available after the ending. Earlier saves that cleared the Tideheart continue in the Ivory Expanse.
 
 Collect two of each region's three relics to open its main route. In the Ashen Reach, get out of the marked circles before falling embers land. Below the tide, move across the width of the marked lanes to escape currents. Some sites send a second wave. Clearing the first wave restores 10 vitality and 38 stamina. Each region boss grants full vitality and replenishes one flare on victory.
 
@@ -30,6 +30,7 @@ After defeating Medusa, collect the warpstone from her body. The chart returns t
 
 - **Linux x86-64** — Extract the archive and run `./Tideward` from its extracted directory. The supplied binary uses the system SDL2 runtime (`libSDL2-2.0.so.0`), glibc 2.38 or newer, and libstdc++ with `GLIBCXX_3.4.26` or newer.
 - **Windows x86-64** — Extract the ZIP and open `Tideward.exe`. Keep the included `SDL2.dll` next to the executable.
+- **macOS 11 or later** — Extract the ZIP and open `Tideward.app`. The app supports Apple Silicon and Intel Macs and includes SDL2. GitHub builds use an ad hoc signature and have no Apple notarization. [Apple's guidance for opening downloaded apps](https://support.apple.com/en-us/102445)
 
 The game generates its artwork and audio at startup. It runs offline.
 
@@ -92,5 +93,7 @@ ctest --test-dir build -C Release --output-on-failure
 ```
 
 On Windows, point `SDL2_DIR` at the matching SDL2 CMake package if CMake cannot locate it. Use the x64 SDL2 distribution and matching compiler. Alternatively set `CMAKE_TOOLCHAIN_FILE` for a vcpkg installation with SDL2. Run `cmake --install build --config Release --prefix ./package` to stage the executable and the SDL2 DLL on Windows.
+
+On macOS, use Xcode's command-line tools and an SDL2 CMake package that provides `SDL2::SDL2-static`. For a universal build, build both SDL2 and Tideward with `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` and `-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0`. Point `CMAKE_PREFIX_PATH` at the SDL2 installation and use the same install command to stage `Tideward.app`.
 
 The tests cover buffered input, parries and ripostes, the Training Yard, persistent options, replays, earlier saves, pickups, the Storm Drake interception, active strike windows, the four court keys, and all 36 battle sites. Gamepads use SDL's game controller mappings.

@@ -10,7 +10,21 @@ add_executable(tideward WIN32
 )
 target_compile_features(tideward PRIVATE cxx_std_17)
 target_compile_definitions(tideward PRIVATE SDL_MAIN_HANDLED)
-target_link_libraries(tideward PRIVATE SDL2::SDL2)
+if(APPLE)
+    if(NOT TARGET SDL2::SDL2-static)
+        message(FATAL_ERROR "The macOS app requires an SDL2 package with SDL2::SDL2-static")
+    endif()
+    target_link_libraries(tideward PRIVATE SDL2::SDL2-static)
+    set_target_properties(tideward PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_GUI_IDENTIFIER "com.wiiii653.tideward"
+        MACOSX_BUNDLE_BUNDLE_NAME "Tideward"
+        MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+        MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    )
+else()
+    target_link_libraries(tideward PRIVATE SDL2::SDL2)
+endif()
 if(MSVC)
     target_compile_options(tideward PRIVATE /W4 /permissive-)
 else()
@@ -28,10 +42,12 @@ if(BUILD_TESTING)
     set_tests_properties(renderer PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 endif()
 
-install(TARGETS tideward RUNTIME DESTINATION .)
+install(TARGETS tideward RUNTIME DESTINATION . BUNDLE DESTINATION .)
 install(FILES README.md DESTINATION .)
 install(DIRECTORY docs/screenshots DESTINATION docs FILES_MATCHING PATTERN "*.png")
-if(WIN32 AND TARGET SDL2::SDL2)
+if(APPLE)
+    install(FILES licenses/SDL2.txt DESTINATION licenses)
+elseif(WIN32 AND TARGET SDL2::SDL2)
     get_target_property(sdl_type SDL2::SDL2 TYPE)
     if(sdl_type STREQUAL "SHARED_LIBRARY")
         install(FILES "$<TARGET_FILE:SDL2::SDL2>" DESTINATION .)
