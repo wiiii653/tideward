@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing version tag to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    name: ${{ matrix.platform }} x86-64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: Linux
+            runner: ubuntu-24.04
+            generator: TGZ
+            extension: tar.gz
+          - platform: Windows
+            runner: windows-2022
+            generator: ZIP
+            extension: zip
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event_name == 'push' && github.sha || format('refs/tags/{0}', inputs.tag) }}
+          persist-credentials: false
+
+      - name: Configure Linux
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y --no-install-recommends libsdl2-dev
+          cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Configure Windows
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'SDL2-devel-2.32.10-VC.zip'
+          $sdk = Join-Path $env:RUNNER_TEMP 'SDL2-2.32.10'
+          $url = 'https://github.com/libsdl-org/SDL/releases/download/release-2.32.10/SDL2-devel-2.32.10-VC.zip'
+          $sha256 = 'af347939395a58b365846aaea27391e69f9ec9d4dd650d6ac40802159b418a6e'
+          Invoke-WebRequest -Uri $url -OutFile $archive -MaximumRetryCount 3
+          if ((Get-FileHash $archive -Algorithm SHA256).Hash -ne $sha256) {
+            throw 'Unexpected checksum for the SDL2 SDK'
+          }
+          Expand-Archive -Path $archive -DestinationPath $env:RUNNER_TEMP
+          Add-Content -Path $env:GITHUB_PATH -Value (Join-Path $sdk 'lib/x64')
+          cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 "-DSDL2_DIR=$sdk/cmake" -DCMAKE_MSVC_RUNTIME_LIBRARY=MultiThreaded
+
+      - name: Match package version to tag
+        id: package
+        shell: bash
+        run: |
+          version=$(sed -n 's/^CMAKE_PROJECT_VERSION:STATIC=//p' build/CMakeCache.txt | tr -d '\r')
+          if [[ -z "$version" || "v$version" != "$RELEASE_TAG" ]]; then
+            echo "Release tag $RELEASE_TAG does not match CMake version $version" >&2
+            exit 1
+          fi
+          echo "name=Tideward-$version-$RUNNER_OS-x86_64" >> "$GITHUB_OUTPUT"
+
+      - name: Build and test
+        shell: bash
+        run: |
+          cmake --build build --config Release --parallel
+          ctest --test-dir build -C Release --output-on-failure --no-tests=error
+
+      - name: Package release
+        shell: bash
+        env:
+          PACKAGE_NAME: ${{ steps.package.outputs.name }}
+          GENERATOR: ${{ matrix.generator }}
+        run: |
+          cpack --config build/CPackConfig.cmake -C Release -G "$GENERATOR" -B dist \
+            -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE_NAME"
+
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
+        with:
+          name: ${{ matrix.platform }}-x86_64
+          path: dist/${{ steps.package.outputs.name }}.${{ matrix.extension }}
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    name: Publish release assets
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/download-artifact@018cc2cf5baa6db3ef3c5f8a56943fffe632ef53 # v6.0.0
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Upload Linux and Windows packages
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${RELEASE_TAG#v}
+          packages=("dist/Tideward-$version-Linux-x86_64.tar.gz" "dist/Tideward-$version-Windows-x86_64.zip")
+          for package in "${packages[@]}"; do
+            test -s "$package"
+          done
+          if existing=$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name'); then
+            for package in "${packages[@]}"; do
+              if ! grep -Fxq -- "${package##*/}" <<< "$existing"; then
+                gh release upload "$RELEASE_TAG" "$package" --repo "$GITHUB_REPOSITORY"
+              fi
+            done
+          else
+            gh release create "$RELEASE_TAG" "${packages[@]}" --repo "$GITHUB_REPOSITORY" \
+              --verify-tag --title "Tideward $version" --generate-notes
+          fi

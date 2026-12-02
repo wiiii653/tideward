@@ -27,3 +27,7 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke /tmp/tidewa
 Preserve loading of earlier checkpoint formats when changing persistence. The `TIDEWARD-4` format stores the character choice, and versions 1 to 3 load as the Knight. Cover any new format or migration in the expedition test. Keep tests isolated from the player's real checkpoint.
 
 Use `cmake --install build --config Release --prefix ./package` to stage a distributable build. Verify the Windows package includes `SDL2.dll` alongside `Tideward.exe` when using shared SDL2. Keep generated build directories and packages out of source control.
+
+## GitHub releases
+
+Set the version in `CMakeLists.txt`, then tag the release commit with the matching `vMAJOR.MINOR.PATCH` tag. The Release workflow builds and tests both x86-64 packages, then attaches them to the GitHub release. To rebuild an existing tag or fill in missing downloads, run Release manually with that tag. Published downloads keep their original contents on reruns.
