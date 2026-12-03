@@ -318,7 +318,10 @@ void Game::advance() {
             choosingTraining=menu==(hasExpedition ? 2 : 1);
             noticeTime=0;
             setScreen(Screen::CharacterSelect);
-            if (choosingTraining && expedition.character==Character::WarPrincess) menu=1;
+            if (choosingTraining) {
+                const auto choice=std::find(playableCharacters.begin(),playableCharacters.end(),expedition.character);
+                menu=static_cast<int>(choice-playableCharacters.begin());
+            }
         }
         break;
     case Screen::CharacterSelect:
@@ -468,7 +471,8 @@ void Game::key(Key key) {
         if (key==Key::Blade || key==Key::Coat || key==Key::Fortify) {
             const auto gear=key==Key::Blade ? Gear::Blade : key==Key::Coat ? Gear::Coat : Gear::Vitality;
             if (expedition.upgrade(gear)) {
-                say(gear==Gear::Blade ? "BLADE TEMPERED" : gear==Gear::Coat ? "COAT REINFORCED" : "VITALITY FORTIFIED");
+                say(gear==Gear::Blade ? (castsSpells(expedition.character) ? "FOCUS ATTUNED" : "BLADE TEMPERED")
+                    : gear==Gear::Coat ? "COAT REINFORCED" : "VITALITY FORTIFIED");
                 sound.play(Event::Block);
                 checkpoint();
             } else {
@@ -831,6 +835,59 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     }
     const auto checkpoint=folder.path/"expedition.dat";
     const auto frame=[&](const char* name) { return captures.empty() || screenshot(renderer,captures/name); };
+    for (const auto character : {Character::Wizard,Character::Sorceress}) {
+        const bool wizard=character==Character::Wizard;
+        const auto casterPath=folder.path/(wizard ? "wizard.dat" : "sorceress.dat");
+        Game caster(view,sound,casterPath);
+        keyboard(caster,SDLK_RETURN);
+        if (caster.screen!=Screen::CharacterSelect) return false;
+        if (wizard) {
+            keyboard(caster,SDLK_RIGHT);
+            controller(caster,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+            controller(caster,SDL_CONTROLLER_BUTTON_A);
+        } else {
+            caster.click({characterCardX+3*characterCardPitch+20,characterCardY+20});
+        }
+        Expedition saved;
+        if (caster.screen!=Screen::Chart || !load(casterPath,saved) || saved.character!=character) return false;
+        Game continued(view,sound,casterPath);
+        continued.key(Key::Confirm);
+        continued.key(Key::Confirm);
+        if (continued.screen!=Screen::Field || continued.encounter()->character!=character) return false;
+        for (const auto action : {Action::Light,Action::Heavy}) {
+            const auto* profile=attackProfile(action,character);
+            continued.key(profile->heavy ? Key::Heavy : Key::Light);
+            for (int i=0;i<120 && continued.encounter()->player.timer<profile->impact;i++) continued.update({});
+            if (continued.encounter()->player.action!=action) return false;
+            continued.draw();
+            if (!frame(wizard ? (profile->heavy ? "wizard-lightning.bmp" : "wizard-frost.bmp")
+                             : (profile->heavy ? "sorceress-ring.bmp" : "sorceress-flame.bmp"))) return false;
+            for (int i=0;i<120 && continued.encounter()->player.action!=Action::Idle;i++) continued.update({});
+        }
+
+        caster.key(Key::Back);
+        caster.click({65,titleMenuY+2*titleMenuPitch+16});
+        if (caster.screen!=Screen::CharacterSelect) return false;
+        caster.key(Key::Confirm);
+        if (caster.screen!=Screen::Field || caster.encounter()->character!=character) return false;
+        for (int i=0;i<120*15 && caster.screen==Screen::Field;i++) {
+            const auto& battle=*caster.encounter();
+            const auto& enemy=battle.enemies.front().body;
+            const float gap=length(enemy.position-battle.player.position);
+            Input input;
+            if (enemy.maxHealth==100) {
+                if (battle.canLink()) caster.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
+                else if (battle.player.action==Action::Idle && gap<72)
+                    caster.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
+                else if (gap>=72) input.move=unit(enemy.position-battle.player.position);
+            } else if (battle.riposte>0) caster.key(Key::Heavy);
+            else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
+            else if (gap>55) input.move=unit(enemy.position-battle.player.position);
+            caster.update(input);
+        }
+        if (caster.screen!=Screen::Victory || caster.encounter()->bestChain!=3
+            || !load(casterPath,saved) || saved.crossings!=0) return false;
+    }
     Game game(view,sound,checkpoint);
     game.draw();
     if (!frame("title.bmp")) return false;

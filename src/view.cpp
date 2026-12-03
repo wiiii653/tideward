@@ -666,6 +666,8 @@ constexpr std::array<Costume,8> costumes{{
 constexpr int drakeStyle=1+static_cast<int>(EnemyType::Drake);
 constexpr int princessStyle=drakeStyle+1;
 constexpr int wardenStyle=princessStyle+1;
+constexpr int wizardStyle=wardenStyle+1;
+constexpr int sorceressStyle=wizardStyle+1;
 constexpr Costume princessCostume{
     {166,51,85,255}, {65,34,65,255}, {181,147,177,255}, {244,218,217,255}, {255,199,105,255}, 1.10f
 };
@@ -673,8 +675,16 @@ constexpr Costume wardenCostume{
     {43,73,112,255}, {29,36,64,255}, {137,167,196,255}, {216,244,249,255}, {157,216,253,255}, 1.53f
 };
 
-int playerStyle(Character character) { return character==Character::WarPrincess ? princessStyle : 0; }
-const char* characterName(Character character) { return character==Character::WarPrincess ? "WAR PRINCESS" : "KNIGHT"; }
+constexpr Costume wizardCostume{
+    {57,83,128,255}, {31,39,73,255}, {120,154,180,255}, {191,221,219,255}, {142,208,255,255}, 1.12f
+};
+constexpr Costume sorceressCostume{
+    {145,47,63,255}, {65,26,47,255}, {196,117,91,255}, {246,180,140,255}, {255,153,103,255}, 1.08f
+};
+constexpr std::array playerStyles{0,princessStyle,wizardStyle,sorceressStyle};
+constexpr std::array characterNames{"KNIGHT","WAR PRINCESS","WIZARD","SORCERESS"};
+
+int playerStyle(Character character) { return playerStyles[static_cast<std::size_t>(character)]; }
 
 Vec interpolate(Vec a, Vec b, float t) { return a + (b-a)*t; }
 
@@ -1253,7 +1263,183 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     if (!dead) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
+void caster(const Canvas& cv, const Fighter& actor, Character character, float size) {
+    const bool wizard=character==Character::Wizard;
+    const auto& c=wizard ? wizardCostume : sorceressCostume;
+    const float scale=c.scale*size;
+    const float side=actor.facing.x<0 ? -1.f : 1.f;
+    const float collapse=actor.health<=0 ? ease(actor.fall/.43f) : 0;
+    const float roll=actor.action==Action::Dodge ? ease(actor.timer/.25f) : 0;
+    const float turn=side*(roll*2*pi-collapse*1.52f);
+    const float cs=std::cos(turn), sn=std::sin(turn);
+    const float stride=actor.pace*std::cos(actor.gait);
+    const float bob=2*std::sin(actor.gait*.63f)-2*std::abs(stride);
+    const auto* attack=attackProfile(actor.action,character);
+    const float charge=attack ? ease(actor.timer/attack->impact) : 0;
+    const float release=attack && actor.timer>=attack->impact
+        ? 1-ease((actor.timer-attack->impact)/(attack->recovery-attack->impact)) : 0;
+    const float guard=ease(actor.shieldRaise);
+    const float bend=actor.flash*actor.recoil.x*side*29+actor.pace*5-charge*5+release*14;
+    const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse)};
+    const auto at=[&](float x,float y) {
+        const float u=side*(x+bend*std::clamp(-y/85.f,0.f,1.f))*scale;
+        const float v=(y+29+bob)*scale;
+        return base+Vec{u*cs-v*sn,u*sn+v*cs};
+    };
+    const auto lit=[&](Color color) { return blend(color,cream,actor.flash*1.55f); };
+    const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
+    const float hem=std::sin(actor.gait*.83f)*3+stride*7;
+    cv.disk(actor.position+Vec{0,3},33*scale,8*scale,alpha(outline,153));
+    for (float foot : {-1.f,1.f}) {
+        const Vec ankle=at(foot*(10+stride*12),-3);
+        cv.segment(at(foot*8,-29),ankle,9*scale,outline);
+        cv.segment(ankle,ankle+Vec{side*7*scale,0},7*scale,lit(c.shade));
+    }
+
+    const Vec collar=at(-4,-69), leftHem=at(-32-hem,-15), rightHem=at(21-hem,-13);
+    cv.polygon({at(-20,-69),at(15,-67),at(11,-44),rightHem,at(-1-hem,-6),leftHem,at(-18,-45)},outline);
+    cv.polygon({at(-18,-67),at(13,-65),at(8,-43),at(17-hem,-15),at(-1-hem,-9),at(-28-hem,-16),at(-15,-45)},lit(c.cloth));
+    cv.facet(collar,at(-28-hem,-16),at(-8-hem,-12),lit(c.shade),lit(c.shade),lit(c.plate));
+    cv.facet(collar,at(8,-43),at(17-hem,-15),lit(c.plate),lit(c.cloth),lit(c.shade));
+    seam(at(-28-hem,-16),at(-1-hem,-9),1.5f,c.plate);
+    seam(at(-1-hem,-9),at(17-hem,-15),1.5f,c.plate);
+    seam(at(-15,-44),at(9,-43),3,c.shade);
+    cv.diamond(at(1,-44),3.7f*scale,c.accent);
+    seam(collar,at(1,-47),1.4f,c.edge);
+
+    if (wizard) {
+        cv.polygon({at(-15,-92),at(12,-94),at(17,-80),at(9,-70),at(-9,-70)},outline);
+        cv.polygon({at(-10,-91),at(10,-92),at(14,-80),at(6,-76),at(-7,-78)},lit(bone));
+        cv.polygon({at(-8,-81),at(4,-81),at(15,-82),at(14,-71),at(6,-62),at(-7,-73)},lit(c.edge));
+        seam(at(-3,-75),at(5,-66),1.8f,c.plate);
+        seam(at(8,-85),at(11,-85),1.4f,outline);
+        cv.polygon({at(-26,-89),at(-14,-95),at(-11,-111),at(4,-123),at(3,-106),
+                    at(15,-95),at(27,-91),at(14,-86),at(-13,-85)},outline);
+        cv.polygon({at(-12,-94),at(-9,-109),at(2,-120),at(0,-105),at(12,-94)},lit(c.cloth));
+        cv.facet(at(-9,-109),at(2,-120),at(0,-98),lit(c.plate),lit(c.edge),lit(c.cloth));
+        seam(at(-23,-89),at(24,-91),3,c.plate);
+        seam(at(-11,-96),at(11,-97),2,c.accent);
+    } else {
+        cv.polygon({at(-16,-83),at(-10,-99),at(6,-105),at(21,-90),at(17,-75),
+                    at(21,-62),at(6,-67),at(-12,-64),at(-22,-59)},outline);
+        cv.polygon({at(-14,-83),at(-7,-97),at(5,-101),at(18,-89),at(13,-76),
+                    at(17,-66),at(5,-70),at(-9,-67),at(-18,-64)},lit(c.shade));
+        cv.facet(at(-9,-89),at(-18,-67),at(-3,-73),lit(c.plate),lit(c.cloth),lit(c.shade));
+        cv.polygon({at(-3,-90),at(11,-92),at(13,-85),at(16,-81),at(10,-78),at(6,-72),at(-4,-77)},lit(bone));
+        cv.polygon({at(-16,-86),at(-21,-98),at(-7,-93),at(-4,-108),at(4,-96),
+                    at(13,-106),at(12,-94),at(17,-91),at(3,-91)},lit(c.plate));
+        seam(at(-15,-87),at(13,-92),2,c.edge);
+        cv.diamond(at(4,-94),3.8f*scale,c.accent);
+        seam(at(9,-84),at(12,-84),1.5f,outline);
+        cv.diamond(at(-3,-75),2.3f*scale,c.accent);
+    }
+
+    const Vec hand=at(23-guard*10-charge*8+release*21,-41-guard*13-charge*12+release*4);
+    const Vec elbow=at(15+release*6,-46);
+    seam(at(8,-63),elbow,13,outline);
+    seam(elbow,hand,11,outline);
+    seam(at(8,-62),elbow,9,c.cloth);
+    seam(elbow,hand,7,c.plate);
+    cv.disk(hand,4*scale,4*scale,lit(bone));
+    Vec focus;
+    if (wizard) {
+        const Vec axis=unit(at(17+release*33,-100+release*31)-at(16,-42));
+        focus=hand+axis*(53*scale);
+        const Vec end=hand-axis*(36*scale);
+        seam(end,focus,6,outline);
+        seam(end,focus,3,c.plate);
+        cv.diamond(focus,9*scale,outline);
+        cv.diamond(focus,6.6f*scale,c.accent);
+        cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,cream);
+    } else {
+        focus=hand+(at(14,-10)-at(0,0));
+        const float r=(5+charge*6+release*4)*scale;
+        cv.disk(focus,r+4,r+4,alpha(c.accent,62));
+        cv.diamond(focus,r,lit(c.accent));
+        cv.diamond(focus,r*.42f,cream);
+        for (int i=0;i<3;i++) {
+            const float a=actor.gait+i*2*pi/3;
+            cv.diamond(focus+Vec{std::cos(a),std::sin(a)}*(r+5),1.5f*scale,c.accent);
+        }
+    }
+    if (guard>0) {
+        const Vec ward=at(28,-44);
+        const float radius=(13+guard*14)*scale;
+        const Uint8 glow=static_cast<Uint8>(guard*(actor.guard==1 || actor.shieldImpact>0 ? 245 : 155));
+        cv.disk(ward,radius*.7f,radius,alpha(c.accent,glow/4));
+        cv.disk(ward,radius*.7f,radius,alpha(c.accent,glow),false);
+        for (int i=0;i<6;i++) {
+            const float a=i*pi/3;
+            cv.diamond(ward+Vec{std::cos(a)*.7f,std::sin(a)}*radius,2.2f*scale,alpha(c.edge,glow));
+        }
+    }
+    if (attack && actor.timer<attack->impact)
+        cv.disk(focus,10+charge*8,10+charge*8,alpha(c.accent,static_cast<Uint8>(80+charge*100)),false);
+}
+
+void spell(const Canvas& cv, const Battle& battle) {
+    if (!castsSpells(battle.character)) return;
+    const auto& player=battle.player;
+    const auto* attack=attackProfile(player.action,battle.character);
+    if (!attack || player.timer>=attack->activeEnd+.12f) return;
+    const Vec origin=player.position, dir=player.aim, side{-dir.y,dir.x};
+    const bool released=player.timer>=attack->impact;
+    const float flare=released ? 1-ease((player.timer-attack->impact)/(attack->activeEnd+.12f-attack->impact)) : 0;
+    const float charge=ease(player.timer/attack->impact);
+    const auto opacity=[&](float strength) { return static_cast<Uint8>(strength*(released ? flare : charge)); };
+    if (battle.character==Character::Wizard) {
+        const auto color=wizardCostume.accent;
+        const Vec end=origin+dir*attack->reach;
+        cv.segment(origin,end,attack->laneWidth*2,alpha(color,opacity(released ? 55 : 26)));
+        for (float edge : {-1.f,1.f}) {
+            const Vec offset=side*(edge*attack->laneWidth);
+            cv.line(origin+offset,end+offset,alpha(color,opacity(released ? 145 : 73)));
+        }
+        if (!released) return;
+
+        const int strands=attack->heavy || player.action==Action::Crosscut ? 3 : 1;
+        for (int j=0;j<strands;j++) {
+            Vec previous=origin+Vec{0,-39};
+            const float width=j==0 ? (attack->heavy ? 8.f : 5.f) : 2.f;
+            for (int i=1;i<=9;i++) {
+                const float t=i/9.f;
+                const float zigzag=(i==9 ? 0.f : random(i+j*9,74)-.5f)*attack->laneWidth;
+                const Vec next=origin+(end-origin)*t+Vec{0,-39}+side*(zigzag*(attack->heavy ? 1.f : .35f)+(j%2 ? -1 : 1)*j*4*t);
+                cv.segment(previous,next,width+7,alpha(color,opacity(95)));
+                cv.segment(previous,next,width,alpha(j==0 ? cream : color,opacity(242)));
+                if (!attack->heavy) cv.diamond(next,3.8f*flare,alpha(color,opacity(231)));
+                previous=next;
+            }
+        }
+        return;
+    }
+
+    const auto color=sorceressCostume.accent;
+    const float halfArc=attack->heavy ? pi : std::acos(attack->cone);
+    const int steps=attack->heavy ? 32 : 16;
+    Vec previous=origin+dir*(std::cos(-halfArc)*attack->reach)+side*(std::sin(-halfArc)*attack->reach);
+    for (int i=1;i<=steps;i++) {
+        const float a=-halfArc+2*halfArc*i/steps;
+        const Vec radial=dir*std::cos(a)+side*std::sin(a);
+        const Vec edge=origin+radial*attack->reach;
+        cv.facet(origin,previous,edge,alpha(color,0),alpha(color,opacity(released ? 90 : 30)),alpha(color,opacity(released ? 90 : 30)));
+        cv.line(previous,edge,alpha(color,opacity(released ? 220 : 105)));
+        if (released) {
+            const Vec flame=origin+radial*(attack->reach*(.52f+.44f*random(i,63)));
+            const Vec tip=flame+radial*(flare*12)+Vec{0,-flare*(20+42*random(i,52))};
+            cv.facet(flame-side*8,tip,flame+side*7,alpha(coral,opacity(205)),alpha(color,0),alpha(color,opacity(222)));
+            cv.facet(flame-side*3,tip+Vec{0,8},flame+side*3,alpha(color,opacity(235)),
+                     alpha(amber,opacity(102)),alpha(cream,opacity(194)));
+        }
+        previous=edge;
+    }
+}
+
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f) {
+    if (style==wizardStyle || style==sorceressStyle) {
+        caster(cv,actor,style==wizardStyle ? Character::Wizard : Character::Sorceress,size);
+        return;
+    }
     const bool princess=style==princessStyle;
     const bool knight=style==0, raker=style==1, bulwark=style==2, wisp=style==3;
     const bool drowned=style==4, regent=style==5, tideheart=style==6, warden=style==wardenStyle;
@@ -1880,28 +2066,31 @@ void View::characterSelect(int menu, float time) {
     center(cv,480,53,"CHOOSE YOUR CHARACTER",4,cream);
     cv.line({characterCardX,95},{width-characterCardX,95},rule);
 
+    constexpr std::array accents{teal,amber,wizardCostume.accent,sorceressCostume.accent};
+    constexpr std::array lightAttacks{"SWORD SLASH","SWORD SLASH","FROST BOLT","FLAME FAN"};
+    constexpr std::array heavyAttacks{"HEAVY SWEEP","HEAVY SWEEP","LIGHTNING LANCE","FIRE RING"};
     for (int i=0;i<static_cast<int>(playableCharacters.size());i++) {
         const auto character=playableCharacters[i];
-        const bool princess=character==Character::WarPrincess;
         const bool active=menu==i;
         const float x=characterCardX+i*characterCardPitch;
         const float middle=x+characterCardWidth*.5f;
-        const Color accent=princess ? amber : teal;
+        const Color accent=accents[i];
         cv.rect(x,characterCardY,characterCardWidth,characterCardHeight,pane);
-        cv.disk({middle,223},85,85,alpha(accent,active ? 25 : 14));
-        cv.disk({middle,223},92,92,alpha(accent,active ? 92 : 51),false);
-        cv.disk({middle,223},95,95,alpha(accent,31),false);
+        cv.disk({middle,224},75,75,alpha(accent,active ? 25 : 14));
+        cv.disk({middle,224},82,82,alpha(accent,active ? 92 : 51),false);
+        cv.disk({middle,224},85,85,alpha(accent,31),false);
 
         Fighter preview;
         preview.position={middle,322};
-        preview.facing={princess ? -1.f : 1.f,0};
+        preview.facing={i%2==0 ? 1.f : -1.f,0};
         preview.gait=time*1.7f+i;
-        figure(cv,preview,playerStyle(character),false,2.0f);
+        figure(cv,preview,playerStyle(character),false,1.43f);
 
         cv.rect(x,339,characterCardWidth,73,active ? blend(pane,accent,.13f) : pane);
         cv.line({x,339},{x+characterCardWidth,339},active ? accent : rule);
-        center(cv,middle,353,characterName(character),3,active ? accent : cream);
-        center(cv,middle,388,princess ? "FEMALE" : "MALE",1,muted);
+        center(cv,middle,349,characterNames[i],2,active ? accent : cream);
+        center(cv,middle,375,std::string("LIGHT / ")+lightAttacks[i],1,muted);
+        center(cv,middle,391,std::string("HEAVY / ")+heavyAttacks[i],1,muted);
         cv.frame(x,characterCardY,characterCardWidth,characterCardHeight,active ? accent : rule);
     }
     button(cv,characterCardX,characterBackY,characterBackWidth,"BACK",false);
@@ -2060,7 +2249,7 @@ void View::chart(const Expedition& run, int selected, float time) {
             text(cv,{738,y+18},effect,1,coral);
         }
     };
-    upgrade(Gear::Blade,chartBladeY,chartGearHeight,"U TEMPER BLADE");
+    upgrade(Gear::Blade,chartBladeY,chartGearHeight,castsSpells(run.character) ? "U ATTUNE FOCUS" : "U TEMPER BLADE");
     upgrade(Gear::Coat,chartCoatY,chartGearHeight,"I REINFORCE COAT");
     upgrade(Gear::Vitality,chartFortifyY,chartFortifyHeight,"V FORTIFY VITALITY");
     const bool replay=selected>0 && run.done(selected);
@@ -2154,6 +2343,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (layer.style==drakeStyle) drake(world,*layer.fighter,fire);
         else figure(world,*layer.fighter,layer.style,options.gore);
     }
+    spell(world,battle);
     if (battle.petrified>0) {
         world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
         center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
@@ -2246,7 +2436,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             "WASD / ARROWS / LEFT STICK",
             "WAIT FOR THE WINDUP TO END. TAP L OR RB JUST BEFORE IMPACT.",
             "J OR K / X OR Y WHILE RIPOSTE READY IS LIT.",
-            "J J K / X X Y. PRESS THE NEXT ATTACK WHEN THE BLADE HITS.",
+            "J J K / X X Y. PRESS THE NEXT ATTACK AS EACH HIT LANDS.",
             "LIGHT ATTACKS ARE QUICK. HEAVY ATTACKS CAN STAGGER."
         };
         cv.rect(243,113,474,62,pane);
@@ -2270,7 +2460,12 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     text(cv,{546,493},"F FLARE  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
     text(cv,{824,493},"ESC PAUSE",1,muted);
     text(cv,{24,515},"PAD  X LIGHT  /  Y HEAVY  /  RB GUARD  /  A DODGE  /  B FLARE",1,muted);
-    text(cv,{568,515},"J J K CHAIN  /  FORWARD + HEAVY TO LUNGE",1,muted);
+    const auto character=static_cast<std::size_t>(battle.character);
+    constexpr std::array attackHints{"J J K CHAIN  /  FORWARD + HEAVY TO LUNGE",
+        "J J K CHAIN  /  FORWARD + HEAVY TO LUNGE",
+        "J FROST BOLT  /  K LIGHTNING LANCE  /  J J K CHAIN",
+        "J FLAME FAN  /  K FIRE RING  /  J J K CHAIN"};
+    text(cv,{568,515},attackHints[character],1,muted);
 }
 
 void View::banner(Screen overlay, const Battle& battle, int menu, bool practice, bool replay) {

@@ -160,17 +160,25 @@ const std::array<std::array<int, 2>, 47> routes{{
 
 float length(Vec value) { return std::hypot(value.x, value.y); }
 
-const Attack* attackProfile(Action action) {
+const Attack* attackProfile(Action action, Character character) {
     static constexpr Attack light{.10f,.15f,.32f,.19f,12,81,16,4,-.05f,12,false};
     static constexpr Attack heavy{.27f,.35f,.59f,.42f,26,109,29,6,-.05f,24,true};
     static constexpr Attack crosscut{.14f,.20f,.38f,.24f,14,90,19,4,-.32f,17,false};
     static constexpr Attack finisher{.25f,.34f,.53f,.40f,22,121,38,6,-.30f,30,true};
     static constexpr Attack lunge{.21f,.28f,.54f,.39f,24,115,26,5,.82f,49,true};
+    static constexpr Attack frostBolt{.14f,.18f,.34f,.23f,12,190,14,4,0,0,false,22};
+    static constexpr Attack forkedFrost{.16f,.21f,.38f,.26f,14,205,18,4,0,0,false,34};
+    static constexpr Attack lightning{.32f,.38f,.65f,.48f,27,246,27,6,0,0,true,27};
+    static constexpr Attack thunderclap{.28f,.35f,.58f,.44f,24,260,34,6,0,0,true,42};
+    static constexpr Attack flameFan{.11f,.17f,.31f,.20f,12,96,17,4,.34f,0,false};
+    static constexpr Attack wildfire{.15f,.22f,.36f,.25f,14,111,21,4,.04f,0,false};
+    static constexpr Attack fireRing{.29f,.37f,.62f,.45f,27,120,28,6,-1,0,true};
+    static constexpr Attack inferno{.25f,.34f,.54f,.41f,23,142,38,6,-1,0,true};
     switch (action) {
-    case Action::Light: return &light;
-    case Action::Heavy: return &heavy;
-    case Action::Crosscut: return &crosscut;
-    case Action::Finisher: return &finisher;
+    case Action::Light: return character==Character::Wizard ? &frostBolt : character==Character::Sorceress ? &flameFan : &light;
+    case Action::Heavy: return character==Character::Wizard ? &lightning : character==Character::Sorceress ? &fireRing : &heavy;
+    case Action::Crosscut: return character==Character::Wizard ? &forkedFrost : character==Character::Sorceress ? &wildfire : &crosscut;
+    case Action::Finisher: return character==Character::Wizard ? &thunderclap : character==Character::Sorceress ? &inferno : &finisher;
     case Action::Lunge: return &lunge;
     default: return nullptr;
     }
@@ -286,7 +294,8 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     Expedition entry;
     if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
-    const bool hasVitality = magic == "TIDEWARD-6";
+    const bool hasCasters = magic == "TIDEWARD-7";
+    const bool hasVitality = magic == "TIDEWARD-6" || hasCasters;
     const bool hasWarpstoneState = magic == "TIDEWARD-5" || hasVitality;
     const bool hasCharacter = magic == "TIDEWARD-4" || hasWarpstoneState;
     if (legacy) {
@@ -301,9 +310,9 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     }
     if (hasCharacter) {
         int character;
-        if (!(file >> character) || (character!=static_cast<int>(Character::Knight)
-            && character!=static_cast<int>(Character::WarPrincess))) return false;
-        entry.character=static_cast<Character>(character);
+        const auto count=hasCasters ? static_cast<int>(playableCharacters.size()) : 2;
+        if (!(file >> character) || character<0 || character>=count) return false;
+        entry.character=playableCharacters[character];
     }
     if (hasWarpstoneState) {
         int delivered;
@@ -361,7 +370,7 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-6\n" << expedition.cleared << ' ' << expedition.health << ' '
+    contents << "TIDEWARD-7\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
              << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
@@ -476,7 +485,7 @@ void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
     }
     if (fatal) {
         target.fall = 0;
-        target.death = kind == Debris::Brine && &target != &player ? Death::Burn : Death::Fall;
+        target.death = &target!=&player && (kind==Debris::Brine || kind==Debris::Spark) ? Death::Burn : Death::Fall;
         if (heavy && kind == Debris::Blood && &target != &player) {
             target.death = Death::Cleave;
             spray(Debris::Head, target.position, direction, 71, 1);
@@ -531,8 +540,16 @@ void Battle::strike(const Attack& attack) {
         auto& enemy=enemies[i];
         Fighter& target = enemy.body;
         const Vec offset = target.position - player.position;
-        if (target.health <= 0 || airborne(target.action) || length(offset) > attack.reach
-            || (length(offset) > .01f && dot(unit(offset), player.aim) < attack.cone)) continue;
+        if (target.health <= 0 || airborne(target.action)) continue;
+        if (attack.laneWidth>0) {
+            const float distance=dot(offset,player.aim);
+            if (distance<0 || distance>attack.reach
+                || std::abs(dot(offset,Vec{-player.aim.y,player.aim.x}))>attack.laneWidth) continue;
+        } else {
+            const float distance=length(offset);
+            if (distance>attack.reach || (attack.cone>-1 && distance>.01f && dot(offset,player.aim)<attack.cone*distance))
+                continue;
+        }
         const bool armored = enemy.type==E::Bulwark || enemy.type==E::Regent;
         const bool shell = armored && (target.action == Action::Idle || target.action == Action::Windup)
             && dot(unit(player.position-target.position),target.facing)>.05f;
@@ -545,7 +562,9 @@ void Battle::strike(const Attack& attack) {
         const bool deflected=scales || (shell && !heavy && !charged);
         target.health = std::max(0.f, target.health - (deflected ? damage * .45f : damage));
         target.flash = .16f;
-        const Debris kind = enemy.type == EnemyType::Wisp ? Debris::Brine : scales || (shell && !heavy) ? Debris::Shell : Debris::Blood;
+        const Debris kind = character==Character::Sorceress ? Debris::Spark
+            : character==Character::Wizard || enemy.type==E::Wisp ? Debris::Brine
+            : scales || (shell && !heavy) ? Debris::Shell : Debris::Blood;
         if (kind == Debris::Blood) player.stainedBlade = true;
         impact(target, unit(offset), heavy || charged, kind);
         if (shell && heavy) spray(Debris::Shell, target.position, unit(offset), 48, 9);
@@ -623,11 +642,14 @@ void Battle::updatePlayer(float dt, const Input& input) {
     player.shieldImpact = std::max(0.f, player.shieldImpact-dt*7.f);
     if (petrified>0) return;
     player.timer += dt;
-    const auto* active=attackProfile(player.action);
+    const auto* active=attackProfile(player.action,character);
     if (active && player.timer>=active->impact && player.timer-dt<active->activeEnd) {
         if (player.timer-dt<active->impact) {
             player.position=arena(player.position+player.aim*active->advance);
-            events.push_back(Event::Swing);
+            Event sound=Event::Swing;
+            if (character==Character::Wizard) sound=active->heavy ? Event::Lightning : Event::Frost;
+            if (character==Character::Sorceress) sound=active->heavy ? Event::FireRing : Event::Flame;
+            events.push_back(sound);
         }
         strike(*active);
     }
@@ -648,7 +670,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
             nearest = &enemy;
         }
     }
-    const Vec forward = nearest ? unit(nearest->body.position - player.position) : player.facing;
+    const Vec forward = nearest && distance>.001f ? unit(nearest->body.position-player.position) : player.facing;
     guarding = input.guard && player.action == Action::Idle;
     if (guarding) player.facing = forward;
     guardTime = guarding && wasGuarding ? guardTime + dt : 0;
@@ -686,8 +708,8 @@ void Battle::updatePlayer(float dt, const Input& input) {
             Action next=heavy ? Action::Heavy : Action::Light;
             if (linked && heavy) next=Action::Finisher;
             else if (linked && lastHit==Action::Light) next=Action::Crosscut;
-            else if (heavy && nearest && dot(unit(queuedMove),forward)>.65f) next=Action::Lunge;
-            const auto* attack=attackProfile(next);
+            else if (heavy && !castsSpells(character) && nearest && dot(unit(queuedMove),forward)>.65f) next=Action::Lunge;
+            const auto* attack=attackProfile(next,character);
             if (stamina >= attack->cost) {
                 stamina -= attack->cost;
                 player.facing = player.aim = forward;
@@ -1145,6 +1167,65 @@ static bool testFortification(const std::filesystem::path& path) {
     return save(path,invalid) && !load(path,reload);
 }
 
+static bool testCasters(const std::filesystem::path& path) {
+    constexpr float step=1.f/120;
+    for (const auto character : {Character::Wizard,Character::Sorceress}) {
+        const bool wizard=character==Character::Wizard;
+        Expedition run, reloaded;
+        run.character=character;
+        for (const int node : {1,4,2,5,3}) run.complete(node,100,2);
+        if (!run.upgrade(Gear::Blade) || !run.upgrade(Gear::Vitality)) return false;
+        if (!save(path,run) || !load(path,reloaded) || reloaded.character!=character
+            || reloaded.blade!=1 || reloaded.vitalityRank!=1) return false;
+
+        Battle battle(1,reloaded);
+        auto& front=battle.enemies[0].body;
+        auto& flank=battle.enemies[1].body;
+        front.position=battle.player.position+Vec{wizard ? 151.f : 64.f,0};
+        flank.position=battle.player.position+Vec{wizard ? 160.f : -80.f,70};
+        for (auto& enemy : battle.enemies) {
+            enemy.body.health=enemy.body.maxHealth=200;
+            enemy.body.action=Action::Breathe;
+            enemy.body.timer=-10;
+        }
+        Input cast;
+        cast.light=true;
+        battle.update(step,cast);
+        for (int i=0;i<80 && !battle.canLink();i++) battle.update(step,{});
+        if (battle.chainHits!=1 || front.health!=(wizard ? 182.f : 179.f) || flank.health!=200) return false;
+        for (int i=0;i<200 && battle.bestChain<3;i++) {
+            Input follow;
+            if (battle.canLink()) {
+                follow.light=battle.chainHits==1;
+                follow.heavy=battle.chainHits==2;
+            }
+            battle.update(step,follow);
+        }
+        if (battle.bestChain!=3 || front.health!=(wizard ? 120.f : 110.f)
+            || flank.health!=(wizard ? 200.f : 156.f)) return false;
+
+        Battle heavy(1,reloaded);
+        heavy.enemies[0].body.position=heavy.player.position+Vec{wizard ? 207.f : 85.f,0};
+        heavy.enemies[1].body.position=heavy.player.position+Vec{wizard ? 232.f : -85.f,0};
+        for (auto& enemy : heavy.enemies) {
+            enemy.body.action=Action::Breathe;
+            enemy.body.timer=-10;
+            enemy.body.health=200;
+        }
+        const Vec origin=heavy.player.position;
+        Input forwardHeavy;
+        forwardHeavy.move={1,0};
+        forwardHeavy.heavy=true;
+        heavy.update(step,forwardHeavy);
+        if (heavy.player.action!=Action::Heavy) return false;
+        for (int i=0;i<65;i++) heavy.update(step,{});
+        for (const auto& enemy : heavy.enemies)
+            if (enemy.body.health!=(wizard ? 167.f : 166.f)) return false;
+        if (length(heavy.player.position-origin)>.01f || heavy.player.stainedBlade) return false;
+    }
+    return true;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
@@ -1353,7 +1434,7 @@ bool selfTest(const std::filesystem::path& directory) {
         || drakeRun.lastSite!=hunt.site) return false;
 
     const auto path = directory / "test-expedition.dat";
-    if (!testFortification(path)) return false;
+    if (!testFortification(path) || !testCasters(path)) return false;
     {
         std::ofstream legacy(path);
         legacy << "TIDEWARD-1\n311 48 8 0 5\n";
@@ -1378,6 +1459,16 @@ bool selfTest(const std::filesystem::path& directory) {
     {
         std::ofstream invalid(path);
         invalid << "TIDEWARD-4\n1 100 0 2 0 0 0 0 0 2\n";
+    }
+    if (load(path,reload)) return false;
+    {
+        std::ofstream previous(path);
+        previous << "TIDEWARD-6\n23 78 1 2 3 1 0 2 0 1 0 0\n";
+    }
+    if (!load(path,reload) || reload.character!=Character::WarPrincess || reload.vitalityRank!=0) return false;
+    {
+        std::ofstream invalid(path);
+        invalid << "TIDEWARD-7\n1 100 0 2 0 0 0 0 0 4 0 0\n";
     }
     if (load(path,reload)) return false;
     {

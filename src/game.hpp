@@ -37,12 +37,15 @@ constexpr int baseVitality = 100;
 constexpr int vitalityPerRank = 20;
 constexpr int fortifyWaveSize = 2;
 constexpr int maxUpgradeRank = 2;
-enum class Character { Knight = 0, WarPrincess = 1 };
-constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess};
+enum class Character { Knight = 0, WarPrincess = 1, Wizard = 2, Sorceress = 3 };
+constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess, Character::Wizard, Character::Sorceress};
+constexpr bool castsSpells(Character character) {
+    return character==Character::Wizard || character==Character::Sorceress;
+}
 enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe, Takeoff, Dive, Landed };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
-    HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Count
+    HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Frost, Lightning, Flame, FireRing, Count
 };
 enum class Death { Fall, Cleave, Burn };
 enum class Debris { Blood, Gore, Head, Spark, Brine, Shell };
@@ -50,9 +53,10 @@ enum class Debris { Blood, Gore, Head, Spark, Brine, Shell };
 struct Attack {
     float impact, activeEnd, recovery, follow, cost, reach, damage, upgrade, cone, advance;
     bool heavy;
+    float laneWidth = 0;
 };
 
-const Attack* attackProfile(Action action);
+const Attack* attackProfile(Action action, Character character = Character::Knight);
 
 struct Site {
     const char* name;
