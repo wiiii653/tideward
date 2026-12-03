@@ -56,6 +56,15 @@ struct Canvas {
         SDL_RenderDrawLineF(r, a.x, a.y, b.x, b.y);
     }
 
+    void facet(Vec a, Vec b, Vec c, Color light, Color mid, Color dark) const {
+        const SDL_Vertex vertices[]{
+            {{a.x+shift.x,a.y+shift.y},light,{}},
+            {{b.x+shift.x,b.y+shift.y},mid,{}},
+            {{c.x+shift.x,c.y+shift.y},dark,{}}
+        };
+        SDL_RenderGeometry(r,nullptr,vertices,3,nullptr,0);
+    }
+
     void polygon(std::initializer_list<Vec> points, Color c) const {
         const auto start=points.begin();
         if (points.size()<3) return;
@@ -273,6 +282,12 @@ Color landscapePixel(int px, int py, int theme) {
     const float ridge = horizon - 6 - 72 * terrain(x*.009f+41, theme*.9f+21) + 32*std::sin(x*.006f-1);
     const float grain = random(px,py);
     const float low = terrain(x*.008f + 2, y*.058f + 4);
+    const bool forge=theme==5 || theme==6;
+    const bool deep=theme==7 || theme==8;
+    const bool ivory=theme>=9;
+    const float lightX=theme%2==0 ? 315.f : 640.f;
+    const Color skyLight=deep ? Color{153,250,231,255} : ivory ? Color{249,232,174,255}
+        : forge ? Color{255,176,96,255} : Color{255,208,157,255};
     Color color;
     if (y < horizon) {
         color = blend(zenith[theme], dusk[theme], std::pow(y/horizon, 1.9f) * .92f);
@@ -291,6 +306,32 @@ Color landscapePixel(int px, int py, int theme) {
                 color=blend(moon,color,cloud);
             }
         }
+        if (!title) {
+            const float dx=x-lightX, dy=y-(deep ? 114.f : 136.f);
+            const float radius=std::sqrt(dx*dx+dy*dy);
+            const float veil=std::clamp((low-.41f)*2.8f,0.f,.85f);
+            const float glow=std::max(0.f,1.f-radius/190);
+            color=blend(color,skyLight,glow*glow*.52f);
+            if (deep) {
+                const float ribbon=117+22*std::sin(x*.009f)+13*std::sin(x*.017f+theme);
+                const float curtain=std::clamp(1.f-std::abs(y-ribbon)/42,0.f,1.f);
+                color=blend(color,skyLight,curtain*curtain*(.12f+.55f*noise(x*.031f,theme)));
+            } else {
+                const float disc=std::clamp((forge ? 19.f : ivory ? 32.f : 25.f)-radius,0.f,1.f);
+                color=blend(color,skyLight,disc*(1-veil)*.93f);
+                if (ivory && radius<27) color=blend(color,zenith[theme],.82f);
+            }
+            // A distant inhabited shoreline, partly lost behind the nearer hills.
+            const int tower=static_cast<int>(x)/48;
+            const float span=std::abs(std::fmod(x,48.f)-24);
+            const float towerTop=178-random(tower,theme+82)*32;
+            const float roof=towerTop+(forge ? 0.f : span*(deep ? 2.6f : 1.4f));
+            if (span<6+random(tower,theme+59)*9 && y>roof) {
+                color=blend(color,zenith[theme],.57f);
+                if (y>towerTop+18 && y<towerTop+24 && span>2 && span<4)
+                    color=blend(color,skyLight,.39f);
+            }
+        }
         if (y > ridge) color = blend(color, {30,43,59,255}, .73f);
         if (y > hill) color = blend(color, {22,41,47,255}, .92f);
     } else {
@@ -298,6 +339,10 @@ Color landscapePixel(int px, int py, int theme) {
         const float ripple = noise(x*.019f+depth*56, y*.58f);
         color = blend(blend(dusk[theme], zenith[theme], .59f), {14,38,44,255}, depth);
         color = blend(color, cream, std::max(0.f, ripple-.47f)* (.62f-depth*.29f));
+        if (!title) {
+            const float path=std::max(0.f,1.f-std::abs(x-lightX)/(43+240*depth));
+            color=blend(color,skyLight,path*path*std::max(0.f,ripple-.29f)*1.13f);
+        }
         const float edge = title ? (511 - 4 * (y-333) + 66*terrain(x*.015f,y*.018f))
             : (259 + 15*std::sin(x*.007f + theme) + 35*terrain(x*.015f, y*.023f));
         const bool ground = title ? (x > edge && y > 320 + std::sin(x*.014f)*25) : (y > edge);
@@ -307,6 +352,26 @@ Color landscapePixel(int px, int py, int theme) {
             color = blend(earth, {21,34,41,255}, .54f * depth + (low-.4f)*.7f);
             const float stratum = terrain(x*.03f + y*.006f,y*.077f);
             color = blend(color, dusk[theme], std::max(0.f,stratum-.49f)*.37f);
+            if (!title) {
+                // Project broken courses of paving into the foreground. Offset alternate rows.
+                const float perspective=std::max(.18f,(y-horizon)/180);
+                const float row=9.f/perspective;
+                const float slab=(x-480)/(105*perspective)+.5f*(static_cast<int>(row)%2)
+                    +.07f*stratum;
+                const float along=slab-std::floor(slab), across=row-std::floor(row);
+                const float wear=terrain(x*.011f+theme,y*.032f);
+                const float block=random(static_cast<int>(std::floor(slab)),static_cast<int>(row)+theme*17);
+                const float masonry=ivory ? .84f : forge ? .68f : deep ? .61f : .45f;
+                color=blend(color,dusk[theme],masonry*block*.24f);
+                if (along<.024f || across<.056f) color=blend(color,ink,masonry*(.55f+wear*.4f));
+                else if (along<.043f || across<.105f) color=blend(color,dusk[theme],masonry*wear*.65f);
+                // Shallow pools break up the stonework and catch the light across the arena.
+                const float pool=std::clamp((wear+.25f*low-.64f)*7,0.f,1.f);
+                const Color reflection=blend(zenith[theme],dusk[theme],.34f+.40f*ripple);
+                color=blend(color,reflection,pool*.83f);
+                const float gleam=std::max(0.f,1-std::abs(x-lightX)/(110+190*depth));
+                color=blend(color,skyLight,pool*gleam*std::max(0.f,ripple-.48f)*.94f);
+            }
             if (grain > .95f) color = blend(color, dusk[theme], .22f);
         }
     }
@@ -365,6 +430,22 @@ void reeds(const Canvas& cv, Vec ground, float size, int seed) {
     }
 }
 
+void stoneArch(const Canvas& cv, Vec spring, float radius, Color stone, Color rim) {
+    // Voussoirs follow the curve, with the opening left clear for the sky behind.
+    for (int i=0;i<11;++i) {
+        const auto point=[&](float angle,float r) {
+            return spring+Vec{std::cos(angle)*r,-std::sin(angle)*r*1.14f};
+        };
+        const float a=i*pi/11+.012f, b=(i+1)*pi/11-.012f;
+        const float outer=radius+(i==5 ? 13.f : 9.f);
+        const Vec a0=point(a,radius), b0=point(b,radius), a1=point(a,outer), b1=point(b,outer);
+        const auto face=blend(stone,rim,.14f+.16f*std::sin(a));
+        cv.facet(a1,b1,a0,face,rim,stone);
+        cv.facet(b1,b0,a0,rim,stone,stone);
+        cv.line(a0,b0,alpha(rim,129));
+    }
+}
+
 void scenery(const Canvas& cv, int theme) {
     if (theme == 0) {
         cv.polygon({{626,221},{672,247},{820,242},{883,205},{872,250},{814,271},{689,264}}, Color{23,40,45,255});
@@ -372,6 +453,18 @@ void scenery(const Canvas& cv, int theme) {
         cv.segment({747,139},{824,233},1,moss);
         cv.segment({747,152},{668,233},1,rule);
         cv.polygon({{754,148},{768,200},{792,205},{764,214}}, Color{59,77,74,255});
+        cv.segment({707,164},{787,146},4,{51,49,49,255});
+        cv.facet({709,165},{747,157},{700,198},{154,128,105,255},{104,93,85,255},{66,68,67,255});
+        cv.facet({747,157},{734,202},{700,198},{104,93,85,255},{78,77,75,255},{66,68,67,255});
+        cv.facet({753,156},{783,149},{789,187},{150,121,99,255},{107,91,84,255},{80,76,71,255});
+        cv.facet({753,156},{789,187},{766,181},{150,121,99,255},{80,76,71,255},{98,88,79,255});
+        for (int i=0;i<7;++i) {
+            const float t=i/7.f;
+            cv.line({749+6*t,153+83*t},{749+67*t,153+82*t},alpha(muted,117));
+        }
+        cv.line({747,136},{814,237},rule);
+        cv.segment({675,246},{821,240},3,{118,102,83,255});
+        for (int i=0;i<6;++i) cv.rect(707+i*17,251-i*.6f,6,3,{105,106,88,255});
         for (int i=0;i<8;i++) cv.line({671.f+i*16,249.f},{700.f+i*17,259.f},Color{64,75,68,255});
     } else if (theme == 1) {
         for (int i=0;i<9;i++) {
@@ -383,9 +476,17 @@ void scenery(const Canvas& cv, int theme) {
             cv.segment({root.x-37,root.y-91},{root.x-44,root.y-110},2,branch);
             cv.segment({root.x,root.y-50},{root.x+40,root.y-90},4,branch);
             cv.segment({root.x+24,root.y-74},{root.x+21,root.y-104},2,branch);
+            for (int j=0;j<7;++j) {
+                const float f=j/6.f;
+                const Vec twig=root+Vec{-45+f*84,-100+25*std::sin(f*pi)};
+                const Vec tip=twig+Vec{-8,15+24*random(j,i+91)};
+                cv.facet(twig,twig+Vec{6,-4},tip,{68,78,79,255},branch,{45,61,65,255});
+                cv.line(twig+Vec{4,0},tip+Vec{3,5},alpha(moss,86));
+            }
         }
     } else if (theme == 2) {
         const Color stone{37,58,56,255};
+        for (int i=0;i<3;++i) stoneArch(cv,{433.f+i*71,211},30,stone,{99,119,99,255});
         for (int i=0;i<7;i++) {
             const float x=385.f+i*71, y=182.f+random(i,32)*31;
             cv.polygon({{x,y},{x+12,y-11},{x+30,y-7},{x+33,252},{x,253}},stone);
@@ -403,6 +504,17 @@ void scenery(const Canvas& cv, int theme) {
         const Color iron{44,33,40,255};
         for (int i=0;i<6;i++) {
             const float x=77+i*159.f, y=theme==6 ? 92.f : 139+random(i,581)*52;
+            if (i<5) {
+                const Vec hearth{x+79,232};
+                const Color brick{75,55,54,255};
+                cv.polygon({{x+17,249},{x+21,214},{x+42,209},{x+50,194},{x+104,194},{x+116,216},{x+139,216},{x+145,249}},brick);
+                cv.disk(hearth,20,27,{160,83,54,255});
+                cv.disk(hearth+Vec{0,3},14,20,{233,140,68,255});
+                for (int j=-2;j<=2;++j) cv.segment(hearth+Vec{j*6.f,-18},hearth+Vec{j*6.f,15},2,iron);
+                stoneArch(cv,hearth,21,brick,{142,91,66,255});
+                cv.rect(x+47,246,64,3,iron);
+                cv.facet({x+65,252},{x+94,252},{x+53,277},alpha(amber,76),alpha(coral,50),alpha(amber,0));
+            }
             cv.polygon({{x-19,245},{x-13,y+15},{x+8,y},{x+23,y+16},{x+20,248}},iron);
             cv.segment({x-8,y+18},{x-10,230},2,alpha(amber,91));
             cv.segment({x-11,y+17},{x+17,y+17},3,rule);
@@ -420,10 +532,14 @@ void scenery(const Canvas& cv, int theme) {
         const Color seam{52,62,49,255};
         for (int i=0;i<8;i++) {
             const float x=48+i*131.f, y=116+random(i,593)*43;
+            if (i<7 && i!=3) stoneArch(cv,{x+64,175},56,pillar,{151,145,106,255});
             cv.polygon({{x-18,y+12},{x-13,y},{x+12,y+7},{x+22,242},{x-23,242}},pillar);
             cv.polygon({{x-16,y+14},{x-7,y+6},{x-7,237},{x-21,237}},stone);
             for (int j=0;j<4;j++) cv.line({x-20,y+20+j*29.f},{x+14,y+23+j*29.f},seam);
             cv.rect(x-28,239,58,8,stone);
+            for (int j=-1;j<=1;++j) cv.segment({x+j*8.f,y+18},{x+j*10.f,234},2,alpha(seam,174));
+            cv.rect(x-22,y+7,42,6,stone);
+            cv.line({x-22,y+7},{x+19,y+7},{163,157,120,255});
             if (i%2==0) {
                 cv.disk({x+64,191},9,10,seam);
                 cv.segment({x+64,200},{x+60,233},15,pillar);
@@ -439,6 +555,9 @@ void scenery(const Canvas& cv, int theme) {
         for (int i=0;i<9;i++) {
             const float x=35+i*108.f,y=236-random(i,549)*103;
             cv.polygon({{x-20,252},{x-17,y+15},{x,y},{x+19,y+15},{x+25,252}},drowned);
+            if (i<8) stoneArch(cv,{x+54,229},41,drowned,{58,99,108,255});
+            cv.facet({x,y+5},{x+11,y+17},{x,y+42},{153,207,187,255},{52,110,125,255},{37,62,81,255});
+            cv.facet({x,y+5},{x,y+42},{x-9,y+20},{153,207,187,255},{37,62,81,255},{82,154,151,255});
             cv.line({x-12,y+19},{x-16,238},alpha(teal,94));
             cv.diamond({x+2,y+25},4,alpha(teal,167));
             cv.segment({x+21,y+59},{x+76,y+72},3,alpha(moss,74));
@@ -456,6 +575,48 @@ void scenery(const Canvas& cv, int theme) {
     for (int i=0;i<80;i++) {
         const float x=random(i,theme+561)*width, y=267+random(i,theme+910)*183;
         cv.line({x,y},{x+2+random(i,501)*10,y+1},alpha(moss,28));
+    }
+    // Frame the playable floor with near-bank silhouettes inside the outer margins.
+    const bool hot=theme==5 || theme==6;
+    const bool deep=theme==7 || theme==8;
+    const Color rock=hot ? Color{64,43,49,255} : deep ? Color{28,54,67,255} : Color{44,56,56,255};
+    const Color edge=hot ? Color{144,94,71,255} : deep ? Color{86,144,148,255} : Color{111,119,99,255};
+    for (int bank=0;bank<2;++bank) {
+        const auto shore=[&](float x,float y) { return Vec{bank ? width-x : x,y}; };
+        for (int i=0;i<9;++i) {
+            const float distance=random(i,theme+bank*29+634);
+            const float x=distance*79-9, y=400+i*8.f+random(i,bank+15)*8;
+            const float span=9+random(i+bank,614)*17, h=span*(.32f+random(i,theme+111)*.43f);
+            const Vec left=shore(x-span,y), ridge=shore(x-span*.25f,y-h);
+            const Vec right=shore(x+span,y-h*.27f), foot=shore(x+span*.43f,y+4);
+            cv.facet(left,ridge,foot,rock,edge,ink);
+            cv.facet(ridge,right,foot,edge,rock,ink);
+            cv.line(left,ridge,alpha(edge,143));
+        }
+        if (hot || theme<=3) {
+            Vec last{};
+            for (int i=0;i<3;++i) {
+                const float x=-12+i*37.f, y=428+i*8.f;
+                const Vec head=shore(x,y-38+i*4.f);
+                cv.segment(shore(x+2,y+5),head,9-i,ink);
+                cv.segment(shore(x-2,y+1),head,3,rock);
+                cv.line(head,head+Vec{4,1},edge);
+                if (i>0) {
+                    const Vec sag=(last+head)*.5f+Vec{0,6};
+                    cv.segment(last,sag,2,rock);
+                    cv.segment(sag,head,2,rock);
+                }
+                last=head;
+            }
+        } else {
+            for (int i=0;i<8;++i) {
+                const Vec root=shore(32,432+i%3*3.f);
+                const Vec tip=shore(-14+i*10.f,392+16*random(i,theme+bank));
+                const Vec rib=(root+tip)*.5f+Vec{5,-2};
+                cv.facet(tip,rib,root,edge,rock,ink);
+                cv.line(tip,root,alpha(edge,95));
+            }
+        }
     }
     cv.line({0,462},{960,462},alpha(ink,140));
 }
@@ -698,16 +859,38 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
 
 void warningArc(const Canvas& cv, const Fighter& actor) {
     if (actor.action!=Action::Windup || actor.health<=0) return;
-    const Color c=alpha(coral,static_cast<Uint8>(28+45*actor.windup));
-    const float angle=static_cast<float>(std::atan2(static_cast<double>(actor.aim.y),actor.aim.x));
-    const float half=static_cast<float>(std::acos(static_cast<double>(actor.warningCone)));
-    Vec prior=actor.position+Vec{std::cos(angle-half),std::sin(angle-half)}*actor.warningReach;
-    for (int i=1;i<=12;++i) {
-        const float a=angle-half+half*i/6;
-        const Vec end=actor.position+Vec{std::cos(a),std::sin(a)}*actor.warningReach;
-        cv.polygon({actor.position,prior,end},c);
-        cv.line(prior,end,alpha(coral,162));
-        prior=end;
+    const float half=std::acos(actor.warningCone), reach=actor.warningReach;
+    const float charge=ease(actor.windup);
+    const Color hot=blend(coral,{255,226,153,255},charge);
+    const Vec origin=actor.position, side{-actor.aim.y,actor.aim.x};
+    const auto radial=[&](float a) { return actor.aim*std::cos(a)+side*std::sin(a); };
+    const float sweep=reach*(.16f+.84f*charge);
+    Vec prior=radial(-half);
+    for (int i=1;i<=24;++i) {
+        const Vec dir=radial(half*(i/12.f-1));
+        const Vec left=origin+prior*reach, right=origin+dir*reach;
+        cv.facet(origin,left,right,alpha(coral,11),alpha(coral,65),alpha(coral,65));
+        cv.segment(left,right,4,alpha(ink,204));
+        cv.segment(left,right,1.8f,hot);
+        cv.polygon({origin+prior*(sweep-5),origin+prior*sweep,origin+dir*sweep,origin+dir*(sweep-5)},
+                   alpha(hot,static_cast<Uint8>(82+102*charge)));
+        if (i%4==0 && i<24) cv.segment(right,origin+dir*(reach-(i==12 ? 10 : 5)),2,hot);
+        prior=dir;
+    }
+    for (float a : {-half,half}) cv.segment(origin,origin+radial(a)*reach,1.7f,coral);
+}
+
+void attackCrest(const Canvas& cv, Vec p, float progress) {
+    p.y=std::max(108.f,p.y);
+    const Color rim=blend(coral,cream,ease(progress));
+    cv.diamond(p,14,alpha(coral,46));
+    cv.diamond(p,11,rim);
+    cv.diamond(p,9,ink);
+    cv.polygon({p+Vec{-2,-6},p+Vec{2,-6},p+Vec{1,2},p+Vec{-1,2}},cream);
+    cv.diamond(p+Vec{0,5},1.6f,rim);
+    for (float side : {-1.f,1.f}) {
+        const Vec tip=p+Vec{side*(11+7*(1-progress)),0};
+        cv.facet(tip,tip+Vec{side*5,-3},tip+Vec{side*5,3},cream,alpha(coral,50),alpha(coral,50));
     }
 }
 
@@ -722,12 +905,136 @@ void fireLane(const Canvas& cv, const Surge& fire) {
     const auto at=[&](float x,float y) { return fire.position+fire.aim*x+side*y; };
     const float radius=fire.radius;
     cv.polygon({at(0,-radius),at(1100,-radius),at(1100,radius),at(0,radius)},alpha(fireRed,lit ? 72 : 40));
-    for (float edge : {-radius,radius}) cv.segment(at(0,edge),at(1100,edge),2,alpha(lit ? fireGold : coral,lit ? 184 : 202));
+    for (float edge : {-radius,radius}) {
+        cv.segment(at(0,edge),at(1100,edge),4,alpha(ink,191));
+        cv.segment(at(0,edge),at(1100,edge),2,alpha(lit ? fireGold : coral,228));
+    }
     if (lit) return;
-    for (int x=36;x<1100;x+=48) {
-        const auto color=alpha(coral,static_cast<Uint8>(77+120*warning));
-        cv.segment(at(x,-12),at(x+15,0),2,color);
-        cv.segment(at(x+15,0),at(x,12),2,color);
+    const float charge=ease(warning);
+    for (float x=8+std::fmod(fire.age*95,56.f);x<1080;x+=56) {
+        for (float sign : {-1.f,1.f}) {
+            const float edge=sign*(radius-2);
+            cv.facet(at(x,edge),at(x+24,edge),at(x+12,edge*(.68f-.36f*charge)),
+                     alpha(fireRed,50),fireGold,alpha(fireCore,184));
+        }
+        cv.facet(at(x+7,-2),at(x+20,0),at(x+7,2),alpha(coral,55),fireCore,alpha(coral,55));
+    }
+}
+
+void gazeLane(const Canvas& cv, const Surge& surge) {
+    constexpr Color jade{179,232,99,255}, gold{248,234,157,255};
+    const bool live=surge.age>=surge.warning();
+    const float charge=ease(surge.age/surge.warning());
+    const Vec side{-surge.aim.y,surge.aim.x};
+    const auto at=[&](float x,float y) { return surge.position+surge.aim*x+side*y; };
+    const float r=surge.radius;
+    cv.polygon({at(0,-r),at(1100,-r),at(1100,r),at(0,r)},alpha(jade,live ? 94 : 39));
+    for (float edge : {-r,r}) {
+        cv.segment(at(0,edge),at(1100,edge),4,alpha(ink,187));
+        cv.segment(at(0,edge),at(1100,edge),1.8f,jade);
+        cv.line(at(0,edge*.90f),at(1100,edge*.90f),alpha(gold,122));
+    }
+    if (live) {
+        cv.segment(at(0,0),at(1100,0),12,alpha(jade,161));
+        cv.segment(at(0,0),at(1100,0),3,gold);
+    }
+    // The eyelids open along the beam as the gaze charges.
+    for (float x=68;x<1080;x+=102) {
+        const float h=4+charge*11;
+        for (float sign : {-1.f,1.f}) {
+            const Vec lid=at(x,sign*h);
+            cv.facet(at(x-24,0),lid,at(x+24,0),alpha(jade,91),alpha(ink,222),alpha(jade,91));
+            cv.segment(at(x-24,0),lid,1.8f,jade);
+            cv.segment(lid,at(x+24,0),1.8f,jade);
+        }
+        cv.polygon({at(x,-h*.83f),at(x+3,0),at(x,h*.83f),at(x-3,0)},gold);
+    }
+}
+
+void currentLane(const Canvas& cv, const Surge& surge) {
+    const bool live=surge.age>=surge.warning();
+    const float charge=ease(surge.age/surge.warning()), r=surge.radius;
+    const Color crest=blend({114,215,223,255},cream,charge*.8f);
+    const auto at=[&](float along,float across) {
+        return surge.vertical ? Vec{surge.position.x+across,247+along} : Vec{106+along,surge.position.y+across};
+    };
+    const float span=surge.vertical ? 197.f : 748.f;
+    cv.polygon({at(0,-r),at(span,-r),at(span,r),at(0,r)},alpha(teal,live ? 89 : 39));
+    for (float sign : {-1.f,1.f}) {
+        const float edge=sign*r;
+        cv.segment(at(0,edge),at(span,edge),4,alpha(ink,199));
+        cv.segment(at(0,edge),at(span,edge),2,crest);
+        cv.line(at(0,edge*(.23f+.77f*charge)),at(span,edge*(.23f+.77f*charge)),alpha(cream,162));
+    }
+    cv.line(at(0,-r),at(0,r),crest);
+    cv.line(at(span,-r),at(span,r),crest);
+    // Crests travel along the current while the outer banks stay fixed.
+    for (float x=std::fmod(surge.age*72,44.f);x+17<span;x+=44) {
+        for (float side : {-1.f,1.f}) {
+            const float y=side*r*.50f;
+            cv.facet(at(x,y-7),at(x+17,y),at(x+8,y+1),alpha(teal,61),crest,alpha(teal,149));
+            cv.line(at(x+17,y),at(x+3,y+6),alpha(crest,195));
+        }
+    }
+}
+
+void surgeRing(const Canvas& cv, const Surge& surge) {
+    const bool cinders=surge.kind==TerrainHazard::Cinders;
+    const bool live=surge.age>=surge.warning();
+    const float progress=ease(surge.age/surge.warning());
+    const float burst=ease((surge.age-surge.warning())/Surge::afterglow);
+    const float r=surge.radius;
+    const Color hue=cinders ? fireGold : Color{113,212,225,255};
+    const Color rim=blend(hue,cream,.72f*progress);
+    const Vec center=surge.position;
+    cv.disk(center,r,r,alpha(hue,live ? 67 : 28));
+    cv.disk(center,r+1,r+1,alpha(ink,209),false);
+    cv.disk(center,r,r,rim,false);
+    cv.disk(center,r-3,r-3,alpha(hue,148),false);
+    const float sweep=r*(live ? 1-.67f*burst : .12f+.88f*progress);
+    cv.disk(center,sweep,sweep,alpha(rim,static_cast<Uint8>(190-130*burst)),false);
+    for (int i=0;i<8;++i) {
+        const float a=i*pi/4;
+        const Vec dir{std::cos(a),std::sin(a)}, side{-dir.y,dir.x};
+        const Vec tip=center+dir*(r-8);
+        cv.facet(tip,center+dir*(r-1)+side*3,center+dir*(r-1)-side*3,cream,hue,alpha(hue,75));
+    }
+    if (cinders) {
+        if (!live) {
+            const Vec head=center+Vec{20,-80}*(1-progress);
+            const Vec tail=head+Vec{11,-33}*(.45f+.55f*progress);
+            cv.facet(tail,head+Vec{-5,1},head+Vec{5,0},alpha(coral,0),fireGold,fireRed);
+            cv.facet(interpolate(tail,head,.36f),head+Vec{-2,1},head+Vec{2,2},alpha(fireGold,72),cream,fireCore);
+            cv.diamond(head,3.8f,fireCore);
+        }
+        for (int i=0;i<7;++i) {
+            const float a=i*2*pi/7+.32f;
+            const Vec dir{std::cos(a),std::sin(a)};
+            const Vec target=center+dir*(r*(live ? .16f+.64f*burst : .49f-.27f*progress));
+            const Vec ember=target+Vec{8,-27}*(1-progress);
+            cv.facet(ember+Vec{-2,1},ember+Vec{2,1},ember+Vec{6,-14},hue,cream,alpha(coral,8));
+            cv.diamond(ember,2+progress,fireCore);
+        }
+    } else {
+        for (int i=0;i<3;++i) {
+            Vec previous=center;
+            for (int j=0;j<=10;++j) {
+                const float t=j/10.f, a=i*(2*pi/3)+progress*1.6f+t*1.8f;
+                const Vec end=center+Vec{std::cos(a),std::sin(a)}*(r*(.16f+.53f*t));
+                if (j>0) cv.segment(previous,end,1+2*t,alpha(rim,static_cast<Uint8>(60+140*t)));
+                previous=end;
+            }
+        }
+        if (live) {
+            const float height=std::sin(pi*burst);
+            for (int i=0;i<9;++i) {
+                const Vec dir{std::cos(i*2*pi/9),std::sin(i*2*pi/9)};
+                const Vec base=center+dir*r*(.30f+burst*.42f);
+                const Vec tip=base+dir*(10*height)+Vec{0,-height*(16+14*random(i,813))};
+                cv.facet(base+Vec{-4,0},base+Vec{4,0},tip,alpha(hue,25),alpha(hue,97),alpha(cream,219));
+                cv.diamond(tip+Vec{0,-3}*height,2*height,rim);
+            }
+        }
     }
 }
 
@@ -817,7 +1124,6 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
 
     cv.disk(joint(-11,3),88,17,alpha(outline,89));
     cv.disk(joint(-11,3),73,10,alpha(outline,170));
-    warningArc(cv,actor);
     Vec tail=joint(-29,-40);
     for (int i=1;i<=7;++i) {
         const float t=i/7.f;
@@ -842,8 +1148,12 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
         for (std::size_t i=0;i+1<tips.size();i++) {
             const Vec notch=interpolate(tips[i],tips[i+1],.53f)+Vec{11*face,-11}*(1-fall);
             const Color tint=blend(membrane,shadow,static_cast<float>(i)*.16f);
-            cv.polygon({wrist,tips[i],notch},tint);
-            cv.polygon({wrist,notch,tips[i+1]},blend(tint,rib,.12f));
+            const auto inner=blend(tint,Color{144,181,165,255},.56f);
+            cv.facet(wrist,tips[i],notch,inner,tint,blend(tint,shadow,.45f));
+            cv.facet(wrist,notch,tips[i+1],inner,blend(tint,shadow,.45f),blend(tint,rib,.42f));
+            const Vec marking=interpolate(wrist,notch,.67f);
+            cv.facet(interpolate(wrist,tips[i],.58f),marking,interpolate(wrist,tips[i+1],.58f),
+                     alpha(edge,36),alpha(edge,163),alpha(edge,22));
             cv.line(tips[i],notch,outline);
             cv.line(notch,tips[i+1],outline);
         }
@@ -907,7 +1217,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     cv.polygon({joint(15,-35),joint(21,-62),head(42,-83),head(65,-77),head(61,-57),joint(31,-32)},outline);
     cv.polygon({joint(20,-40),joint(26,-61),head(44,-79),head(60,-75),head(56,-58),joint(30,-37)},scale);
     for (int i=0;i<3;i++) cv.segment(head(42+i*5.f,-72-i*4.f),joint(30+i*4.f,-52+i*3.f),3,hide);
-    if (fire) fireBreath(cv,*fire,head(87,-65));
+    if (fire && fire->age>=fire->warning()) fireBreath(cv,*fire,head(87,-65));
     cv.polygon({head(52,-80),head(40,-102),head(61,-92),head(69,-82)},outline);
     cv.polygon({head(53,-83),head(43,-100),head(65,-87)},bone);
     cv.polygon({head(46,-74),head(60,-91),head(80,-83),head(98,-73),head(95,-64),head(73,-62),head(53,-59)},outline);
@@ -923,6 +1233,8 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     cv.line(head(77,-75),head(87,-73),scale);
     cv.disk(head(72,-77),1.35f,1.35f,fire ? cream : outline);
     cv.disk(head(88,-73),2,2,outline);
+    if (fire && fire->age<fire->warning()) fireBreath(cv,*fire,head(95,-67));
+    if (!dead && actor.action==Action::Windup) attackCrest(cv,head(63,-111),actor.windup);
     if (!dead) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
@@ -980,12 +1292,62 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.disk(actor.position,20,6,alpha(c.accent,65),false);
         return;
     }
-    if (warning) {
-        warningArc(cv,actor);
-        cv.disk(actor.position,29*scale,10*scale,alpha(coral,147),false);
-    }
     const float clothPhase=actor.gait*1.28f;
     const float flutter=(6*std::sin(clothPhase)+9*pace+.38f*p.bend)*(1-collapse);
+    // Taper the free hem and carry a travelling fold out from the fixed clasp.
+    const auto streamer=[&](Vec clasp,float reach,float drop,float breadth,float phase,Color silk,Color trim) {
+        Vec upper=top(clasp.x,clasp.y), lower=top(clasp.x,clasp.y+breadth*.35f);
+        for (int i=1;i<=9;++i) {
+            const float t=i/9.f;
+            const float sway=std::sin(clothPhase*.68f+phase-6*t)*t*(4+5*pace)*(1-collapse);
+            const float x=clasp.x-(reach+pace*6)*t;
+            const float y=clasp.y+drop*t-std::sin(t*pi)*8+sway;
+            const Vec high=top(x,y), low=top(x+2*t,y+breadth*(1-t)*(.4f+std::sin(t*pi)));
+            const auto ridge=lit(blend(silk,trim,.21f+.14f*std::sin(phase+t*8)));
+            const auto fold=lit(blend(silk,outline,.44f));
+            cv.facet(upper,high,lower,ridge,ridge,fold);
+            cv.facet(high,low,lower,ridge,fold,fold);
+            cv.line(upper,high,alpha(trim,185));
+            upper=high;
+            lower=low;
+        }
+    };
+    const bool headVisible=!gore || !dead || actor.death!=Death::Cleave;
+    if (knight && headVisible) {
+        streamer({-2,-83},41,10,9,.4f,{27,130,131,255},c.edge);
+        streamer({-3,-82},31,17,7,1.8f,c.cloth,c.accent);
+    } else if (princess) {
+        streamer({-13,-58},45,22,17,.4f,c.cloth,c.accent);
+        streamer({-13,-57},43,36,12,2.1f,{119,45,91,255},c.edge);
+    } else if (wisp) {
+        for (int i=0;i<3;++i)
+            streamer({-7.f,-69.f+10*i},34+i*4.f,20+i*4.f,7,.9f*i,c.cloth,c.accent);
+    } else if (raker) {
+        for (int i=0;i<5;++i) {
+            const float y=-74+i*6.f;
+            const Vec root=top(-9,y), barb=top(-24-i*2.f,y-10+flutter*.26f);
+            cv.facet(root,barb,top(-14,y+11),c.edge,c.accent,lit(c.shade));
+            cv.line(root,barb,lit(c.edge));
+        }
+    } else if (warden || regent || keeper) {
+        streamer({-17,-65},41,30,19,1.7f,c.shade,c.plate);
+        streamer({-16,-62},31,41,12,.3f,c.cloth,c.edge);
+    }
+    if (gorgon && headVisible) {
+        // A flared cobra hood frames the moving snakes without covering the face.
+        for (float side : {-1.f,1.f}) {
+            const Vec crown=top(2,-81), lip=top(2+side*23,-77), cheek=top(2+side*27,-65);
+            const Vec clasp=top(1,-41);
+            cv.facet(crown,lip,clasp,c.plate,lit(c.edge),c.shade);
+            cv.facet(lip,cheek,clasp,lit(c.edge),c.cloth,c.shade);
+            cv.segment(lip,cheek,1.4f*scale,c.accent);
+            for (int j=0;j<3;++j) {
+                const Vec scaleTip=top(2+side*(20-2*j),-70+6*j);
+                cv.diamond(scaleTip,(3.4f-j*.4f)*scale,c.shade);
+                cv.diamond(scaleTip,1.35f*scale,c.edge);
+            }
+        }
+    }
     if (princess) {
         cv.polygon({top(-19,-56),top(3,-53),joint(7,-14),joint(-20-flutter,-6),joint(-36-flutter,-16)},outline);
         cv.polygon({top(-17,-54),top(0,-51),joint(3,-16),joint(-20-flutter,-9),joint(-32-flutter,-17)},lit(c.cloth));
@@ -1049,7 +1411,6 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         }
     }
 
-    const bool headVisible=!gore || !dead || actor.death!=Death::Cleave;
     if (princess && headVisible) {
         const Vec braid=top(-19-flutter*.44f,-63);
         const Vec tail=top(-24-flutter*.9f,-42);
@@ -1071,11 +1432,14 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
             cv.polygon({top(-9,y-6),top(edge,y-4),top(edge-4,y+1),top(edge+4,y+6),top(-11,y+3)},
                        lit(i%2==0 ? c.plate : c.cloth));
             cv.segment(top(edge-2,y),top(-12,y-4),1.4f*scale,lit(c.edge));
+            cv.facet(top(edge-2,y+1),top(-13,y-4),top(edge+4,y+5),lit(c.edge),lit(c.plate),lit(c.shade));
+            cv.line(top(edge+4,y),top(edge+9,y-2),lit(c.accent));
         }
     }
     if (princess) {
         cv.polygon({top(-20,-55),top(1,-64),top(19,-53),top(12,-36),top(18,-23),top(-19,-26),top(-13,-38)},outline);
-        cv.polygon({top(-16,-54),top(1,-60),top(15,-51),top(10,-38),top(-9,-38)},lit(c.plate));
+        cv.facet(top(-16,-54),top(1,-60),top(-1,-39),lit(c.edge),lit(c.plate),lit(c.cloth));
+        cv.facet(top(1,-60),top(15,-51),top(-1,-39),lit(c.plate),lit(c.edge),lit(c.shade));
         cv.polygon({top(-21,-54),top(-16,-62),top(-5,-56),top(-12,-47)},lit(c.plate));
         cv.polygon({top(8,-57),top(17,-57),top(23,-51),top(16,-44)},lit(c.plate));
         cv.segment(top(-13,-54),top(1,-45),2*scale,c.edge);
@@ -1124,6 +1488,8 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         if (knight) {
             cv.polygon({top(-16,-54),top(-4,-59),top(14,-53),top(8,-38),top(-7,-41)},lit(c.plate));
             cv.polygon({top(0,-57),top(14,-53),top(8,-38),top(1,-43)},lit(c.cloth));
+            cv.facet(top(-4,-59),top(1,-43),top(-12,-52),lit(c.edge),lit(c.shade),lit(c.plate));
+            cv.facet(top(-4,-59),top(14,-53),top(1,-43),lit(c.edge),lit(c.plate),lit(c.cloth));
             cv.segment(top(-13,-53),top(-4,-57),2*scale,lit(c.edge));
             cv.segment(top(-4,-57),top(9,-54),1.6f*scale,lit(c.edge));
             cv.segment(top(-7,-40),top(8,-36),2*scale,lit(c.shade));
@@ -1144,6 +1510,17 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
             cv.diamond(top(0,-43),3.7f*scale,c.accent);
         }
     }
+    if (player) {
+        const Vec split=joint(0,-14), left=top(-9,-32), right=top(10,-32);
+        const Vec tail=joint(-9-flutter*.43f,-9), hem=joint(5-flutter*.24f,-12);
+        cv.facet(left,right,split,lit(c.plate),lit(c.shade),lit(c.cloth));
+        cv.facet(left,split,tail,lit(c.cloth),lit(c.shade),lit(c.cloth));
+        cv.facet(split,right,hem,lit(c.shade),lit(c.plate),lit(c.cloth));
+        cv.line(left,tail,lit(c.accent));
+        cv.line(tail,split,lit(c.accent));
+        cv.segment(top(-10,-33),top(11,-33),2.6f*scale,lit(c.shade));
+        cv.diamond(top(1,-33),2.2f*scale,lit(c.accent));
+    }
     if (gore && actor.wounds>0) {
         for (int i=0;i<actor.wounds;i++) {
             const Vec a=top(-14+i*7.f,-40-i%2*12.f);
@@ -1161,7 +1538,10 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.line(top(5,-61),top(9,-62),lit({116,54,67,255}));
         cv.polygon({top(-11,-69),top(-10,-78),top(-3,-83),top(9,-81),top(12,-75),top(1,-75),top(-5,-66),top(-8,-61)},lit({93,48,53,255}));
         cv.polygon({top(-10,-76),top(-7,-82),top(-3,-78),top(3,-86),top(7,-78),top(12,-82),top(12,-74),top(-6,-73)},lit(c.accent));
+        cv.facet(top(3,-86),top(7,-77),top(1,-76),cream,lit(c.accent),lit({152,79,49,255}));
+        cv.segment(top(-7,-74),top(12,-76),1.7f*scale,lit({164,100,58,255}));
         cv.diamond(top(3,-78),2.1f*scale,c.cloth);
+        cv.facet(top(2,-70),top(8,-67),top(1,-63),lit({230,160,119,255}),lit(skin),lit({169,95,80,255}));
         cv.segment(top(5,-70),top(10,-71),1.5f*scale,outline);
         cv.line(top(7,-69),top(9,-69),c.edge);
         cv.segment(top(-3,-65),top(-4,-60),1.3f*scale,c.accent);
@@ -1257,10 +1637,14 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
                         top(9,-57),top(-9,-56),top(-15,-63)},outline);
             cv.polygon({top(-13,-73),top(-9,-80),top(1,-84),top(10,-77),top(11,-67),
                         top(7,-60),top(-8,-59),top(-12,-64)},lit(c.plate));
+            cv.facet(top(1,-84),top(10,-77),top(-2,-66),lit(c.edge),lit(c.plate),lit(c.shade));
+            cv.facet(top(-12,-69),top(-2,-66),top(-8,-59),lit(c.plate),lit(c.edge),lit(c.shade));
             cv.polygon({top(-9,-79),top(1,-84),top(10,-77),top(-1,-77),top(-6,-69),top(-12,-70)},lit(c.edge));
             cv.polygon({top(-2,-74),top(12,-72),top(11,-65),top(5,-63),top(-2,-67)},lit(c.shade));
             cv.segment(top(0,-71),top(11,-70),2*scale,outline);
             cv.line(top(5,-71),top(10,-70),c.accent);
+            cv.segment(top(-1,-74),top(13,-72),1.7f*scale,lit(c.edge));
+            cv.facet(top(12,-68),top(8,-59),top(1,-63),lit(c.plate),lit(c.shade),lit(c.edge));
             for (int i=0;i<3;++i) cv.line(top(i*3,-64),top(i*3-1,-61),c.shade);
             cv.disk(top(-9,-68),1.65f*scale,1.65f*scale,c.accent);
         }
@@ -1291,6 +1675,9 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.polygon({top(8,-55),top(13,-63),top(23,-59),top(27,-52),top(18,-45)},outline);
         cv.polygon({top(11,-55),top(14,-60),top(22,-56),top(23,-52),top(18,-48)},lit(c.plate));
         cv.segment(top(14,-60),top(22,-56),1.46f*scale,lit(c.edge));
+        cv.facet(top(14,-60),top(22,-56),top(17,-49),lit(c.edge),lit(c.plate),lit(c.shade));
+        cv.facet(top(9,-54),top(17,-49),top(14,-46),lit(c.plate),lit(c.accent),lit(c.shade));
+        cv.diamond(top(17,-53),1.5f*scale,lit(c.edge));
     }
     if (wisp) {
         const float pulse=.5f+.5f*std::sin(actor.gait*2.7f);
@@ -1377,16 +1764,19 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
                     shield(9,12),shield(0,19),shield(-9,12),shield(-15,4)},rim);
         cv.polygon({shield(-12,-13),shield(0,-16),shield(12,-13),shield(12,3),
                     shield(7,10),shield(0,15),shield(-7,10),shield(-12,3)},face);
-        cv.polygon({shield(0,-16),shield(12,-13),shield(12,3),shield(7,10),shield(0,15)},
-                    blend(face,outline,.32f));
+        cv.facet(shield(-12,-13),shield(0,-16),shield(0,14),blend(face,c.edge,.44f),face,blend(face,outline,.46f));
+        cv.facet(shield(0,-16),shield(12,-13),shield(0,14),face,blend(face,outline,.38f),blend(face,outline,.46f));
         if (princess) {
-            cv.segment(shield(-8,0),shield(8,0),1.5f*scale,rim);
-            cv.segment(shield(0,-11),shield(0,10),1.5f*scale,rim);
-            cv.segment(shield(-5,-6),shield(5,6),1.4f*scale,rim);
-            cv.segment(shield(5,-6),shield(-5,6),1.4f*scale,rim);
+            for (int i=0;i<8;++i) {
+                const float a=i*pi/4, ray=i%2==0 ? 11.f : 7.f;
+                cv.facet(shield(ray*std::cos(a),ray*std::sin(a)),shield(2.5f*std::cos(a+.8f),2.5f*std::sin(a+.8f)),
+                         shield(0,0),lit(c.edge),rim,lit(c.plate));
+            }
         } else {
-            cv.segment(shield(-9,-7),shield(0,-11),2*scale,rim);
-            cv.segment(shield(0,-11),shield(9,-7),2*scale,rim);
+            cv.facet(shield(0,-10),shield(-10,-5),shield(-2,-6),cream,rim,face);
+            cv.facet(shield(0,-10),shield(10,-5),shield(2,-6),cream,rim,face);
+            cv.facet(shield(0,-8),shield(4,8),shield(-4,8),cream,rim,lit(c.plate));
+            cv.segment(shield(-6,10),shield(6,10),1.4f*scale,rim);
         }
         cv.diamond(shield(0,0),4*scale,actor.guard==1 ? teal : rim);
         cv.diamond(shield(0,0),1.6f*scale,cream);
@@ -1397,7 +1787,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         }
     }
     if (!dead) slash(cv,actor,player);
-    if (warning) text(cv,top(-4,keeper || shell ? -109.f : -94.f),"!",2,coral);
+    if (warning) attackCrest(cv,top(0,keeper || shell || gorgon ? -116.f : -101.f),actor.windup);
     if (!player && !dead) bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,warning ? coral : amber,4);
 }
 
@@ -1405,6 +1795,14 @@ void atmosphere(const Canvas& cv, float time, int theme) {
     const bool embers=theme==5 || theme==6;
     const bool spray=theme==7 || theme==8;
     const Color tint=embers ? amber : spray ? teal : muted;
+    const float lightX=theme%2==0 ? 315.f : 640.f;
+    for (int i=0;i<24;++i) {
+        const float phase=time*(.7f+random(i,443))+i*3.1f;
+        const float glint=std::max(0.f,std::sin(phase));
+        const float y=216+random(i,theme+43)*53;
+        const float x=lightX+(random(i,53)-.5f)*(y-189)*3+3*std::cos(phase);
+        cv.line({x,y},{x+(2+random(i,34)*13)*glint,y},alpha(spray ? teal : cream,static_cast<Uint8>(glint*65)));
+    }
     for (int i=0;i<38;i++) {
         const float u=random(i,431+theme);
         const float x=std::fmod(random(i,435)*width+time*(7+u*19),static_cast<float>(width));
@@ -1697,54 +2095,20 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             center(world,floor.x,floor.y+10,powerNames[i],1,tint);
         }
     };
-    if (!collecting) drawPickups();
     const Surge* fire=nullptr;
     for (const auto& surge : battle.surges) {
         if (surge.age<0) continue;
-        const bool live=surge.age>=surge.warning();
         if (surge.kind==TerrainHazard::Fire) {
             fire=&surge;
             fireLane(world,surge);
             continue;
         }
-        const Color c=surge.kind==TerrainHazard::Cinders ? (live ? amber : coral) : live ? teal : coral;
-        const float progress=std::min(surge.age/surge.warning(),1.f);
-        if (surge.beam()) {
-            const Color beamColor=live ? Color{222,246,139,255} : Color{188,225,101,255};
-            const Vec end=surge.position+surge.aim*1100;
-            const Vec side=Vec{-surge.aim.y,surge.aim.x}*surge.radius;
-            world.polygon({surge.position-side,end-side,end+side,surge.position+side},alpha(beamColor,live ? 142 : 51));
-            world.line(surge.position-side,end-side,alpha(beamColor,231));
-            world.line(surge.position+side,end+side,alpha(beamColor,231));
-            world.segment(surge.position,surge.position+surge.aim*(160+progress*760),live ? 12 : 2,alpha(beamColor,180));
-            continue;
-        }
-        if (surge.kind==TerrainHazard::Current) {
-            const float x=surge.vertical ? surge.position.x-surge.radius : 106.f;
-            const float y=surge.vertical ? 247.f : surge.position.y-surge.radius;
-            const float w=surge.vertical ? surge.radius*2 : 748.f;
-            const float h=surge.vertical ? 197.f : surge.radius*2;
-            world.rect(x,y,w,h,alpha(c,live ? 124 : 37));
-            world.frame(x,y,w,h,alpha(c,207));
-            for (float j=10;j<(surge.vertical ? h : w)-12;j+=28) {
-                const Vec from=surge.vertical ? Vec{x+w*.5f,y+j} : Vec{x+j,y+h*.5f};
-                const Vec tip=from+(surge.vertical ? Vec{0,6+7*progress} : Vec{6+7*progress,0});
-                world.line(from,tip,alpha(c,156));
-            }
-            continue;
-        }
-        world.disk(surge.position,surge.radius,surge.radius,alpha(c,live ? 70 : 23));
-        world.disk(surge.position,surge.radius,surge.radius,alpha(c,180),false);
-        world.disk(surge.position,std::max(1.f,surge.radius*progress),
-                std::max(1.f,surge.radius*progress),alpha(c,161),false);
-        if (surge.kind==TerrainHazard::Cinders && live) {
-            for (int i=0;i<8;i++) {
-                const float a=i*pi/4;
-                const Vec p=surge.position+Vec{std::cos(a),std::sin(a)}*(surge.age-.77f)*surge.radius*1.6f;
-                world.diamond(p,5-(surge.age-surge.warning())*8,amber);
-            }
-        }
+        if (surge.kind==TerrainHazard::Gaze) gazeLane(world,surge);
+        else if (surge.kind==TerrainHazard::Current) currentLane(world,surge);
+        else surgeRing(world,surge);
     }
+    for (const auto& enemy : battle.enemies) warningArc(world,enemy.body);
+    if (!collecting) drawPickups();
     struct Layer { const Fighter* fighter; int style; };
     std::vector<Layer> layers{{&battle.player,playerStyle(battle.character)}};
     layers.reserve(1 + battle.enemies.size());

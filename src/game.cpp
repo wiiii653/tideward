@@ -741,6 +741,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         if (range <= stats.reach*.84f+(pounce ? 43 : 0) && body.timer > .21f+enemy.phase*.065f) {
             enemy.pouncing=pounce;
             body.aim = forward;
+            body.windup = 0;
             body.warningReach=stats.reach+(pounce ? 53.f : boss ? 25.f : 17.f);
             body.warningCone=bulwark ? -.15f : boss ? .1f : pounce ? .68f : .38f;
             action(body, Action::Windup);

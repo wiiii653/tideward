@@ -927,10 +927,31 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedMedusaPhase=false;
     bool capturedKey=false;
     bool capturedWarpstone=false;
+    bool capturedWindup=false;
+    std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
+            if (!captures.empty()) {
+                if (!capturedWindup && std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
+                    return enemy.body.action==Action::Windup && enemy.body.windup>.72f && enemy.body.health>0;
+                })) {
+                    crossing.draw();
+                    if (!frame("melee-warning.bmp")) return false;
+                    capturedWindup=true;
+                }
+                constexpr std::array hazardFrames{"","flood-warning.bmp","cinder-warning.bmp",
+                                                  "current-warning.bmp","gaze-warning.bmp","fire-warning.bmp"};
+                for (const auto& surge : battle.surges) {
+                    const auto kind=static_cast<std::size_t>(surge.kind);
+                    if (!capturedHazard[kind] && surge.age>=.65f*surge.warning() && surge.age<surge.warning()) {
+                        crossing.draw();
+                        if (!frame(hazardFrames[kind])) return false;
+                        capturedHazard[kind]=true;
+                    }
+                }
+            }
             if (battle.keyPickup && !capturedKey) {
                 Expedition progress;
                 if (!battle.collecting() || !load(checkpoint,progress) || progress.done(battle.node)) return false;

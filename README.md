@@ -26,7 +26,9 @@ After defeating Medusa, collect the warpstone from her body. The chart returns t
 | --- | --- |
 | [![Regional chart marking a Storm Drake interception at Bell Reef](docs/screenshots/drowned-coast-chart.png)](docs/screenshots/drowned-coast-chart.png) | [![The Storm Drake breathes fire across Bell Reef as the knight sidesteps](docs/screenshots/storm-drake.png)](docs/screenshots/storm-drake.png) |
 | **Iron Regent** | **Medusa's Court** |
-| [![The knight clashes with the Iron Regent in the Ashen Reach](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Medusa telegraphs a gaze beam and a sweeping attack](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
+| [![Cinder rings form under the Knight and Iron Regent in the forge](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Glowing eyes mark the path of Medusa's gaze across the court](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
+| **Choose your character** | **Melee attack warning** |
+| [![The Knight and War Princess on the character selection screen](docs/screenshots/characters.png)](docs/screenshots/characters.png) | [![A raker's attack arc sweeps toward the War Princess at Orison Wreck](docs/screenshots/melee-warning.png)](docs/screenshots/melee-warning.png) |
 
 ## Run
 
