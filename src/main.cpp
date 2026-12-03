@@ -489,13 +489,13 @@ void Game::click(Vec p) {
     const auto hit=[&](float x,float y,float w,float h) {
         return p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h;
     };
-    if (canRetry(saveIssue) && hit(retrySaveX,saveStatusY,saveStatusX+saveStatusWidth-retrySaveX,saveStatusHeight)) {
+    if (canRetry(saveIssue) && hit(layout::saveStatus.retryX,layout::saveStatus.y,layout::saveStatus.x+layout::saveStatus.width-layout::saveStatus.retryX,layout::saveStatus.height)) {
         key(Key::RetrySave);
     } else if (screen==Screen::Field) {
         key(Key::Light);
     } else if (screen==Screen::Title) {
         const int count=hasExpedition ? 5 : 4;
-        for (int i=0;i<count;i++) if (hit(53,titleMenuY+i*titleMenuPitch,267,35)) {
+        for (int i=0;i<count;i++) if (hit(53,layout::title.menuY+i*layout::title.menuPitch,267,35)) {
             if (menu!=i) clearConfirmation();
             menu=i;
             advance();
@@ -503,15 +503,15 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::CharacterSelect) {
         for (int i=0;i<static_cast<int>(playableCharacters.size());i++) {
-            if (!hit(characterCardX+i*characterCardPitch,characterCardY,characterCardWidth,characterCardHeight)) continue;
+            if (!hit(layout::characters.x+i*layout::characters.pitch,layout::characters.y,layout::characters.width,layout::characters.height)) continue;
             if (menu!=i) changeMenu(i-menu);
             advance();
             return;
         }
-        if (hit(characterCardX,characterBackY,characterBackWidth,35)) key(Key::Back);
+        if (hit(layout::characters.x,layout::characters.backY,layout::characters.backWidth,35)) key(Key::Back);
     } else if (screen==Screen::Settings) {
         for (int i=0;i<static_cast<int>(Setting::Count);i++) {
-            if (!hit(235,settingsRowY+i*settingsRowPitch,490,35)) continue;
+            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,35)) continue;
             menu=i;
             if (i==static_cast<int>(Setting::Music) || i==static_cast<int>(Setting::Effects))
                 changeSetting(static_cast<Setting>(i),p.x<627 ? -1 : 1);
@@ -520,7 +520,7 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::Chart) {
         for (int i=0;i<regionCount;i++) {
-            if (hit(chartTabX+i*chartTabWidth,93,chartTabWidth-6,29)) {
+            if (hit(layout::chart.tabX+i*layout::chart.tabWidth,93,layout::chart.tabWidth-6,29)) {
                 selectRegion(i);
                 sound.play(Event::Select);
                 return;
@@ -537,10 +537,10 @@ void Game::click(Vec p) {
                 return;
             }
         }
-        if (hit(chartButtonX,chartCrossY,chartButtonWidth,35)) advance();
-        else if (hit(chartButtonX,chartBladeY,chartButtonWidth,chartGearHeight)) key(Key::Blade);
-        else if (hit(chartButtonX,chartCoatY,chartButtonWidth,chartGearHeight)) key(Key::Coat);
-        else if (hit(chartButtonX,chartFortifyY,chartButtonWidth,chartFortifyHeight)) key(Key::Fortify);
+        if (hit(layout::chart.buttonX,layout::chart.crossY,layout::chart.buttonWidth,35)) advance();
+        else if (hit(layout::chart.buttonX,layout::chart.bladeY,layout::chart.buttonWidth,layout::chart.gearHeight)) key(Key::Blade);
+        else if (hit(layout::chart.buttonX,layout::chart.coatY,layout::chart.buttonWidth,layout::chart.gearHeight)) key(Key::Coat);
+        else if (hit(layout::chart.buttonX,layout::chart.fortifyY,layout::chart.buttonWidth,layout::chart.fortifyHeight)) key(Key::Fortify);
         else if (hit(285,484,174,35)) key(Key::Heal);
     } else if (screen==Screen::Paused || screen==Screen::Victory || screen==Screen::Defeat) {
         if (hit(320,256,320,35)) {
@@ -755,7 +755,7 @@ bool smokeCheckpointRecovery(SDL_Renderer* renderer, View& view, Sound& sound,
     retry.requestQuit();
     if (!retry.running) return false;
     std::filesystem::rename(offline,storage);
-    retry.click({retrySaveX+10,saveStatusY+10});
+    retry.click({layout::saveStatus.retryX+10,layout::saveStatus.y+10});
     if (!load(checkpoint,saved) || saved.blade!=1 || saved.crossings!=progress.crossings
         || saved.salvage!=progress.salvage-5) return false;
     retry.requestQuit();
@@ -849,7 +849,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             controller(caster,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
             controller(caster,SDL_CONTROLLER_BUTTON_A);
         } else {
-            caster.click({characterCardX+3*characterCardPitch+20,characterCardY+20});
+            caster.click({layout::characters.x+3*layout::characters.pitch+20,layout::characters.y+20});
         }
         Expedition saved;
         if (caster.screen!=Screen::Chart || !load(casterPath,saved) || saved.character!=character) return false;
@@ -882,7 +882,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         }
 
         caster.key(Key::Back);
-        caster.click({65,titleMenuY+2*titleMenuPitch+16});
+        caster.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
         if (caster.screen!=Screen::CharacterSelect) return false;
         caster.key(Key::Confirm);
         if (caster.screen!=Screen::Field || caster.encounter()->character!=character) return false;
@@ -907,17 +907,17 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     Game game(view,sound,checkpoint);
     game.draw();
     if (!frame("title.bmp")) return false;
-    game.click({65,titleMenuY+2*titleMenuPitch+16});
+    game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
     if (game.screen!=Screen::Settings) return false;
     game.key(Key::Left);
-    game.click({270,settingsRowY+static_cast<int>(Setting::Gore)*settingsRowPitch+15});
+    game.click({270,layout::settings.rowY+static_cast<int>(Setting::Gore)*layout::settings.rowPitch+15});
     Options persisted;
     if (!load(folder.path/"settings.dat",persisted) || persisted.music!=7 || persisted.gore) return false;
     game.draw();
     if (!frame("options.bmp")) return false;
     game.key(Key::Confirm);
     game.key(Key::Back);
-    game.click({65,titleMenuY+titleMenuPitch+16});
+    game.click({65,layout::title.menuY+layout::title.menuPitch+16});
     if (game.screen!=Screen::CharacterSelect) return false;
     keyboard(game,SDLK_RETURN);
     if (game.screen!=Screen::Field || game.encounter()->character!=Character::Knight) return false;
@@ -976,7 +976,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     controller(game,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
     game.draw();
     if (!frame("character-select.bmp")) return false;
-    const Vec princessCard{characterCardX+characterCardPitch+20,characterCardY+20};
+    const Vec princessCard{layout::characters.x+layout::characters.pitch+20,layout::characters.y+20};
     game.click(princessCard);
     if (game.screen!=Screen::Chart) return false;
     Expedition starting;
@@ -1174,7 +1174,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (!frame("medusa-locked.bmp")) return false;
 
     const auto selectNodeRegion=[&](int node) {
-        game.click({static_cast<float>(chartTabX+sites[node].region*chartTabWidth+20),107});
+        game.click({static_cast<float>(layout::chart.tabX+sites[node].region*layout::chart.tabWidth+20),107});
     };
     selectNodeRegion(courtKeys.front().site);
     if (!cross(3) || !cross(6)) return false;
@@ -1226,7 +1226,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         if (!cross(node)) return false;
     }
     if (!load(checkpoint,complete) || !complete.warpstoneDelivered || complete.crossings!=nodeCount-1) return false;
-    game.click({static_cast<float>(chartTabX+15),107});
+    game.click({static_cast<float>(layout::chart.tabX+15),107});
     game.click(sites[1].chart);
     game.key(Key::Confirm);
     if (game.screen!=Screen::Field || game.encounter()->node!=1
@@ -1249,16 +1249,16 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         || fortified.salvage!=complete.salvage-5) return false;
     game.draw();
     if (!frame("fortify-chart.bmp")) return false;
-    game.click({chartButtonX+12,chartFortifyY+12});
+    game.click({layout::chart.buttonX+12,layout::chart.fortifyY+12});
     controller(game,SDL_CONTROLLER_BUTTON_BACK);
     if (!load(checkpoint,fortified) || fortified.vitalityRank!=2 || fortified.health!=complete.health+40
         || fortified.salvage!=complete.salvage-13) return false;
     Game fortifiedReplay(view,sound,checkpoint);
     fortifiedReplay.key(Key::Confirm);
     fortifiedReplay.key(Key::Next);
-    fortifiedReplay.click({static_cast<float>(chartTabX+15),107});
+    fortifiedReplay.click({static_cast<float>(layout::chart.tabX+15),107});
     fortifiedReplay.click(sites[1].chart);
-    fortifiedReplay.click({chartButtonX+18,chartCrossY+15});
+    fortifiedReplay.click({layout::chart.buttonX+18,layout::chart.crossY+15});
     if (fortifiedReplay.screen!=Screen::Field || fortifiedReplay.encounter()->node!=1
         || fortifiedReplay.encounter()->player.health!=140 || fortifiedReplay.encounter()->player.maxHealth!=140
         || fortifiedReplay.encounter()->enemies.size()!=2 || fortifiedReplay.encounter()->totalWaves!=3) return false;
@@ -1268,7 +1268,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         || afterReplay.health!=fortified.health || afterReplay.salvage!=fortified.salvage) return false;
 
     game.key(Key::Back);
-    game.click({65,titleMenuY+2*titleMenuPitch+16});
+    game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
     if (game.screen!=Screen::CharacterSelect) return false;
     controller(game,SDL_CONTROLLER_BUTTON_A);
     if (game.screen!=Screen::Field || game.encounter()->character!=Character::WarPrincess) return false;
@@ -1280,13 +1280,13 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.key(Key::Confirm);
     if (game.screen!=Screen::Title) return false;
 
-    const Vec newExpedition{65,titleMenuY+titleMenuPitch+16};
+    const Vec newExpedition{65,layout::title.menuY+layout::title.menuPitch+16};
     game.click(newExpedition);
     game.key(Key::Confirm);
     if (game.screen!=Screen::CharacterSelect) return false;
     game.click(princessCard);
     if (game.screen!=Screen::CharacterSelect) return false;
-    game.click({characterCardX+10,characterBackY+10});
+    game.click({layout::characters.x+10,layout::characters.backY+10});
     if (game.screen!=Screen::Title || !load(checkpoint,afterReplay) || afterReplay.cleared!=complete.cleared
         || afterReplay.character!=Character::WarPrincess) return false;
     game.click(newExpedition);

@@ -2,6 +2,7 @@
 
 #include "game.hpp"
 #include "options.hpp"
+#include "view_layout.hpp"
 #include <SDL.h>
 #include <array>
 #include <string_view>
@@ -16,33 +17,7 @@ enum class SaveIssue { None, Unreadable, BackupFailed, WriteFailed };
 constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
-constexpr int saveStatusX = 512;
-constexpr int saveStatusY = 472;
-constexpr int saveStatusWidth = 424;
-constexpr int saveStatusHeight = 20;
-constexpr int retrySaveX = 755;
 constexpr int firstChartTexture = 11;
-constexpr int chartTabWidth = 133;
-constexpr int chartTabX = 25;
-constexpr int chartButtonX = 730;
-constexpr int chartButtonWidth = 210;
-constexpr int chartCrossY = 442;
-constexpr int chartBladeY = 360;
-constexpr int chartCoatY = 384;
-constexpr int chartFortifyY = 408;
-constexpr int chartGearHeight = 21;
-constexpr int chartFortifyHeight = 29;
-constexpr int titleMenuY = 280;
-constexpr int titleMenuPitch = 40;
-constexpr int characterCardX = 44;
-constexpr int characterCardY = 114;
-constexpr int characterCardWidth = 206;
-constexpr int characterCardHeight = 298;
-constexpr int characterCardPitch = 222;
-constexpr int characterBackY = 480;
-constexpr int characterBackWidth = 112;
-constexpr int settingsRowY = 155;
-constexpr int settingsRowPitch = 47;
 enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Back, Count };
 
 class View {

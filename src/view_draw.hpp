@@ -1,0 +1,154 @@
+#pragma once
+
+#include "view.hpp"
+#include "view_palette.hpp"
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <initializer_list>
+#include <string>
+
+namespace tideward::drawing {
+
+constexpr float pi = 3.1415926536f;
+
+inline Color alpha(Color c, Uint8 a) { c.a = a; return c; }
+
+inline Color blend(Color a, Color b, float t) {
+    t = std::clamp(t, 0.f, 1.f);
+    auto channel = [t](Uint8 x, Uint8 y) { return static_cast<Uint8>(x + (y - x) * t); };
+    return {channel(a.r,b.r), channel(a.g,b.g), channel(a.b,b.b), channel(a.a,b.a)};
+}
+
+inline Color impactLight(Color base, const Fighter& fighter) {
+    return blend(base,{255,246,223,255},.76f*fighter.impactFlash/Fighter::impactFlashDuration);
+}
+
+struct Canvas {
+    SDL_Renderer* r;
+    Vec shift{};
+
+    void color(Color c) const { SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
+
+    void rect(float x, float y, float w, float h, Color c) const {
+        color(c);
+        const SDL_FRect bounds{x+shift.x, y+shift.y, w, h};
+        SDL_RenderFillRectF(r, &bounds);
+    }
+
+    void frame(float x, float y, float w, float h, Color c) const {
+        color(c);
+        const SDL_FRect bounds{x+shift.x, y+shift.y, w, h};
+        SDL_RenderDrawRectF(r, &bounds);
+    }
+
+    void line(Vec a, Vec b, Color c) const {
+        color(c);
+        a+=shift;
+        b+=shift;
+        SDL_RenderDrawLineF(r, a.x, a.y, b.x, b.y);
+    }
+
+    void facet(Vec a, Vec b, Vec c, Color light, Color mid, Color dark) const {
+        const SDL_Vertex vertices[]{
+            {{a.x+shift.x,a.y+shift.y},light,{}},
+            {{b.x+shift.x,b.y+shift.y},mid,{}},
+            {{c.x+shift.x,c.y+shift.y},dark,{}}
+        };
+        SDL_RenderGeometry(r,nullptr,vertices,3,nullptr,0);
+    }
+
+    void polygon(std::initializer_list<Vec> points, Color c) const {
+        const auto start=points.begin();
+        if (points.size()<3) return;
+        const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},c,{}}; };
+        // Most shapes are triangles or quads. Larger fans still fit on the stack.
+        std::array<SDL_Vertex,24> vertices;
+        if (points.size()<=10) {
+            std::size_t next=0;
+            for (auto p=start+1;p+1!=points.end();++p) {
+                vertices[next++]=vertex(*start);
+                vertices[next++]=vertex(*p);
+                vertices[next++]=vertex(*(p+1));
+            }
+            SDL_RenderGeometry(r,nullptr,vertices.data(),static_cast<int>(next),nullptr,0);
+            return;
+        }
+        for (auto p=start+1;p+1!=points.end();++p) {
+            const SDL_Vertex triangle[]{vertex(*start),vertex(*p),vertex(*(p+1))};
+            SDL_RenderGeometry(r,nullptr,triangle,3,nullptr,0);
+        }
+    }
+
+    void disk(Vec center, float rx, float ry, Color c, bool filled = true) const {
+        color(c);
+        center+=shift;
+        if (filled) {
+            for (int y = -static_cast<int>(ry); y <= static_cast<int>(ry); ++y) {
+                const float f = static_cast<float>(y) / ry;
+                const float x = rx * static_cast<float>(std::sqrt(std::max(0.0, 1.0 - f * f)));
+                SDL_RenderDrawLineF(r, center.x - x, center.y + y, center.x + x, center.y + y);
+            }
+            return;
+        }
+        Vec previous{center.x + rx, center.y};
+        for (int i = 1; i <= 48; ++i) {
+            const float a = i * (2 * pi / 48);
+            const Vec next{center.x + rx * std::cos(a), center.y + ry * std::sin(a)};
+            SDL_RenderDrawLineF(r, previous.x, previous.y, next.x, next.y);
+            previous = next;
+        }
+    }
+
+    void diamond(Vec center, float size, Color c) const {
+        polygon({{center.x, center.y-size}, {center.x+size, center.y},
+                 {center.x, center.y+size}, {center.x-size, center.y}}, c);
+    }
+
+    void segment(Vec a, Vec b, float thickness, Color c) const {
+        const Vec d = unit(b - a) * (thickness * .5f);
+        const Vec n{-d.y, d.x};
+        polygon({a + n, b + n, b - n, a - n}, c);
+    }
+};
+
+inline Vec interpolate(Vec a, Vec b, float t) { return a + (b-a)*t; }
+
+inline float ease(float progress) {
+    const float t=std::clamp(progress,0.f,1.f);
+    return t*t*(3-2*t);
+}
+
+inline constexpr int drakeStyle=1+static_cast<int>(EnemyType::Drake);
+inline constexpr int wardenStyle=drakeStyle+2;
+
+float random(int x, int y);
+void text(const Canvas& cv, Vec position, std::string_view value, int scale, Color c);
+float textWidth(std::string_view text, int scale);
+void center(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c);
+void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height = 9);
+void keyIcon(const Canvas& cv, Vec p, float scale, Color color);
+void warpstoneIcon(const Canvas& cv, Vec p, float scale);
+SDL_Texture* backdrop(SDL_Renderer* renderer, int slot);
+void lighthouse(const Canvas& cv, float x, float y, float scale, bool lit);
+void reeds(const Canvas& cv, Vec ground, float size, int seed);
+void scenery(const Canvas& cv, int theme);
+void atmosphere(const Canvas& cv, float time, int theme);
+const char* enemyName(EnemyType value);
+int playerStyle(Character character);
+void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth);
+void slash(const Canvas& cv, const Fighter& fighter, bool player);
+void attackCrest(const Canvas& cv, Vec p, float progress);
+void warningArc(const Canvas& cv, const Fighter& actor);
+void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth);
+void fireReflection(const Canvas& cv, const Surge& surge);
+void fireLane(const Canvas& cv, const Surge& fire);
+void gazeLane(const Canvas& cv, const Surge& surge);
+void currentLane(const Canvas& cv, const Surge& surge);
+void surgeRing(const Canvas& cv, const Surge& surge);
+void spell(const Canvas& cv, const Battle& battle);
+void stains(const Canvas& cv, const Battle& battle);
+void debris(const Canvas& cv, const Battle& battle, bool gore);
+
+} // namespace tideward::drawing

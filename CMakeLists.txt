@@ -6,6 +6,10 @@ add_executable(tideward WIN32
     src/main.cpp
     src/game.cpp
     src/view.cpp
+    src/view_scenery.cpp
+    src/view_figures.cpp
+    src/view_fx.cpp
+    src/view_ui.cpp
     src/sound.cpp
 )
 target_compile_features(tideward PRIVATE cxx_std_17)
