@@ -18,7 +18,7 @@ constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 constexpr int firstChartTexture = 11;
-enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Back, Count };
+enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, Back, Count };
 
 class View {
 public:
@@ -27,6 +27,9 @@ public:
     View(const View&) = delete;
     View& operator=(const View&) = delete;
     bool ready() const;
+    bool setIntegerScale(bool enabled);
+    bool setVSync(bool enabled);
+    bool vsyncEnabled() const;
     void draw(Screen screen, const Expedition& expedition, int selected, int menu,
               bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
               float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0);

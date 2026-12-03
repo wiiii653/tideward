@@ -35,6 +35,11 @@ enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
 enum class SiteModifier { None, Mist, Swift, DriftingCurrent };
 enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat, Vitality };
+enum class Difficulty { Story, Standard, Hard };
+enum class Technique { Balanced, Flow, Breaker };
+constexpr std::array difficultyNames{"STORY","STANDARD","HARD"};
+constexpr std::array techniqueNames{"BALANCED","FLOW","BREAKER"};
+constexpr std::array techniqueDescriptions{"STANDARD COMBO FINISHER","CHEAPER, LIGHTER FINISHER","COSTLIER GUARD-BREAKING FINISHER"};
 constexpr int baseVitality = 100;
 constexpr int vitalityPerRank = 20;
 constexpr int fortifyWaveSize = 2;
@@ -118,6 +123,7 @@ struct Expedition {
     bool drakeDrivenOff = false;
     Character character = Character::Knight;
     bool warpstoneDelivered = false;
+    Technique technique = Technique::Balanced;
 
     bool done(int node) const;
     bool carryingWarpstone() const { return done(finalNode) && !warpstoneDelivered; }
@@ -131,6 +137,7 @@ struct Expedition {
     int rank(Gear gear) const;
     int price(Gear gear) const { return 5 + rank(gear) * 3; }
     bool upgrade(Gear gear);
+    void cycleTechnique();
     bool highTide() const { return crossings % 4 >= 2; }
     bool recover();
     DrakeTrail drake() const;
@@ -219,6 +226,7 @@ struct Stain {
 
 struct Battle {
     Character character;
+    Technique technique;
     Fighter player;
     std::vector<Enemy> enemies;
     std::vector<Surge> surges;
@@ -245,7 +253,7 @@ struct Battle {
     int parries = 0;
     bool rising = false, won = false, lost = false, guarding = false;
 
-    Battle(int site, const Expedition& expedition);
+    Battle(int site, const Expedition& expedition, Difficulty difficulty = Difficulty::Standard);
     void update(float dt, const Input& input);
     std::size_t collectiblesRemaining() const {
         return pickups.size() + (keyPickup ? 1 : 0) + (warpstonePickup ? 1 : 0);
@@ -257,6 +265,8 @@ struct Battle {
     }
 
 private:
+    Difficulty difficulty;
+    float parryWindow() const;
     enum class Command { None, Light, Heavy, Dodge };
     Command queued = Command::None;
     Vec queuedMove;

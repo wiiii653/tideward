@@ -13,7 +13,8 @@ inline constexpr struct {
     int fortifyY;
     int gearHeight;
     int fortifyHeight;
-} chart{133, 25, 730, 210, 442, 360, 384, 408, 21, 29};
+    int techniqueY;
+} chart{133, 25, 730, 210, 442, 360, 384, 408, 21, 29, 515};
 
 inline constexpr struct {
     int menuY;
@@ -33,7 +34,8 @@ inline constexpr struct {
 inline constexpr struct {
     int rowY;
     int rowPitch;
-} settings{155, 47};
+    int rowHeight;
+} settings{145, 30, 26};
 
 inline constexpr struct {
     int x;

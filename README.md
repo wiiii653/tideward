@@ -79,7 +79,9 @@ Select **Training** from the title screen to practice movement, parries, riposte
 
 Select a cleared battle site and choose **Replay** to fight again with full vitality and two flares. Replays use your equipped upgrades, and your campaign checkpoint remains intact. Results show the crossing time, parries, and damage taken.
 
-Open **Options** from the title or pause menu to set music and effects volume, fullscreen, camera shake, and gore. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
+On the chart, press T or the right trigger to cycle combat styles. Balanced uses the standard finisher. Flow trades damage and knockback for a cheaper finisher. Breaker spends extra stamina to push enemies farther and interrupt braced foes.
+
+Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, and high-contrast hazard colors. Story gives more time to parry and reduces incoming damage. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
 
 Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to the battle music.
 

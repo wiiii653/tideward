@@ -27,6 +27,7 @@ inline Color impactLight(Color base, const Fighter& fighter) {
 struct Canvas {
     SDL_Renderer* r;
     Vec shift{};
+    bool accessible = false;
 
     void color(Color c) const { SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
 
@@ -111,6 +112,13 @@ struct Canvas {
         polygon({a + n, b + n, b - n, a - n}, c);
     }
 };
+
+inline Color hazardColor(TerrainHazard kind, bool accessible) {
+    constexpr std::array standard{coral,floodBlue,fireGold,currentBlue,gazeJade,fireGold};
+    constexpr std::array contrast{Color{255,175,226,255},Color{169,205,255,255},Color{255,207,129,255},
+        Color{255,240,136,255},Color{204,178,255,255},Color{132,241,249,255}};
+    return (accessible ? contrast : standard)[static_cast<std::size_t>(kind)];
+}
 
 inline Vec interpolate(Vec a, Vec b, float t) { return a + (b-a)*t; }
 

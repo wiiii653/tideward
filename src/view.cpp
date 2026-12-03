@@ -14,6 +14,19 @@ bool View::ready() const {
     return std::all_of(backdrops.begin(),backdrops.end(),[](auto* value) { return value != nullptr; });
 }
 
+bool View::setIntegerScale(bool enabled) {
+    return SDL_RenderSetIntegerScale(renderer,enabled ? SDL_TRUE : SDL_FALSE)==0;
+}
+
+bool View::setVSync(bool enabled) {
+    return SDL_RenderSetVSync(renderer,enabled ? 1 : 0)==0;
+}
+
+bool View::vsyncEnabled() const {
+    SDL_RendererInfo info{};
+    return SDL_GetRendererInfo(renderer,&info)==0 && (info.flags&SDL_RENDERER_PRESENTVSYNC)!=0;
+}
+
 static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
     const auto warning=[&](int row, const char* label, Color hue, float remaining, const char* state) {
         const float y=13.f+row*35.f;
@@ -23,13 +36,12 @@ static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& bo
     };
     if (airborne(boss.body.action)) {
         const bool locked=boss.body.action==Action::Dive;
-        warning(0,"DRAKE DIVE",locked ? fireGold : coral,
+        warning(0,"DRAKE DIVE",hazardColor(locked ? TerrainHazard::Cinders : TerrainHazard::None,cv.accessible),
                 locked ? 1-boss.body.timer/DrakeDive::warning : 1,locked ? "MOVE CLEAR" : "TRACKING");
         return;
     }
 
     constexpr std::array names{"","FLOOD SURGE","CINDERS","CURRENT","GAZE","FIRE BREATH"};
-    constexpr std::array hues{cream,floodBlue,fireGold,currentBlue,gazeJade,fireGold};
     std::array<const Surge*,names.size()> threats{};
     for (const auto& surge : battle.surges) {
         if (surge.age<0) continue;
@@ -42,7 +54,7 @@ static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& bo
         const auto* surge=threats[i];
         if (!surge) continue;
         const bool charging=surge->age<surge->warning();
-        warning(row++,names[i],hues[i],charging ? 1-surge->age/surge->warning() : 0,
+        warning(row++,names[i],hazardColor(surge->kind,cv.accessible),charging ? 1-surge->age/surge->warning() : 0,
                 charging ? "INCOMING" : "IMPACT");
     }
 }
@@ -73,10 +85,10 @@ static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss
 }
 
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
-    const Canvas cv{renderer};
+    const Canvas cv{renderer,{},options.accessibleColors};
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
-    const Canvas world{renderer,shake};
+    const Canvas world{renderer,shake,options.accessibleColors};
     const SDL_FRect background{-3+shake.x*.42f,-3+shake.y*.42f,width+6.f,height+6.f};
     SDL_RenderCopyF(renderer,backdrops[sites[battle.node].theme],nullptr,&background);
     const int theme=sites[battle.node].theme;
@@ -134,7 +146,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (!airborne(body.action)) continue;
         const bool locked=body.action==Action::Dive;
         const float r=DrakeDive::radius;
-        const Color edge=locked ? fireGold : coral;
+        const Color edge=hazardColor(locked ? TerrainHazard::Cinders : TerrainHazard::None,cv.accessible);
         world.disk(body.position,r,r,alpha(edge,32));
         world.disk(body.position,r,r,edge,false);
         const float clock=locked ? std::max(2.f,r*(1-body.timer/DrakeDive::warning)) : r-4;

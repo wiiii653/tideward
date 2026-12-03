@@ -29,7 +29,7 @@ template <typename T, void (*Destroy)(T*)>
 using Sdl = std::unique_ptr<T, decltype(Destroy)>;
 
 constexpr float tick = 1.f / 120;
-enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, Fortify, RetrySave };
+enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, Fortify, Technique, RetrySave };
 enum class Confirmation { None, NewExpedition, Quit };
 
 std::filesystem::path savePath();
@@ -65,6 +65,11 @@ public:
         sound.volume(options.music,options.effects);
         if (window && options.fullscreen && SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP)!=0)
             options.fullscreen=false;
+        if (window) {
+            if (!view.setVSync(options.vsync)) options.vsync=view.vsyncEnabled();
+            if (!view.setIntegerScale(options.integerScale)) options.integerScale=false;
+            SDL_SetWindowMinimumSize(window,options.integerScale ? width : 640,options.integerScale ? height : 360);
+        }
         hasExpedition=load(this->saveFile,expedition);
         if (!hasExpedition && checkpointPresent(this->saveFile)) saveIssue=SaveIssue::Unreadable;
         selectRegion(expedition.activeRegion());
@@ -160,6 +165,30 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::Gore:
         options.gore=amount>0;
         break;
+    case Setting::Difficulty: {
+        const int count=static_cast<int>(difficultyNames.size());
+        options.difficulty=static_cast<Difficulty>((static_cast<int>(options.difficulty)+amount+count)%count);
+        if (settingsReturn==Screen::Paused) say("DIFFICULTY APPLIES TO THE NEXT BATTLE");
+        break;
+    }
+    case Setting::IntegerScale:
+        if (window && !view.setIntegerScale(amount>0)) {
+            say("INTEGER SCALING COULD NOT BE CHANGED");
+            return;
+        }
+        options.integerScale=amount>0;
+        if (window) SDL_SetWindowMinimumSize(window,options.integerScale ? width : 640,options.integerScale ? height : 360);
+        break;
+    case Setting::VSync:
+        if (window && !view.setVSync(amount>0)) {
+            say("VSYNC IS UNAVAILABLE WITH THIS RENDERER");
+            return;
+        }
+        options.vsync=amount>0;
+        break;
+    case Setting::AccessibleColors:
+        options.accessibleColors=amount>0;
+        break;
     case Setting::Back:
         setScreen(settingsReturn);
         return;
@@ -176,7 +205,7 @@ void Game::practice(int step, Character character) {
     replay=false;
     Expedition supplies;
     supplies.character=character;
-    battle=std::make_unique<Battle>(1,supplies);
+    battle=std::make_unique<Battle>(1,supplies,options.difficulty);
     battle->flares=0;
     if (step>=3) {
         auto& sentry=battle->enemies.front().body;
@@ -251,7 +280,7 @@ void Game::start() {
         supplies.health=supplies.maxHealth();
         supplies.flares=2;
     }
-    battle=std::make_unique<Battle>(selected,supplies);
+    battle=std::make_unique<Battle>(selected,supplies,options.difficulty);
     pulse=0;
     setScreen(Screen::Field);
 }
@@ -403,6 +432,9 @@ void Game::advance() {
         if (menu==static_cast<int>(Setting::Fullscreen)) toggleFullscreen();
         else if (menu==static_cast<int>(Setting::Shake)) changeSetting(Setting::Shake,options.shake ? -1 : 1);
         else if (menu==static_cast<int>(Setting::Gore)) changeSetting(Setting::Gore,options.gore ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::IntegerScale)) changeSetting(Setting::IntegerScale,options.integerScale ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::VSync)) changeSetting(Setting::VSync,options.vsync ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::AccessibleColors)) changeSetting(Setting::AccessibleColors,options.accessibleColors ? -1 : 1);
         else changeSetting(static_cast<Setting>(menu),1);
         break;
     case Screen::Field:
@@ -471,6 +503,11 @@ void Game::key(Key key) {
                 say(expedition.health==expedition.maxHealth() ? "VITALITY IS FULL" : "FIELD KIT COSTS 2 SALVAGE");
             }
         }
+        if (key==Key::Technique) {
+            expedition.cycleTechnique();
+            sound.play(Event::Select);
+            checkpoint();
+        }
         if (key==Key::Blade || key==Key::Coat || key==Key::Fortify) {
             const auto gear=key==Key::Blade ? Gear::Blade : key==Key::Coat ? Gear::Coat : Gear::Vitality;
             if (expedition.upgrade(gear)) {
@@ -513,7 +550,7 @@ void Game::click(Vec p) {
         if (hit(layout::characters.x,layout::characters.backY,layout::characters.backWidth,35)) key(Key::Back);
     } else if (screen==Screen::Settings) {
         for (int i=0;i<static_cast<int>(Setting::Count);i++) {
-            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,35)) continue;
+            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,layout::settings.rowHeight)) continue;
             menu=i;
             if (i==static_cast<int>(Setting::Music) || i==static_cast<int>(Setting::Effects))
                 changeSetting(static_cast<Setting>(i),p.x<627 ? -1 : 1);
@@ -544,6 +581,7 @@ void Game::click(Vec p) {
         else if (hit(layout::chart.buttonX,layout::chart.coatY,layout::chart.buttonWidth,layout::chart.gearHeight)) key(Key::Coat);
         else if (hit(layout::chart.buttonX,layout::chart.fortifyY,layout::chart.buttonWidth,layout::chart.fortifyHeight)) key(Key::Fortify);
         else if (hit(285,484,174,35)) key(Key::Heal);
+        else if (hit(25,layout::chart.techniqueY-3,550,16)) key(Key::Technique);
     } else if (screen==Screen::Paused || screen==Screen::Victory || screen==Screen::Defeat) {
         if (hit(320,256,320,35)) {
             menu=0;
@@ -623,6 +661,7 @@ void keyboard(Game& game, SDL_Keycode key) {
     case SDLK_u: game.key(Key::Blade); break;
     case SDLK_i: game.key(Key::Coat); break;
     case SDLK_v: game.key(Key::Fortify); break;
+    case SDLK_t: game.key(Key::Technique); break;
     case SDLK_j: game.key(Key::Light); break;
     case SDLK_k: game.key(Key::Heavy); break;
     case SDLK_SPACE: game.key(Key::Dodge); break;
@@ -1049,6 +1088,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                     if (incoming(TerrainHazard::Gaze) && incoming(TerrainHazard::Cinders)) {
                         crossing.draw();
                         if (!frame("medusa-overlap.bmp")) return false;
+                        Options accessible;
+                        accessible.accessibleColors=true;
+                        Expedition progress;
+                        progress.crossings=nodeCount-2;
+                        view.draw(Screen::Field,progress,battle.node,0,true,&battle,accessible,-1,false,0,0,"",SaveIssue::None);
+                        if (!frame("accessible-hazards.bmp")) return false;
                         capturedOverlappingHazards=true;
                     }
                 }
@@ -1411,6 +1456,7 @@ static int runApp(int argc, char** argv) {
     const double frequency=static_cast<double>(SDL_GetPerformanceFrequency());
     auto last=SDL_GetPerformanceCounter();
     float accumulated=0.f;
+    bool triggerHeld=false;
     while (game.running) {
         SDL_Event event;
         while (SDL_PollEvent(&event)) {
@@ -1437,7 +1483,17 @@ static int runApp(int argc, char** argv) {
             case SDL_CONTROLLERDEVICEREMOVED:
                 if (pad && event.cdevice.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.get()))) {
                     pad.reset();
+                    triggerHeld=false;
                     openPad();
+                }
+                break;
+            case SDL_CONTROLLERAXISMOTION:
+                if (pad && event.caxis.axis==SDL_CONTROLLER_AXIS_TRIGGERRIGHT
+                    && event.caxis.which==SDL_JoystickInstanceID(SDL_GameControllerGetJoystick(pad.get()))) {
+                    if (!triggerHeld && event.caxis.value>16000) {
+                        triggerHeld=true;
+                        game.key(Key::Technique);
+                    } else if (event.caxis.value<8000) triggerHeld=false;
                 }
                 break;
             case SDL_CONTROLLERBUTTONDOWN:

@@ -297,7 +297,8 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     Expedition entry;
     if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
-    const bool hasCasters = magic == "TIDEWARD-7";
+    const bool hasTechnique = magic == "TIDEWARD-8";
+    const bool hasCasters = magic == "TIDEWARD-7" || hasTechnique;
     const bool hasVitality = magic == "TIDEWARD-6" || hasCasters;
     const bool hasWarpstoneState = magic == "TIDEWARD-5" || hasVitality;
     const bool hasCharacter = magic == "TIDEWARD-4" || hasWarpstoneState;
@@ -325,6 +326,11 @@ bool load(const std::filesystem::path& path, Expedition& result) {
         entry.warpstoneDelivered=entry.done(finalNode);
     }
     if (hasVitality && !(file >> entry.vitalityRank)) return false;
+    if (hasTechnique) {
+        int technique;
+        if (!(file >> technique) || technique<0 || technique>=static_cast<int>(techniqueNames.size())) return false;
+        entry.technique=static_cast<Technique>(technique);
+    }
     if (entry.vitalityRank < 0 || entry.vitalityRank > maxUpgradeRank) return false;
     if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > entry.maxHealth()
         || entry.flares < 0 || entry.flares > maxFlares || entry.salvage < 0
@@ -373,11 +379,12 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-7\n" << expedition.cleared << ' ' << expedition.health << ' '
+    contents << "TIDEWARD-8\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
              << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
-             << expedition.warpstoneDelivered << ' ' << expedition.vitalityRank << '\n';
+             << expedition.warpstoneDelivered << ' ' << expedition.vitalityRank << ' '
+             << static_cast<int>(expedition.technique) << '\n';
     return persist(path, contents.str());
 }
 
@@ -386,25 +393,44 @@ bool load(const std::filesystem::path& path, Options& options) {
     std::string magic;
     Options entry;
     int fullscreen, shake, gore;
-    if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore) || magic != "TIDEWARD-OPTIONS-1"
+    if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
+        || (magic!="TIDEWARD-OPTIONS-1" && magic!="TIDEWARD-OPTIONS-2")
         || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
         || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
     entry.fullscreen = fullscreen != 0;
     entry.shake = shake != 0;
     entry.gore = gore != 0;
+    if (magic=="TIDEWARD-OPTIONS-2") {
+        int difficulty, integerScale, vsync, accessibleColors;
+        if (!(file >> difficulty >> integerScale >> vsync >> accessibleColors)
+            || difficulty<0 || difficulty>=static_cast<int>(difficultyNames.size())
+            || integerScale<0 || integerScale>1 || vsync<0 || vsync>1
+            || accessibleColors<0 || accessibleColors>1) return false;
+        entry.difficulty=static_cast<Difficulty>(difficulty);
+        entry.integerScale=integerScale!=0;
+        entry.vsync=vsync!=0;
+        entry.accessibleColors=accessibleColors!=0;
+    }
     options = entry;
     return true;
 }
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-1\n" << options.music << ' ' << options.effects << ' '
-             << options.fullscreen << ' ' << options.shake << ' ' << options.gore << '\n';
+    contents << "TIDEWARD-OPTIONS-2\n" << options.music << ' ' << options.effects << ' '
+             << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
+             << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
+             << options.vsync << ' ' << options.accessibleColors << '\n';
     return persist(path, contents.str());
 }
 
-Battle::Battle(int site, const Expedition& expedition)
-    : character(expedition.character), node(site), flares(expedition.flares), rising(expedition.highTide()),
+void Expedition::cycleTechnique() {
+    technique=static_cast<Technique>((static_cast<std::size_t>(technique)+1)%techniqueNames.size());
+}
+
+Battle::Battle(int site, const Expedition& expedition, Difficulty mode)
+    : character(expedition.character), technique(expedition.technique), node(site), flares(expedition.flares), rising(expedition.highTide()),
+      difficulty(mode),
       blade(expedition.blade), coat(expedition.coat) {
     player.position = {275, 348};
     player.maxHealth = static_cast<float>(expedition.maxHealth());
@@ -549,6 +575,10 @@ void Battle::strike(const Attack& attack) {
     const bool charged = player.charged;
     const bool heavy = attack.heavy;
     float damage = attack.damage + blade * attack.upgrade + (fury>0 ? 10.f : 0.f);
+    const bool finisher=player.action==Action::Finisher;
+    const bool breaker=finisher && technique==Technique::Breaker;
+    const bool flow=finisher && technique==Technique::Flow;
+    if (flow) damage*=.78f;
     if (charged) damage += 15.f;
     bool connected = false;
     const bool firstContact=swingTargets==0;
@@ -590,10 +620,10 @@ void Battle::strike(const Attack& attack) {
             || (enemy.type==E::Medusa && target.action!=Action::Recover);
         const bool interrupt = player.action==Action::Crosscut
             && (enemy.type==E::Raker || enemy.type==E::Stalker || enemy.type==E::Wisp || enemy.type==E::Caller);
-        const bool stagger=charged || (!drake && ((heavy && !braced) || interrupt || target.action==Action::Recover));
+        const bool stagger=charged || (!drake && ((heavy && (!braced || breaker)) || interrupt || target.action==Action::Recover));
         if (target.health<=0 || (target.action!=Action::Landed && stagger)) {
             action(target, Action::Stagger);
-            const float knockback = player.action==Action::Finisher ? 53.f : heavy ? 37.f : 14.f;
+            const float knockback = finisher ? (breaker ? 72.f : flow ? 30.f : 53.f) : heavy ? 37.f : 14.f;
             target.position = arena(target.position + unit(offset) * knockback);
         }
         if (charged) spray(Debris::Spark, target.position, unit(offset), 46, 13);
@@ -608,8 +638,13 @@ void Battle::strike(const Attack& attack) {
     if (swingHits>1) events.push_back(Event::Chain);
 }
 
+float Battle::parryWindow() const {
+    return difficulty==Difficulty::Story ? .27f : difficulty==Difficulty::Hard ? .13f : guardWindow;
+}
+
 void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
     if (player.action == Action::Dodge || player.cooldown > 0) return;
+    damage*=difficulty==Difficulty::Story ? .75f : difficulty==Difficulty::Hard ? 1.20f : 1.f;
     if (enemy && guarding && dot(unit(origin - player.position), player.facing) > -.05f) {
         const auto shieldContact=[&](int sparks) {
             player.shieldRaise = 1;
@@ -617,7 +652,7 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
             const float edge=player.facing.x<0 ? -23.f : 23.f;
             spray(Debris::Spark,player.position+Vec{edge,0},player.facing,46,sparks);
         };
-        if (guardTime <= guardWindow) {
+        if (guardTime <= parryWindow()) {
             action(enemy->body, Action::Stagger);
             enemy->body.flash = .23f;
             shieldContact(16);
@@ -694,7 +729,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
     if (guarding) player.facing = forward;
     guardTime = guarding && wasGuarding ? guardTime + dt : 0;
     wasGuarding = guarding;
-    player.guard = guarding ? (guardTime <= guardWindow ? 1.f : .55f) : 0;
+    player.guard = guarding ? (guardTime <= parryWindow() ? 1.f : .55f) : 0;
 
     if (player.action == Action::Idle || followWindow) {
         player.charged = false;
@@ -730,8 +765,10 @@ void Battle::updatePlayer(float dt, const Input& input) {
             else if (linked && lastHit==Action::Light) next=Action::Crosscut;
             else if (heavy && !castsSpells(character) && nearest && dot(unit(queuedMove),forward)>.65f) next=Action::Lunge;
             const auto* attack=attackProfile(next,character);
-            if (stamina >= attack->cost) {
-                stamina -= attack->cost;
+            const float cost=attack->cost+(next==Action::Finisher ? (technique==Technique::Flow ? -8.f
+                : technique==Technique::Breaker ? 6.f : 0.f) : 0.f);
+            if (stamina >= cost) {
+                stamina -= cost;
                 player.facing = player.aim = forward;
                 player.charged = riposte > 0;
                 swingHits=(next==Action::Crosscut || next==Action::Finisher) ? chainHits+1 : 1;
@@ -1311,8 +1348,71 @@ static bool testVariants() {
     return std::abs(locked-start)>40 && std::abs(court.surges.front().position.y-locked)<.01f;
 }
 
+static bool testCombatOptions(const std::filesystem::path& directory) {
+    const auto settings=directory/"test-settings.dat";
+    {
+        std::ofstream legacy(settings);
+        legacy << "TIDEWARD-OPTIONS-1\n3 7 0 1 1\n";
+    }
+    Options preferences;
+    if (!load(settings,preferences) || preferences.difficulty!=Difficulty::Standard || !preferences.vsync
+        || preferences.integerScale || preferences.accessibleColors) return false;
+    preferences.difficulty=Difficulty::Hard;
+    preferences.vsync=false;
+    preferences.integerScale=true;
+    preferences.accessibleColors=true;
+    Options reloaded;
+    if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
+        || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors) return false;
+
+    constexpr float step=1.f/120;
+    for (const auto difficulty : {Difficulty::Story,Difficulty::Standard,Difficulty::Hard}) {
+        Battle battle(1,{},difficulty);
+        battle.surges.push_back({battle.player.position,.917f,45.f,TerrainHazard::Flood});
+        battle.update(step,{});
+        const float damage=difficulty==Difficulty::Story ? 12.75f : difficulty==Difficulty::Hard ? 20.4f : 17.f;
+        if (std::abs(battle.damageTaken-damage)>.001f) return false;
+    }
+
+    const auto checkpoint=directory/"test-technique.dat";
+    {
+        std::ofstream previous(checkpoint);
+        previous << "TIDEWARD-7\n1 100 0 2 0 0 0 0 0 2 0 0\n";
+    }
+    Expedition run;
+    if (!load(checkpoint,run) || run.character!=Character::Wizard || run.technique!=Technique::Balanced) return false;
+    for (const auto technique : {Technique::Balanced,Technique::Flow,Technique::Breaker}) {
+        if (run.technique!=technique) return false;
+        Expedition back;
+        if (!save(checkpoint,run) || !load(checkpoint,back) || back.technique!=technique) return false;
+        Battle battle(1,back);
+        auto& target=battle.enemies.front().body;
+        target.position=battle.player.position+Vec{100,0};
+        target.health=target.maxHealth=120;
+        target.action=Action::Breathe;
+        target.timer=-10;
+        Input input;
+        input.light=true;
+        battle.update(step,input);
+        for (int i=0;i<60 && !battle.canLink();++i) battle.update(step,{});
+        if (!battle.canLink()) return false;
+        while (battle.player.timer<.23f) battle.update(step,{});
+        const float before=battle.stamina;
+        input={};
+        input.heavy=true;
+        battle.update(step,input);
+        const float price=technique==Technique::Flow ? 16.f : technique==Technique::Breaker ? 30.f : 24.f;
+        if (battle.player.action!=Action::Finisher || battle.stamina!=before-price) return false;
+        for (int i=0;i<45;++i) battle.update(step,{});
+        const float remaining=technique==Technique::Flow ? 106.f-34.f*.78f : 72.f;
+        if (std::abs(target.health-remaining)>.001f) return false;
+        run.cycleTechnique();
+    }
+    return run.technique==Technique::Balanced;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
-    if (!testVariants()) return false;
+    if (!testVariants() || !testCombatOptions(directory)) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

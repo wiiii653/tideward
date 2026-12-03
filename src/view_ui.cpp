@@ -386,6 +386,9 @@ void View::chart(const Expedition& run, int selected, float time) {
     text(cv,{285,500},"R FIELD KIT - 2 SALVAGE",1,run.salvage>=2 && run.health<run.maxHealth() ? teal : muted);
     text(cv,{485,500},"Q/E REGIONS",1,muted);
     text(cv,{616,500},"ESC TITLE",1,muted);
+    const auto technique=static_cast<std::size_t>(run.technique);
+    text(cv,{25,layout::chart.techniqueY},"T / RT STYLE: "+std::string(techniqueNames[technique])+"   /   "
+        +techniqueDescriptions[technique],1,teal);
     const bool nearby=trail.site>=chapter.first && trail.site<=chapter.mapEnd();
     text(cv,{730,500},nearby ? trail.hunting ? "DRAKE HUNTING" : "DRAKE PATROLLING"
         : run.highTide() ? "SURGES IN EXPOSED RUINS" : "TIDE SHIFTS EVERY 2 WINS",
@@ -439,22 +442,25 @@ void View::settings(const Options& options, int menu) {
     cv.frame(208,63,544,416,rule);
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
-    constexpr std::array<const char*,6> labels{"MUSIC VOLUME","EFFECTS VOLUME","FULLSCREEN","CAMERA SHAKE","GORE","BACK"};
-    const std::array<std::string,6> values{std::to_string(options.music*10)+"%",
+    constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","BACK"};
+    const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
         std::to_string(options.effects*10)+"%",options.fullscreen ? "ON" : "OFF",
-        options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",""};
+        options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
+        options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
-        cv.rect(235,y,490,35,active ? Color{27,61,62,255} : pane);
-        cv.frame(235,y,490,35,active ? teal : rule);
-        text(cv,{249,y+10},labels[i],2,active ? teal : cream);
+        cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
+        cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
+        text(cv,{249,y+6},labels[i],2,active ? teal : cream);
         if (i<2) {
-            bar(cv,{480,y+13},103,(i==0 ? options.music : options.effects)/10.f,teal,7);
-            text(cv,{596,y+10},"-",2,muted);
-            text(cv,{691,y+10},"+",2,muted);
+            bar(cv,{480,y+10},103,(i==0 ? options.music : options.effects)/10.f,teal,7);
+            text(cv,{596,y+6},"-",2,muted);
+            text(cv,{691,y+6},"+",2,muted);
         }
-        if (!values[i].empty()) text(cv,{679-textWidth(values[i],2),y+10},values[i],2,cream);
+        if (!values[i].empty()) text(cv,{679-textWidth(values[i],2),y+6},values[i],2,cream);
     }
     text(cv,{235,450},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
 }

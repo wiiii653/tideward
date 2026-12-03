@@ -117,7 +117,8 @@ void warningArc(const Canvas& cv, const Fighter& actor) {
     if (actor.action!=Action::Windup || actor.health<=0) return;
     const float half=std::acos(actor.warningCone), reach=actor.warningReach;
     const float charge=ease(actor.windup);
-    const Color hot=blend(coral,{255,226,153,255},charge);
+    const Color warning=hazardColor(TerrainHazard::None,cv.accessible);
+    const Color hot=blend(warning,cv.accessible ? cream : Color{255,226,153,255},charge);
     const Vec origin=actor.position, side{-actor.aim.y,actor.aim.x};
     const auto radial=[&](float a) { return actor.aim*std::cos(a)+side*std::sin(a); };
     const float sweep=reach*(.16f+.84f*charge);
@@ -125,15 +126,15 @@ void warningArc(const Canvas& cv, const Fighter& actor) {
     for (int i=1;i<=24;++i) {
         const Vec dir=radial(half*(i/12.f-1));
         const Vec left=origin+prior*reach, right=origin+dir*reach;
-        cv.facet(origin,left,right,alpha(coral,11),alpha(coral,65),alpha(coral,65));
+        cv.facet(origin,left,right,alpha(warning,11),alpha(warning,65),alpha(warning,65));
         cv.segment(left,right,4,alpha(ink,204));
-        cv.segment(left,right,1.8f,hot);
+        cv.segment(left,right,cv.accessible ? 2.8f : 1.8f,hot);
         cv.polygon({origin+prior*(sweep-5),origin+prior*sweep,origin+dir*sweep,origin+dir*(sweep-5)},
                    alpha(hot,static_cast<Uint8>(82+102*charge)));
         if (i%4==0 && i<24) cv.segment(right,origin+dir*(reach-(i==12 ? 10 : 5)),2,hot);
         prior=dir;
     }
-    for (float a : {-half,half}) cv.segment(origin,origin+radial(a)*reach,1.7f,coral);
+    for (float a : {-half,half}) cv.segment(origin,origin+radial(a)*reach,1.7f,warning);
 }
 
 void attackCrest(const Canvas& cv, Vec p, float progress) {
@@ -189,10 +190,12 @@ void fireLane(const Canvas& cv, const Surge& fire) {
     const Vec side{-fire.aim.y,fire.aim.x};
     const auto at=[&](float x,float y) { return fire.position+fire.aim*x+side*y; };
     const float radius=fire.radius;
+    const Color marking=hazardColor(TerrainHazard::Fire,cv.accessible);
     cv.polygon({at(0,-radius),at(1100,-radius),at(1100,radius),at(0,radius)},alpha(fireRed,lit ? 72 : 40));
     for (float edge : {-radius,radius}) {
         cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(1100,edge),lit ? 3.f : 2.f,lit ? fireCore : fireGold);
+        cv.segment(at(0,edge),at(1100,edge),lit || cv.accessible ? 3.f : 2.f,
+                   lit ? (cv.accessible ? cream : fireCore) : marking);
     }
     if (lit) return;
     const float charge=ease(warning);
@@ -207,7 +210,8 @@ void fireLane(const Canvas& cv, const Surge& fire) {
 }
 
 void gazeLane(const Canvas& cv, const Surge& surge) {
-    constexpr Color jade=gazeJade, gold{248,234,157,255};
+    const Color jade=hazardColor(TerrainHazard::Gaze,cv.accessible);
+    const Color gold=cv.accessible ? cream : Color{248,234,157,255};
     const bool live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning());
     const Vec side{-surge.aim.y,surge.aim.x};
@@ -216,7 +220,7 @@ void gazeLane(const Canvas& cv, const Surge& surge) {
     cv.polygon({at(0,-r),at(1100,-r),at(1100,r),at(0,r)},alpha(jade,live ? 94 : 39));
     for (float edge : {-r,r}) {
         cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(1100,edge),live ? 3.f : 2.f,live ? gold : jade);
+        cv.segment(at(0,edge),at(1100,edge),live || cv.accessible ? 3.f : 2.f,live ? gold : jade);
         cv.line(at(0,edge*.90f),at(1100,edge*.90f),alpha(gold,122));
     }
     if (live) {
@@ -239,7 +243,8 @@ void gazeLane(const Canvas& cv, const Surge& surge) {
 void currentLane(const Canvas& cv, const Surge& surge) {
     const bool live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning()), r=surge.radius;
-    const Color crest=blend(currentBlue,cream,charge*.8f);
+    const Color marking=hazardColor(TerrainHazard::Current,cv.accessible);
+    const Color crest=blend(marking,cream,charge*.8f);
     const auto at=[&](float along,float across) {
         return surge.vertical ? Vec{surge.position.x+across,247+along} : Vec{106+along,surge.position.y+across};
     };
@@ -248,7 +253,7 @@ void currentLane(const Canvas& cv, const Surge& surge) {
     for (float sign : {-1.f,1.f}) {
         const float edge=sign*r;
         cv.segment(at(0,edge),at(span,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(span,edge),live ? 3.f : 2.f,live ? cream : currentBlue);
+        cv.segment(at(0,edge),at(span,edge),live || cv.accessible ? 3.f : 2.f,live ? cream : marking);
         cv.line(at(0,edge*(.23f+.77f*charge)),at(span,edge*(.23f+.77f*charge)),alpha(cream,162));
     }
     cv.line(at(0,-r),at(0,r),crest);
@@ -269,7 +274,7 @@ void surgeRing(const Canvas& cv, const Surge& surge) {
     const float progress=ease(surge.age/surge.warning());
     const float burst=ease((surge.age-surge.warning())/Surge::afterglow);
     const float r=surge.radius;
-    const Color hue=cinders ? fireGold : floodBlue;
+    const Color hue=hazardColor(surge.kind,cv.accessible);
     const Color rim=blend(hue,cream,.72f*progress);
     const Vec center=surge.position;
     cv.disk(center,r,r,alpha(hue,live ? 67 : 28));

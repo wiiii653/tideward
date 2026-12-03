@@ -1,6 +1,6 @@
 #pragma once
 
-#include <filesystem>
+#include "game.hpp"
 
 namespace tideward {
 
@@ -10,6 +10,10 @@ struct Options {
     bool fullscreen = false;
     bool shake = true;
     bool gore = true;
+    Difficulty difficulty = Difficulty::Standard;
+    bool integerScale = false;
+    bool vsync = true;
+    bool accessibleColors = false;
 };
 
 bool load(const std::filesystem::path& path, Options& options);
