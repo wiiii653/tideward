@@ -81,9 +81,11 @@ Select a cleared battle site and choose **Replay** to fight again with full vita
 
 On the chart, press T or the right trigger to cycle combat styles. Balanced uses the standard finisher. Flow trades damage and knockback for a cheaper finisher. Breaker spends extra stamina to push enemies farther and interrupt braced foes.
 
-Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, and high-contrast hazard colors. Story gives more time to parry and reduces incoming damage. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
+Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, high-contrast hazard colors, and Reduce Flashes. Warning Volume adjusts attack cues separately from other effects. Story gives more time to parry, reduces incoming damage, and simplifies Medusa’s final phase. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
 
 Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to the battle music.
+
+After relighting the beacon, select a cleared site on the chart and press **C** or click the **left stick** to cycle replay challenges. One Hit ends the attempt on the first damaging hit. No Flares removes flares, and 30 Seconds puts the crossing on a timer.
 
 ## Controls
 

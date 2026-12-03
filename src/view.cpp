@@ -86,15 +86,20 @@ static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss
 }
 
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
-    const Canvas cv{renderer,{},options.accessibleColors};
+    const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
-    const Canvas world{renderer,shake,options.accessibleColors};
+    const Canvas world{renderer,shake,options.accessibleColors,options.reduceFlashes};
     const SDL_FRect background{-3+shake.x*.42f,-3+shake.y*.42f,width+6.f,height+6.f};
     SDL_RenderCopyF(renderer,backdrops[sites[battle.node].theme],nullptr,&background);
     const int theme=sites[battle.node].theme;
     scenery(cv,theme);
-    atmosphere(cv,battle.time,theme);
+    const bool bossPressure=(sites[battle.node].kind==Kind::Boss || battle.drakeIntercepted)
+        && (!battle.surges.empty() || std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
+            return enemy.body.health>0 && (airborne(enemy.body.action) || enemy.body.action==Action::Windup);
+        }));
+    if (!bossPressure) atmosphere(cv,battle.time,theme);
+    weather(cv,battle,bossPressure);
     if (sites[battle.node].modifier==SiteModifier::Mist && battle.fightingSite()) {
         for (int i=0;i<7;++i) {
             const float x=-180+std::fmod(i*173.f+battle.time*(11+i),1320.f);
@@ -106,6 +111,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     }
     for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
+    debris(world,battle,options.gore,bossPressure);
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
     constexpr std::array<const char*,4> powerSymbols{"+","S","F","W"};
@@ -125,6 +131,8 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         }
     }
     const auto drawPickups=[&]() {
+        std::vector<SDL_FRect> labels;
+        labels.reserve(battle.pickups.size());
         for (const auto& pickup : battle.pickups) {
             const auto i=static_cast<int>(pickup.kind);
             const auto tint=powerColors[i];
@@ -135,7 +143,25 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             world.diamond(p,13,outline);
             world.diamond(p,10,tint);
             center(world,p.x,p.y-3,powerSymbols[i],1,ink);
-            center(world,floor.x,floor.y+10,powerNames[i],1,tint);
+            const float span=textWidth(powerNames[i],1)+8;
+            SDL_FRect label{floor.x-span*.5f,floor.y+8,span,11};
+            const auto occupied=[&] {
+                return std::any_of(labels.begin(),labels.end(),[&](const SDL_FRect& other) {
+                    return SDL_HasIntersectionF(&label,&other)==SDL_TRUE;
+                });
+            };
+            while (label.y+label.h<=475 && occupied()) label.y+=label.h;
+            if (label.y+label.h>475) {
+                label.y=floor.y-label.h-28;
+                while (occupied()) label.y-=label.h;
+            }
+            labels.push_back(label);
+        }
+        for (std::size_t n=0;n<labels.size();++n) {
+            const auto& label=labels[n];
+            const auto i=static_cast<int>(battle.pickups[n].kind);
+            world.rect(label.x,label.y,label.w,label.h,alpha(ink,228));
+            center(world,label.x+label.w*.5f,label.y+2,powerNames[i],1,powerColors[i]);
         }
     };
     const Surge* fire=nullptr;
@@ -163,9 +189,10 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const float clock=locked ? std::max(2.f,r*(1-body.timer/DrakeDive::warning)) : r-4;
         world.disk(body.position,clock,clock,alpha(cream,200),false);
     }
+    spell(world,battle);
     if (!collecting) drawPickups();
     struct Layer { const Fighter* fighter; int style; };
-    std::vector<Layer> layers{{&battle.player,playerStyle(battle.character)}};
+    std::vector<Layer> layers;
     layers.reserve(1 + battle.enemies.size());
     for (const auto& enemy : battle.enemies) {
         const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
@@ -184,12 +211,11 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,showHealth);
         else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
     }
-    spell(world,battle);
+    figure(world,battle.player,playerStyle(battle.character),options.gore);
     if (battle.petrified>0) {
         world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
         center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
     }
-    debris(world,battle,options.gore);
     if (collecting) drawPickups();
     const bool collectKey=battle.keyPickup.has_value();
     if (collectKey) {
@@ -211,10 +237,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(p,22,22,alpha(ink,220));
         warpstoneIcon(world,p,1.35f);
     }
-    weather(cv,battle);
     if (pulse > 0) {
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
-        cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
+        if (!options.reduceFlashes) cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
     }
 
     cv.rect(0,0,960,91,alpha(ink,221));
@@ -282,17 +307,46 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         center(cv,480,124,goals[lesson],2,teal);
         center(cv,480,151,hints[lesson],1,cream);
     }
+    if (lesson<0 && !collecting && battle.wave==1 && battle.time<2.8f) {
+        constexpr std::array regionStories{"THE TIDE PULLS TOWARD THE BEACON.", "THE FORGE FEEDS THE FLOOD.",
+            "THE ANCHORS HELD THE FLOOD BELOW.", "THE WARPSTONE HAS TURNED THE TIDE."};
+        constexpr std::array regionRules{"FLOOD SURGES PUSH WITH THE TIDE", "CINDERS STOP STAMINA RECOVERY",
+            "GUARD TO BRACE AGAINST CURRENTS", "PARRIES GRANT A BRIEF WARD"};
+        constexpr std::array bossStories{"THE KEEPER SEALED THE FLOODGATE.", "THE REGENT KEEPS THE FORGE BURNING.",
+            "THE TIDEHEART DRIVES THE CURRENT.", "THE COURT SEALED THE WARPSTONE HERE."};
+        const auto& site=sites[battle.node];
+        if ((boss && boss->type!=EnemyType::Drake) || battle.node==regions[site.region].first || battle.node==1) {
+            const bool mirror=battle.node==mirrorWarden;
+            cv.rect(265,104,430,47,pane);
+            cv.frame(265,104,430,47,rule);
+            center(cv,480,112,mirror ? "THE WARDEN STILL GUARDS MEDUSA'S COURT."
+                : boss ? bossStories[site.region] : regionStories[site.region],1,cream);
+            center(cv,480,134,regionRules[site.region],1,teal);
+        }
+    }
+    if (battle.bossDefeat>0) {
+        const auto& fallen=battle.enemies.back().body;
+        const float age=1.2f-battle.bossDefeat;
+        const float opacity=1-ease(age/1.2f);
+        const auto color=courtKeyColors[sites[battle.node].region];
+        world.glow(fallen.position,76+62*age,25+14*age,alpha(color,static_cast<Uint8>(102*opacity)));
+        world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
+    }
+    if (battle.challenge!=Challenge::None) {
+        auto label=std::string(challengeNames[static_cast<std::size_t>(battle.challenge)]);
+        if (battle.challenge==Challenge::Timed) {
+            const auto remaining=static_cast<int>(std::ceil(std::max(0.f,challengeTime-battle.time)));
+            label="TIME LEFT  "+std::to_string(remaining)+"S";
+        }
+        center(cv,480,80,label,1,amber);
+    }
     cv.rect(0,476,960,64,pane);
     cv.line({0,476},{960,476},rule);
     if (boss) {
         bossWarnings(cv,battle,*boss);
         bossHealth(cv,battle,*boss,options,showControls);
-        const float entrance=battle.time-battle.waveStartedAt;
-        if (entrance<1.15f) {
-            const auto opacity=static_cast<Uint8>(255*std::min(ease(entrance/.18f),ease((1.15f-entrance)/.32f)));
-            cv.rect(327,103,306,25,alpha(ink,opacity));
-            center(cv,480,112,boss->type==EnemyType::Drake ? "THE DRAKE INTERCEPTS" : "BOSS ENCOUNTER",1,alpha(cream,opacity));
-        }
+        if (boss->type==EnemyType::Drake && battle.time-battle.waveStartedAt<1.15f)
+            center(cv,480,112,"THE DRAKE INTERCEPTS",1,cream);
         return;
     }
     int enemyRow=0;
@@ -330,14 +384,14 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,
                 bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
-                float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain, bool awaitingBinding) {
+                float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain, bool awaitingBinding, Challenge challenge) {
     const Canvas cv{renderer};
     cv.color(ink);
     SDL_RenderClear(renderer);
     switch (screen) {
     case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
-    case Screen::Chart: chart(expedition,selected,time); break;
+    case Screen::Chart: chart(expedition,selected,time,challenge); break;
     case Screen::Chapter: chapter(sites[selected].region); break;
     case Screen::Ending: ending(expedition); break;
     case Screen::Settings: settings(options,menu); break;

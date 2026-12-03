@@ -18,7 +18,7 @@ constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 constexpr int firstChartTexture = 11;
-enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, Bindings, Back, Count };
+enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, ReduceFlashes, Bindings, Back, Count };
 
 class View {
 public:
@@ -32,7 +32,8 @@ public:
     bool vsyncEnabled() const;
     void draw(Screen screen, const Expedition& expedition, int selected, int menu,
               bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
-              float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0, bool awaitingBinding=false);
+              float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0, bool awaitingBinding=false,
+              Challenge challenge=Challenge::None);
 
 private:
     SDL_Renderer* renderer;
@@ -42,7 +43,7 @@ private:
     float drakeMarkerSince = 0, lastChartDraw = 0;
     void title(int menu, bool hasExpedition, Character character, float time);
     void characterSelect(int menu, float time);
-    void chart(const Expedition& expedition, int selected, float time);
+    void chart(const Expedition& expedition, int selected, float time, Challenge challenge);
     void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls);
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu);

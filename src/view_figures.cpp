@@ -188,7 +188,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
         return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)+bob*weight-altitude};
     };
     const auto head=[&](float x,float y) { return joint(x+lean,y+lift); };
-    const auto lit=[&](Color color) { return impactLight(blend(color,cream,std::min(.28f,actor.flash)),actor); };
+    const auto lit=[&](Color color) { return impactLight(blend(color,cream,std::min(.28f,actor.flash)),actor,cv.reduceFlashes); };
     const Color hide=lit({45,83,98,255}), scale=lit({68,117,131,255}), edge{141,187,172,255};
     const Color shadow{27,49,65,255}, bone{177,180,143,255};
 
@@ -332,7 +332,7 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         const float v=(y+29+bob)*scale;
         return base+Vec{u*cs-v*sn,u*sn+v*cs};
     };
-    const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*1.55f),actor); };
+    const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*(cv.reduceFlashes ? .35f : 1.55f)),actor,cv.reduceFlashes); };
     const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
     const float hem=std::sin(actor.gait*.83f)*3+stride*7;
     cv.disk(actor.position+Vec{0,3},33*scale,8*scale,alpha(outline,153));
@@ -504,7 +504,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     };
     const auto lit=[&](Color color) {
         if (dead && actor.death==Death::Burn) return blend(color,outline,.64f);
-        return impactLight(blend(color,cream,std::min(.34f,actor.flash*1.1f)),actor);
+        return impactLight(blend(color,cream,std::min(.34f,actor.flash*1.1f)),actor,cv.reduceFlashes);
     };
     const auto limb=[&](Vec from,Vec bend,Vec end,float width) {
         cv.segment(from,bend,width+3,outline); cv.segment(bend,end,width+3,outline);

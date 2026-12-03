@@ -16,9 +16,14 @@ void stains(const Canvas& cv, const Battle& battle) {
     }
 }
 
-void debris(const Canvas& cv, const Battle& battle, bool gore) {
-    for (const auto& part : battle.particles) {
+void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued) {
+    // Draw the newest impact feedback first when the particle budget is full.
+    int remaining=subdued ? 24 : 64;
+    for (auto it=battle.particles.rbegin();it!=battle.particles.rend() && remaining>0;++it) {
+        const auto& part=*it;
+        if (subdued && (part.kind==Debris::Dust || part.kind==Debris::Brine || part.kind==Debris::Blood)) continue;
         if (!gore && (part.kind==Debris::Head || part.kind==Debris::Gore || part.kind==Debris::Blood)) continue;
+        --remaining;
         const Vec ground=part.position;
         const Vec p=ground+Vec{0,-std::max(0.f,part.lift)};
         const float r=part.size;
@@ -308,13 +313,18 @@ void surgeRing(const Canvas& cv, const Surge& surge) {
     cv.disk(center,r,r,live ? cream : rim,false);
     cv.disk(center,r-1,r-1,live ? rim : hue,false);
     cv.disk(center,r-3,r-3,alpha(hue,148),false);
+    if (!cinders) {
+        const float echo=r*(.52f+.42f*progress);
+        cv.disk(center,echo,echo,alpha(hue,86),false);
+    }
     const float sweep=r*(live ? 1-.67f*burst : .12f+.88f*progress);
     cv.disk(center,sweep,sweep,alpha(rim,static_cast<Uint8>(190-130*burst)),false);
     for (int i=0;i<8;++i) {
         const float a=i*pi/4;
         const Vec dir{std::cos(a),std::sin(a)}, side{-dir.y,dir.x};
         const Vec tip=center+dir*(r-8);
-        cv.facet(tip,center+dir*(r-1)+side*3,center+dir*(r-1)-side*3,cream,hue,alpha(hue,75));
+        if (cinders) cv.facet(tip,center+dir*(r-1)+side*3,center+dir*(r-1)-side*3,cream,hue,alpha(hue,75));
+        else cv.segment(center+dir*(r-4)-side*4,center+dir*(r-4)+side*4,1.5f,rim);
     }
     if (cinders) {
         if (!live) {

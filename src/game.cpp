@@ -1,12 +1,7 @@
 #include "game.hpp"
-#include "options.hpp"
 
 #include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <fstream>
-#include <sstream>
-#include <string>
 
 namespace tideward {
 namespace {
@@ -14,7 +9,6 @@ namespace {
 using E = EnemyType;
 constexpr E none = E::Raker;
 constexpr float guardWindow = .18f;
-constexpr int maxFlares = 3;
 
 float dot(Vec first, Vec second) {
     return first.x * second.x + first.y * second.y;
@@ -55,111 +49,7 @@ constexpr std::array<Traits, 11> traits{{
 
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
 
-constexpr int salvageReward(Kind kind) { return kind == Kind::Cache ? 4 : 2; }
-constexpr std::array upgradeRanks{&Expedition::blade, &Expedition::coat, &Expedition::vitalityRank};
-
 } // namespace
-
-const std::array<Site, nodeCount+1> sites{{
-    {"WATCH HOUSE", "Your lamp and chart survived the flood. Choose a crossing.", "EXPEDITION START", Kind::Harbor, {92, 293}, {none, none}, 0, 0},
-    {"SILT QUAY", "A lone raker hunts between the stranded boats.", "+2 SALVAGE", Kind::Skirmish, {224, 179}, {E::Raker, none}, 1, 0},
-    {"SALT ORCHARD", "A wisp slips between the branches above the salt line.", "+2 SALVAGE", Kind::Skirmish, {235, 291}, {E::Wisp, none}, 1, 1},
-    {"BELL REEF", "A shell-armored sentinel guards the exposed causeway.", "+2 SALVAGE", Kind::Skirmish, {210, 405}, {E::Bulwark, none}, 1, 2},
-    {"LANTERN VAULT", "A signal prism burns within the ruined lantern works.", "SIGNAL PRISM / +2 SALVAGE", Kind::Relay, {410, 155}, {E::Bulwark, E::Wisp}, 2, 1},
-    {"ORISON WRECK", "Salvagers never made it back from this wreck. Their prism remains.", "SIGNAL PRISM / +2 SALVAGE", Kind::Relay, {437, 264}, {E::Raker, E::Wisp}, 2, 0},
-    {"TIDE ABBEY", "The last abbey bells ring below the waterline.", "SIGNAL PRISM / +2 SALVAGE", Kind::Relay, {421, 410}, {E::Bulwark, E::Raker}, 2, 2},
-    {"COPPER STORE", "A pair of rakers guard the coast's sealed storehouse.", "+4 SALVAGE / +2 FLARES", Kind::Cache, {571, 413}, {E::Raker, E::Raker}, 2, 1},
-    {"THE FLOODGATE", "The Drowned Keeper waits at the foot of the beacon.", "OPEN THE ASHEN REACH", Kind::Boss,
-     {626, 223}, {E::Drowned, none}, 1, 3, 0, {}, 0, TerrainHazard::Flood},
-    {"KILN ROAD", "A shield charger commits to a long rush. Dodge across its path.", "+2 SALVAGE", Kind::Skirmish,
-     {145,166}, {E::Raker,E::Charger}, 2, 5, 1},
-    {"ASH JETTY", "Follow the mooring bells through the ash. The jetty takes you inland.", "+2 SALVAGE", Kind::Skirmish,
-     {111,287}, {E::Raker,E::Wisp}, 2, 5, 1},
-    {"QUENCHWORKS", "A sentinel stands over the drainage gate. The glass road lies beyond.", "+2 SALVAGE", Kind::Skirmish,
-     {153,385}, {E::Bulwark,none}, 1, 5, 1},
-    {"EMBER ARCHIVE", "An old forge seal lies beneath the charred shelves.", "FORGE SEAL / +2 SALVAGE", Kind::Relay,
-     {347,152}, {E::Bulwark,E::Wisp}, 2, 6, 1, {E::Raker,none}, 1},
-    {"CINDER SPAN", "The twin bridge guards carry a seal. Watch the floor for falling embers.", "FORGE SEAL / +2 SALVAGE", Kind::Relay,
-     {319,271}, {E::Raker,E::Wisp}, 2, 5, 1, {}, 0, TerrainHazard::Cinders},
-    {"GLASS FOUNDRY", "A forge seal survives in the casting hall. The heat throws off embers.", "FORGE SEAL / +2 SALVAGE", Kind::Relay,
-     {373,367}, {E::Bulwark,E::Raker}, 2, 6, 1, {}, 0, TerrainHazard::Cinders},
-    {"COAL BUNKER", "A swift patrol guards the forge workers' supplies.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
-     {252,436}, {E::Stalker,E::Raker}, 2, 6, 1, {}, 0, TerrainHazard::None, SiteModifier::Swift},
-    {"CRACKED SLUICE", "Two seals unbar the sluice. Hold it against both shifts of the watch.", "OPEN THE REGENT'S FORGE", Kind::Gauntlet,
-     {503,259}, {E::Bulwark,none}, 1, 5, 1, {E::Raker,E::Wisp}, 2, TerrainHazard::Cinders},
-    {"IRON REGENT", "The forgemaster braces during its swing. Watch for the embers.", "OPEN THE DEEP", Kind::Boss,
-     {631,202}, {E::Regent,none}, 1, 6, 1, {}, 0, TerrainHazard::Cinders},
-    {"PEARL STEPS", "The steps descend into blue water. A wisp leads the way down.", "+2 SALVAGE", Kind::Skirmish,
-     {137,158}, {E::Wisp,E::Raker}, 2, 7, 2},
-    {"BLACKWATER LOCKS", "The lock keepers still stand where the river fell silent.", "+2 SALVAGE", Kind::Skirmish,
-     {110,276}, {E::Bulwark,E::Raker}, 2, 7, 2},
-    {"ROOT CATHEDRAL", "A brine caller raises flood rings from the water beneath the nave.", "+2 SALVAGE", Kind::Skirmish,
-     {151,390}, {E::Caller,E::Wisp}, 2, 7, 2, {}, 0, TerrainHazard::None, SiteModifier::Mist},
-    {"LAST BELL", "The bell still answers a recovered anchor. Clear both guards to take it.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
-     {336,151}, {E::Raker,E::Bulwark}, 2, 7, 2, {E::Wisp,none}, 1},
-    {"SUNKEN COURT", "The current lanes drift as they charge, then lock before impact.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
-     {334,273}, {E::Bulwark,E::Caller}, 2, 8, 2, {}, 0, TerrainHazard::Current, SiteModifier::DriftingCurrent},
-    {"DROWNED WARD", "An anchor hangs from the ward gate. Watch for the current across the floor.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
-     {372,370}, {E::Raker,E::Bulwark}, 2, 7, 2, {}, 0, TerrainHazard::Current},
-    {"PILGRIM HOLD", "A patrol guards the pilgrims' sunken supplies.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
-     {252,435}, {E::Raker,E::Wisp}, 2, 7, 2},
-    {"THE UNDERTOW", "Two anchors expose this crossing. More foes follow the first patrol.", "REACH THE TIDEHEART", Kind::Gauntlet,
-     {515,267}, {E::Wisp,E::Raker}, 2, 8, 2, {E::Bulwark,E::Raker}, 2, TerrainHazard::Current},
-    {"THE TIDEHEART", "Break the source of the flood. Its currents cross as it weakens.", "END THE FLOOD", Kind::Boss,
-     {643,186}, {E::Tideheart,none}, 1, 8, 2, {}, 0, TerrainHazard::Current},
-    {"MARBLE QUAY", "Armored sentries guard the landing where sailors turned to stone.", "+2 SALVAGE", Kind::Skirmish,
-     {138,158}, {E::Bulwark,E::Raker}, 2, 9, 3},
-    {"SERPENT TERRACE", "A reef stalker circles the lower stair and retreats after it strikes.", "+2 SALVAGE", Kind::Skirmish,
-     {104,276}, {E::Wisp,E::Stalker}, 2, 9, 3},
-    {"OSSUARY ROAD", "A patrol waits below the stairs between the empty plinths.", "+2 SALVAGE", Kind::Skirmish,
-     {158,389}, {E::Raker,E::Bulwark}, 2, 9, 3},
-    {"SUN MIRROR", "A shard catches the light on the upper stair. Clear both guards.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
-     {338,145}, {E::Charger,E::Wisp}, 2, 9, 3, {E::Stalker,none}, 1},
-    {"VENOM GARDEN", "A shard lies among the statues. Keep clear of the marked floor.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
-     {332,267}, {E::Stalker,E::Caller}, 2, 9, 3, {},0,TerrainHazard::Current},
-    {"SHARD GALLERY", "Carry a shard out of the hall before the patrol closes in.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
-     {366,371}, {E::Raker,E::Bulwark}, 2, 9, 3, {},0,TerrainHazard::Cinders},
-    {"VOTIVE STORE", "A patrol guards the offerings left by the city's people.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
-     {255,438}, {E::Wisp,E::Raker}, 2, 9, 3},
-    {"IVORY GATES", "Fit two shards in the gate. Fight both waves to reach the Warden.", "REACH THE MIRROR WARDEN", Kind::Gauntlet,
-     {491,260}, {E::Bulwark,E::Raker}, 2, 9, 3, {E::Wisp,E::Bulwark},2,TerrainHazard::Current},
-    {"MIRROR WARDEN", "The last guardian shields Medusa's court. Defeat it to enter.", "OPEN MEDUSA'S COURT", Kind::Boss,
-     {578,187}, {E::Regent,none}, 1, 9, 3, {},0,TerrainHazard::Cinders},
-    {"MEDUSA'S COURT", "Defeat four bosses and bring all four keys.", "RECOVER THE WARPSTONE", Kind::Boss,
-     {646,327}, {E::Medusa,none}, 1, 10, 3, {},0,TerrainHazard::Gaze},
-    {"LANTERN", "The coast's last beacon needs the warpstone from Medusa's Court.", "RELIGHT THE BEACON", Kind::Lantern,
-     {620,151}, {}, 0, 0},
-}};
-
-const std::array<Region, regionCount> regions{{
-    {"THE DROWNED COAST", "COAST", "SIGNAL PRISMS", "RECOVER TWO PRISMS TO REACH THE FLOODGATE",
-     "", 0, floodgate},
-    {"THE ASHEN REACH", "ASHEN REACH", "FORGE SEALS", "RECOVER TWO SEALS TO UNBAR THE SLUICE",
-     "The beacon reveals a road through the ash. An old forge feeds the flood from inland. Take two forge seals and open the sluice.", 9, 17},
-    {"BELOW THE TIDE", "THE DEEP", "TIDE ANCHORS", "RECOVER TWO ANCHORS TO EXPOSE THE UNDERTOW",
-     "Beyond the forge, the lock drains into a city beneath the water. Recover two anchors and descend to the Tideheart.", 18, tideheart},
-    {"THE IVORY EXPANSE", "IVORY EXPANSE", "MIRROR SHARDS", "RECOVER TWO SHARDS TO OPEN THE IVORY GATES",
-     "The Tideheart falls and a causeway rises from the water. Cross the ivory ruins and defeat the Mirror Warden to reach Medusa.", 27, mirrorWarden},
-}};
-
-const std::array<CourtKey, regionCount> courtKeys{{
-    {7, "COPPER KEY"},
-    {15, "CINDER KEY"},
-    {24, "PEARL KEY"},
-    {33, "IVORY KEY"},
-}};
-
-const CourtKey* courtKeyAt(int site) {
-    const auto key=std::find_if(courtKeys.begin(),courtKeys.end(),[site](const CourtKey& item) { return item.site==site; });
-    return key==courtKeys.end() ? nullptr : &*key;
-}
-
-const std::array<std::array<int, 2>, 47> routes{{
-    {0, 1}, {0, 2}, {0, 3}, {1, 4}, {2, 5}, {3, 6}, {6, 7}, {4, 8}, {5, 8}, {6, 8},
-    {8, 9}, {8, 10}, {8, 11}, {9, 12}, {10, 13}, {11, 14}, {9, 15}, {11, 15}, {12, 16}, {13, 16}, {14, 16}, {16, 17},
-    {17, 18}, {17, 19}, {17, 20}, {18, 21}, {19, 22}, {20, 23}, {18, 24}, {20, 24}, {21, 25}, {22, 25}, {23, 25}, {25, 26},
-    {26,27}, {26,28}, {26,29}, {27,30}, {28,31}, {29,32}, {27,33}, {29,33}, {30,34}, {31,34}, {32,34}, {34,35}, {35,36},
-}};
 
 float length(Vec value) { return std::hypot(value.x, value.y); }
 
@@ -192,251 +82,9 @@ Vec unit(Vec value) {
     return magnitude > .001f ? value * (1.f / magnitude) : Vec{};
 }
 
-bool Expedition::done(int node) const {
-    return node >= 0 && node < nodeCount && (cleared & (std::uint64_t{1} << node)) != 0;
-}
-
-bool Expedition::deliverWarpstone() {
-    if (!carryingWarpstone()) return false;
-    warpstoneDelivered=true;
-    return true;
-}
-
-int Expedition::tokens(int region) const {
-    const auto& chapter = regions[region];
-    int count = 0;
-    for (int i = chapter.first; i <= chapter.last; ++i)
-        if (sites[i].kind == Kind::Relay && done(i)) ++count;
-    return count;
-}
-
-int Expedition::activeRegion() const {
-    for (int i = 0; i < regionCount - 1; ++i)
-        if (!done(regions[i].last)) return i;
-    return regionCount - 1;
-}
-
-bool Expedition::regionalBossesDefeated() const {
-    return std::all_of(regions.begin(),regions.end(),[this](const Region& region) { return done(region.last); });
-}
-
-int Expedition::courtKeyCount() const {
-    return static_cast<int>(std::count_if(courtKeys.begin(),courtKeys.end(),[this](const CourtKey& key) { return done(key.site); }));
-}
-
-bool Expedition::reachable(int node) const {
-    if (node <= 0 || node >= nodeCount || done(node)) return false;
-    if (node == finalNode)
-        return regionalBossesDefeated() && courtKeyCount()==regionCount;
-    const auto& site = sites[node];
-    if ((node == floodgate || site.kind == Kind::Gauntlet) && tokens(site.region) < 2) return false;
-    return std::any_of(routes.begin(), routes.end(), [&](const auto& route) {
-        return route[1] == node && done(route[0]);
-    });
-}
-
-int Expedition::rank(Gear gear) const {
-    return this->*upgradeRanks[static_cast<std::size_t>(gear)];
-}
-
-bool Expedition::upgrade(Gear gear) {
-    const int cost = price(gear);
-    if (rank(gear) >= maxUpgradeRank || salvage < cost) return false;
-    salvage -= cost;
-    ++(this->*upgradeRanks[static_cast<std::size_t>(gear)]);
-    if (gear == Gear::Vitality) health += vitalityPerRank;
-    return true;
-}
-
-bool Expedition::recover() {
-    if (salvage < 2 || health == maxHealth()) return false;
-    salvage -= 2;
-    health = std::min(maxHealth(), health + 38);
-    return true;
-}
-
-DrakeTrail Expedition::drake() const {
-    if (crossings<3 || drakeDrivenOff || done(finalNode)) return {};
-    const auto& region=regions[activeRegion()];
-    const bool hunting=crossings%4>=2;
-    const auto origin=sites[lastSite].region==activeRegion() ? sites[lastSite].chart : sites[region.first].chart;
-    const Vec patrol{100.f+static_cast<float>((crossings*173)%490),crossings%2==0 ? 150.f : 409.f};
-    DrakeTrail trail;
-    trail.hunting=hunting;
-    float nearest=10000;
-    for (int i=region.first;i<=region.last;++i) {
-        if (!reachable(i) || sites[i].kind==Kind::Boss) continue;
-        const float gap=length(sites[i].chart-(hunting ? origin : patrol));
-        if (gap>=nearest) continue;
-        nearest=gap;
-        trail.site=i;
-    }
-    return trail;
-}
-
-void Expedition::complete(int node, int remainingHealth, int remainingFlares, bool droveOffDrake) {
-    if (!reachable(node)) return;
-    const auto trail=drake();
-    if (droveOffDrake && trail.hunting && trail.site==node) {
-        drakeDrivenOff=true;
-        salvage+=3;
-    }
-    cleared |= std::uint64_t{1} << node;
-    crossings++;
-    lastSite=node;
-    health = std::clamp(remainingHealth + 23, 1, maxHealth());
-    const auto kind = sites[node].kind;
-    if (kind == Kind::Boss && node != finalNode) health = maxHealth();
-    flares = std::clamp(remainingFlares + (kind == Kind::Cache ? 2 : kind == Kind::Boss ? 1 : 0), 0, maxFlares);
-    salvage += salvageReward(kind);
-}
-
-bool load(const std::filesystem::path& path, Expedition& result) {
-    std::ifstream file(path);
-    std::string magic;
-    Expedition entry;
-    if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
-    const bool legacy = magic == "TIDEWARD-1";
-    const bool hasTechnique = magic == "TIDEWARD-8";
-    const bool hasCasters = magic == "TIDEWARD-7" || hasTechnique;
-    const bool hasVitality = magic == "TIDEWARD-6" || hasCasters;
-    const bool hasWarpstoneState = magic == "TIDEWARD-5" || hasVitality;
-    const bool hasCharacter = magic == "TIDEWARD-4" || hasWarpstoneState;
-    if (legacy) {
-        if (entry.cleared >= (std::uint64_t{1} << (floodgate + 1))) return false;
-    } else if ((magic != "TIDEWARD-2" && magic != "TIDEWARD-3" && !hasCharacter)
-               || !(file >> entry.blade >> entry.coat)) return false;
-    const bool migrated=legacy || magic=="TIDEWARD-2";
-    if (!migrated) {
-        int drivenOff;
-        if (!(file >> entry.lastSite >> drivenOff) || (drivenOff!=0 && drivenOff!=1)) return false;
-        entry.drakeDrivenOff=drivenOff==1;
-    }
-    if (hasCharacter) {
-        int character;
-        const auto count=hasCasters ? static_cast<int>(playableCharacters.size()) : 2;
-        if (!(file >> character) || character<0 || character>=count) return false;
-        entry.character=playableCharacters[character];
-    }
-    if (hasWarpstoneState) {
-        int delivered;
-        if (!(file >> delivered) || (delivered!=0 && delivered!=1)) return false;
-        entry.warpstoneDelivered=delivered==1;
-    } else {
-        entry.warpstoneDelivered=entry.done(finalNode);
-    }
-    if (hasVitality && !(file >> entry.vitalityRank)) return false;
-    if (hasTechnique) {
-        int technique;
-        if (!(file >> technique) || technique<0 || technique>=static_cast<int>(techniqueNames.size())) return false;
-        entry.technique=static_cast<Technique>(technique);
-    }
-    if (entry.vitalityRank < 0 || entry.vitalityRank > maxUpgradeRank) return false;
-    if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > entry.maxHealth()
-        || entry.flares < 0 || entry.flares > maxFlares || entry.salvage < 0
-        || entry.blade < 0 || entry.blade > maxUpgradeRank || entry.coat < 0 || entry.coat > maxUpgradeRank
-        || entry.crossings < 0 || entry.crossings >= nodeCount) return false;
-    int count = 0, earned = 0;
-    for (int i = 1; i < nodeCount; ++i) {
-        if (!entry.done(i)) continue;
-        count++;
-        earned += salvageReward(sites[i].kind);
-        if (migrated) entry.lastSite=i;
-        Expedition before = entry;
-        before.cleared &= ~(std::uint64_t{1} << i);
-        // Earlier saves could clear Medusa before the court keys were introduced.
-        if (i==finalNode ? !entry.regionalBossesDefeated() : !before.reachable(i)) return false;
-    }
-    constexpr std::array<int,3> invested{0,5,13};
-    if (entry.drakeDrivenOff) earned+=3;
-    if (count!=entry.crossings || !entry.done(entry.lastSite) || (entry.crossings>0 && entry.lastSite==0)
-        || (entry.drakeDrivenOff && entry.crossings<4)
-        || (entry.warpstoneDelivered && !entry.done(finalNode))
-        || (entry.carryingWarpstone() && entry.courtKeyCount()!=regionCount)
-        || entry.salvage>earned-invested[entry.blade]-invested[entry.coat]-invested[entry.vitalityRank]) return false;
-    result = entry;
-    return true;
-}
-
-static bool persist(const std::filesystem::path& path, const std::string& contents) {
-    auto pending = path;
-    pending += "." + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()) + ".tmp";
-    std::error_code error;
-    {
-        std::ofstream file(pending, std::ios::trunc);
-        file << contents;
-        file.close();
-        if (!file) {
-            std::filesystem::remove(pending, error);
-            return false;
-        }
-    }
-    std::filesystem::rename(pending, path, error);
-    if (!error) return true;
-    std::filesystem::remove(pending, error);
-    return false;
-}
-
-bool save(const std::filesystem::path& path, const Expedition& expedition) {
-    std::ostringstream contents;
-    contents << "TIDEWARD-8\n" << expedition.cleared << ' ' << expedition.health << ' '
-             << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
-             << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
-             << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
-             << expedition.warpstoneDelivered << ' ' << expedition.vitalityRank << ' '
-             << static_cast<int>(expedition.technique) << '\n';
-    return persist(path, contents.str());
-}
-
-bool load(const std::filesystem::path& path, Options& options) {
-    std::ifstream file(path);
-    std::string magic;
-    Options entry;
-    int fullscreen, shake, gore;
-    if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
-        || (magic!="TIDEWARD-OPTIONS-1" && magic!="TIDEWARD-OPTIONS-2" && magic!="TIDEWARD-OPTIONS-3")
-        || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
-        || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
-    entry.fullscreen = fullscreen != 0;
-    entry.shake = shake != 0;
-    entry.gore = gore != 0;
-    if (magic!="TIDEWARD-OPTIONS-1") {
-        int difficulty, integerScale, vsync, accessibleColors;
-        if (!(file >> difficulty >> integerScale >> vsync >> accessibleColors)
-            || difficulty<0 || difficulty>=static_cast<int>(difficultyNames.size())
-            || integerScale<0 || integerScale>1 || vsync<0 || vsync>1
-            || accessibleColors<0 || accessibleColors>1) return false;
-        entry.difficulty=static_cast<Difficulty>(difficulty);
-        entry.integerScale=integerScale!=0;
-        entry.vsync=vsync!=0;
-        entry.accessibleColors=accessibleColors!=0;
-    }
-    if (magic=="TIDEWARD-OPTIONS-3") {
-        for (auto& key : entry.keys) if (!(file >> key) || key<0 || key>=512) return false;
-        for (auto& button : entry.buttons) if (!(file >> button) || button<0 || button>32) return false;
-    }
-    options = entry;
-    return true;
-}
-
-bool save(const std::filesystem::path& path, const Options& options) {
-    std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-3\n" << options.music << ' ' << options.effects << ' '
-             << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
-             << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
-             << options.vsync << ' ' << options.accessibleColors;
-    for (const int key : options.keys) contents << ' ' << key;
-    for (const int button : options.buttons) contents << ' ' << button;
-    contents << '\n';
-    return persist(path, contents.str());
-}
-
-void Expedition::cycleTechnique() {
-    technique=static_cast<Technique>((static_cast<std::size_t>(technique)+1)%techniqueNames.size());
-}
-
-Battle::Battle(int site, const Expedition& expedition, Difficulty mode)
-    : character(expedition.character), technique(expedition.technique), node(site), flares(expedition.flares), rising(expedition.highTide()),
+Battle::Battle(int site, const Expedition& expedition, Difficulty mode, Challenge challengeMode)
+    : character(expedition.character), technique(expedition.technique), challenge(challengeMode),
+      node(site), flares(challenge==Challenge::NoFlares ? 0 : expedition.flares), rising(expedition.highTide()),
       difficulty(mode),
       blade(expedition.blade), coat(expedition.coat) {
     player.position = {275, 348};
@@ -665,6 +313,7 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
             shieldContact(16);
             shake = std::max(shake, .13f);
             stamina = std::min(100.f, stamina + 16.f);
+            if (sites[node].region==3) ward=std::max(ward,1.35f);
             riposte = 2.5f;
             ++parries;
             events.push_back(Event::Parry);
@@ -687,7 +336,7 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
         return;
     }
     const float priorHealth = player.health;
-    player.health = std::max(0.f, player.health - damage * (1.f - coat * .13f));
+    player.health = challenge==Challenge::OneHit ? 0.f : std::max(0.f,player.health-damage*(1.f-coat*.13f));
     damageTaken += priorHealth - player.health;
     player.flash = .22f;
     player.cooldown = .38f;
@@ -802,7 +451,10 @@ void Battle::updatePlayer(float dt, const Input& input) {
             player.position = arena(player.position + unit(input.move) * (dt * (guarding ? 113.f : 221.f)));
         }
         staminaDelay = std::max(0.f, staminaDelay - dt);
-        if (staminaDelay == 0) stamina = std::min(100.f, stamina + (guarding ? 12.f : 34.f) * dt);
+        const bool hotGround=sites[node].region==1 && std::any_of(surges.begin(),surges.end(),[&](const Surge& surge) {
+            return surge.kind==TerrainHazard::Cinders && surge.age>=surge.warning() && surge.gap(player.position)<surge.radius;
+        });
+        if (staminaDelay == 0 && !hotGround) stamina = std::min(100.f, stamina + (guarding ? 12.f : 34.f) * dt);
     } else if (player.action == Action::Dodge) {
         player.position = arena(player.position + player.aim * (dt * 434.f));
     }
@@ -916,18 +568,21 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         }
         break;
     }
-    case Action::Strike:
+    case Action::Strike: {
         if (body.timer <= .16f) break;
-        if (drake && enraged && enemy.pouncing && range<stats.reach+25) {
+        const bool mirrorCounter=node==mirrorWarden && enemy.type==E::Regent && enraged && enemy.lunges%2==1;
+        if (((drake && enraged && enemy.pouncing) || mirrorCounter) && range<stats.reach+25) {
             enemy.pouncing=false;
             body.aim=body.facing=range>.01f ? forward : body.facing;
+            if (mirrorCounter) body.position=arena(body.position+Vec{-forward.y,forward.x}*46);
             body.windup=0;
-            body.warningReach=stats.reach+17;
+            body.warningReach=stats.reach+(mirrorCounter ? 25 : 17);
             body.warningCone=-.15f;
             action(body,Action::Windup);
             events.push_back(Event::Warning);
         } else action(body,Action::Recover);
         break;
+    }
     case Action::Breathe:
         if (body.timer>=(caller ? .54f : Surge::fireWarning+Surge::afterglow)) action(body,Action::Recover);
         break;
@@ -971,7 +626,7 @@ void Battle::updateSurges(float dt) {
             const float radius=phase==3 ? 45.f : 38.f;
             surges.push_back({source.position,0,radius,kind,false,direction});
             if (phase>=2) surges.push_back({player.position,-.42f,phase==3 ? 55.f : 45.f,TerrainHazard::Cinders});
-            if (phase==3) {
+            if (phase==3 && difficulty!=Difficulty::Story) {
                 surges.push_back({source.position,-.50f,32.f,kind,false,rotate(direction,alternateHazard ? .46f : -.46f)});
                 alternateHazard=!alternateHazard;
             }
@@ -1012,9 +667,23 @@ void Battle::updateSurges(float dt) {
         if (surge.kind==TerrainHazard::Fire) events.push_back(Event::DrakeFire);
         if (surge.gap(player.position)<surge.radius) {
             const float health=player.health;
-            hurt(surge.kind==TerrainHazard::Gaze ? 29.f : surge.kind==TerrainHazard::Fire ? 23.f : surge.kind==TerrainHazard::Flood ? 17.f : 20.f,
+            const bool brace=guarding && surge.kind==TerrainHazard::Current && site.region==2;
+            if (brace && stamina>=18) {
+                stamina-=18;
+                staminaDelay=.22f;
+                player.shieldImpact=1;
+                events.push_back(Event::Block);
+                continue;
+            }
+            hurt(surge.kind==TerrainHazard::Gaze ? (difficulty==Difficulty::Story ? 23.f : 29.f) : surge.kind==TerrainHazard::Fire ? 23.f : surge.kind==TerrainHazard::Flood ? 17.f : 20.f,
                  surge.position,nullptr);
-            if (surge.kind==TerrainHazard::Gaze && player.health<health) petrified=.78f;
+            if (player.health>=health) continue;
+            if (surge.kind==TerrainHazard::Gaze)
+                petrified=difficulty==Difficulty::Story ? .42f : difficulty==Difficulty::Hard ? .95f : .78f;
+            if (surge.kind==TerrainHazard::Flood && site.region==0)
+                player.position=arena(player.position+Vec{rising ? 28.f : -18.f,10});
+            if (surge.kind==TerrainHazard::Current && site.region==2)
+                player.position=arena(player.position+(surge.vertical ? Vec{0,32} : Vec{44,0}));
         }
     }
     surges.erase(std::remove_if(surges.begin(), surges.end(), [breathing](const Surge& surge) {
@@ -1084,6 +753,7 @@ void Battle::update(float dt, const Input& input) {
     updateEffects(dt);
     if (won || lost) {
         aftermath += dt;
+        bossDefeat=std::max(0.f,bossDefeat-dt);
         if (won) {
             player.timer += dt;
             player.gait += dt * 5;
@@ -1137,13 +807,15 @@ void Battle::update(float dt, const Input& input) {
         updateSurges(dt);
     } else if (wave==totalWaves && !fieldCleared && player.health>0) {
         fieldCleared=true;
+        if (sites[node].kind==Kind::Boss) bossDefeat=1.2f;
         surges.clear();
         petrified=0;
         if (courtKey) keyPickup=Vec{480,308};
         if (dropsWarpstone) warpstonePickup=enemies.back().body.position;
     }
     updatePickups(dt);
-    lost = player.health <= 0;
+    bossDefeat=std::max(0.f,bossDefeat-dt);
+    lost = player.health <= 0 || (challenge==Challenge::Timed && time>=challengeTime);
     if (!lost && waveCleared && wave<totalWaves) {
         if (nextWave == 0) {
             nextWave = .94f;
@@ -1172,632 +844,4 @@ void Battle::update(float dt, const Input& input) {
     if (won || lost) events.push_back(won ? Event::Win : Event::Loss);
 }
 
-static bool testFortification(const std::filesystem::path& path) {
-    Expedition run;
-    if (run.upgrade(Gear::Vitality) || run.maxHealth()!=100) return false;
-    for (const int node : {1,4,2}) run.complete(node,100,2);
-    if (!run.upgrade(Gear::Vitality) || run.vitalityRank!=1 || run.maxHealth()!=120
-        || run.health!=120 || run.salvage!=1 || run.upgrade(Gear::Vitality)) return false;
-
-    constexpr float step=1.f/120;
-    const auto finishWave=[](Battle& battle) {
-        for (auto& enemy : battle.enemies) enemy.body.health=0;
-        for (int i=0;i<115;++i) battle.update(step,{});
-    };
-    const auto hunt=run.drake();
-    Battle interception(hunt.site,run);
-    if (!interception.drakeIntercepted || interception.totalWaves!=3
-        || interception.enemies.front().type!=E::Drake) return false;
-    finishWave(interception);
-    if (interception.wave!=2 || interception.fightingSite() || interception.enemies.size()!=3
-        || interception.enemies.back().type!=E::Wisp || interception.won) return false;
-    finishWave(interception);
-    if (interception.wave!=3 || !interception.fightingSite() || interception.enemies.size()!=4
-        || interception.enemies.back().type!=E::Bulwark || interception.won) return false;
-
-    run.complete(5,100,2);
-    run.complete(floodgate,25,2);
-    if (run.health!=120) return false;
-    for (const int node : {9,12,10}) run.complete(node,85,2);
-    if (run.health!=108 || !run.upgrade(Gear::Vitality) || run.vitalityRank!=2 || run.maxHealth()!=140
-        || run.health!=128 || run.salvage!=3 || run.upgrade(Gear::Vitality)
-        || !run.recover() || run.health!=140 || run.salvage!=1 || run.recover()) return false;
-    Expedition reload;
-    if (!save(path,run) || !load(path,reload) || reload.vitalityRank!=2
-        || reload.health!=140 || reload.salvage!=1) return false;
-
-    Battle relay(12,reload);
-    if (relay.totalWaves!=4 || relay.player.health!=140 || relay.enemies.size()!=2
-        || relay.enemies[0].type!=E::Bulwark || relay.enemies[1].type!=E::Raker || relay.fightingSite()) return false;
-    relay.player.health=132;
-    finishWave(relay);
-    if (relay.player.health!=140 || relay.wave!=2 || relay.enemies.size()!=4 || !relay.pickups.empty()
-        || relay.fightingSite() || relay.won) return false;
-    finishWave(relay);
-    if (!relay.fightingSite() || relay.wave!=3 || relay.enemies.size()!=6) return false;
-    finishWave(relay);
-    if (relay.wave!=4 || relay.enemies.size()!=7 || relay.won || relay.pickups.size()!=1
-        || relay.pickups.front().kind!=Power::Vitality) return false;
-    relay.player.health=115;
-    relay.player.position=relay.pickups.front().position;
-    relay.update(step,{});
-    if (relay.player.health!=140 || !relay.pickups.empty()) return false;
-    finishWave(relay);
-    if (!relay.won) return false;
-
-    Battle medusa(finalNode,reload);
-    if (medusa.totalWaves!=3 || !medusa.pickups.empty()) return false;
-    medusa.time=6;
-    medusa.update(step,{});
-    if (!medusa.surges.empty() || medusa.medusaPhase!=1) return false;
-    finishWave(medusa);
-    if (medusa.fightingSite() || !medusa.pickups.empty()) return false;
-    finishWave(medusa);
-    if (medusa.warpstonePickup || medusa.won || medusa.enemies.size()!=5 || medusa.medusaPhase!=1
-        || medusa.enemies.back().type!=E::Medusa || medusa.pickups.size()!=1) return false;
-    auto& gorgon=medusa.enemies.back().body;
-    gorgon.health=250;
-    medusa.time+=1;
-    medusa.update(step,{});
-    if (medusa.medusaPhase!=2
-        || std::find(medusa.events.begin(),medusa.events.end(),Event::BossPhase)==medusa.events.end()) return false;
-    medusa.time+=1;
-    medusa.update(step,{});
-    if (medusa.surges.empty() || medusa.surges.front().kind!=TerrainHazard::Gaze
-        || length(medusa.surges.front().position-gorgon.position)>.01f
-        || std::find(medusa.events.begin(),medusa.events.end(),Event::GazeWarning)==medusa.events.end()) return false;
-    gorgon.health=0;
-    medusa.update(step,{});
-    if (!medusa.warpstonePickup || length(*medusa.warpstonePickup-gorgon.position)>.01f || medusa.won) return false;
-
-    auto invalid=run;
-    invalid.vitalityRank=3;
-    if (!save(path,invalid) || load(path,reload)) return false;
-    invalid=run;
-    invalid.health=141;
-    if (!save(path,invalid) || load(path,reload)) return false;
-    invalid=run;
-    invalid.salvage=4;
-    return save(path,invalid) && !load(path,reload);
-}
-
-static bool testCasters(const std::filesystem::path& path) {
-    constexpr float step=1.f/120;
-    for (const auto character : {Character::Wizard,Character::Sorceress}) {
-        const bool wizard=character==Character::Wizard;
-        Expedition run, reloaded;
-        run.character=character;
-        for (const int node : {1,4,2,5,3}) run.complete(node,100,2);
-        if (!run.upgrade(Gear::Blade) || !run.upgrade(Gear::Vitality)) return false;
-        if (!save(path,run) || !load(path,reloaded) || reloaded.character!=character
-            || reloaded.blade!=1 || reloaded.vitalityRank!=1) return false;
-
-        Battle battle(1,reloaded);
-        auto& front=battle.enemies[0].body;
-        auto& flank=battle.enemies[1].body;
-        front.position=battle.player.position+Vec{wizard ? 151.f : 64.f,0};
-        flank.position=battle.player.position+Vec{wizard ? 160.f : -80.f,70};
-        for (auto& enemy : battle.enemies) {
-            enemy.body.health=enemy.body.maxHealth=200;
-            enemy.body.action=Action::Breathe;
-            enemy.body.timer=-10;
-        }
-        Input cast;
-        cast.light=true;
-        battle.update(step,cast);
-        for (int i=0;i<80 && !battle.canLink();i++) battle.update(step,{});
-        if (battle.chainHits!=1 || front.health!=(wizard ? 182.f : 179.f) || flank.health!=200) return false;
-        for (int i=0;i<200 && battle.bestChain<3;i++) {
-            Input follow;
-            if (battle.canLink()) {
-                follow.light=battle.chainHits==1;
-                follow.heavy=battle.chainHits==2;
-            }
-            battle.update(step,follow);
-        }
-        if (battle.bestChain!=3 || front.health!=(wizard ? 120.f : 110.f)
-            || flank.health!=(wizard ? 200.f : 156.f)) return false;
-
-        Battle heavy(1,reloaded);
-        heavy.enemies[0].body.position=heavy.player.position+Vec{wizard ? 207.f : 85.f,0};
-        heavy.enemies[1].body.position=heavy.player.position+Vec{wizard ? 232.f : -85.f,0};
-        for (auto& enemy : heavy.enemies) {
-            enemy.body.action=Action::Breathe;
-            enemy.body.timer=-10;
-            enemy.body.health=200;
-        }
-        const Vec origin=heavy.player.position;
-        Input forwardHeavy;
-        forwardHeavy.move={1,0};
-        forwardHeavy.heavy=true;
-        heavy.update(step,forwardHeavy);
-        if (heavy.player.action!=Action::Heavy) return false;
-        for (int i=0;i<65;i++) heavy.update(step,{});
-        for (const auto& enemy : heavy.enemies)
-            if (enemy.body.health!=(wizard ? 167.f : 166.f)) return false;
-        if (length(heavy.player.position-origin)>.01f || heavy.player.stainedBlade) return false;
-    }
-    return true;
-}
-
-static bool testVariants() {
-    constexpr float step=1.f/120;
-    Battle kiln(9,{});
-    auto& charger=kiln.enemies[1].body;
-    charger.position=kiln.player.position+Vec{132,0};
-    charger.timer=1;
-    kiln.update(step,{});
-    if (charger.action!=Action::Windup || charger.warningReach<155) return false;
-
-    Battle cathedral(20,{});
-    auto& caller=cathedral.enemies.front();
-    caller.body.position=cathedral.player.position+Vec{190,0};
-    caller.nextCast=0;
-    cathedral.update(step,{});
-    if (caller.body.action!=Action::Breathe || cathedral.surges.size()!=1
-        || cathedral.surges.front().kind!=TerrainHazard::Flood) return false;
-
-    Battle terrace(28,{});
-    auto& stalker=terrace.enemies[1].body;
-    stalker.position=terrace.player.position+Vec{100,0};
-    stalker.action=Action::Recover;
-    terrace.update(step,{});
-    if (stalker.position.x<375.7f) return false;
-
-    Battle court(22,{});
-    for (auto& enemy : court.enemies) enemy.body.action=Action::Dodge;
-    court.time=5.2f;
-    court.update(step,{});
-    if (court.surges.size()!=1 || court.surges.front().drift.y==0) return false;
-    const float start=court.surges.front().position.y;
-    for (int i=0;i<80;i++) court.update(step,{});
-    const float locked=court.surges.front().position.y;
-    for (int i=0;i<22;i++) court.update(step,{});
-    return std::abs(locked-start)>40 && std::abs(court.surges.front().position.y-locked)<.01f;
-}
-
-static bool testCombatOptions(const std::filesystem::path& directory) {
-    const auto settings=directory/"test-settings.dat";
-    {
-        std::ofstream legacy(settings);
-        legacy << "TIDEWARD-OPTIONS-1\n3 7 0 1 1\n";
-    }
-    Options preferences;
-    if (!load(settings,preferences) || preferences.difficulty!=Difficulty::Standard || !preferences.vsync
-        || preferences.integerScale || preferences.accessibleColors) return false;
-    preferences.difficulty=Difficulty::Hard;
-    preferences.vsync=false;
-    preferences.integerScale=true;
-    preferences.accessibleColors=true;
-    Options reloaded;
-    if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
-        || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors) return false;
-
-    constexpr float step=1.f/120;
-    for (const auto difficulty : {Difficulty::Story,Difficulty::Standard,Difficulty::Hard}) {
-        Battle battle(1,{},difficulty);
-        battle.surges.push_back({battle.player.position,.917f,45.f,TerrainHazard::Flood});
-        battle.update(step,{});
-        const float damage=difficulty==Difficulty::Story ? 12.75f : difficulty==Difficulty::Hard ? 20.4f : 17.f;
-        if (std::abs(battle.damageTaken-damage)>.001f) return false;
-    }
-
-    const auto checkpoint=directory/"test-technique.dat";
-    {
-        std::ofstream previous(checkpoint);
-        previous << "TIDEWARD-7\n1 100 0 2 0 0 0 0 0 2 0 0\n";
-    }
-    Expedition run;
-    if (!load(checkpoint,run) || run.character!=Character::Wizard || run.technique!=Technique::Balanced) return false;
-    for (const auto technique : {Technique::Balanced,Technique::Flow,Technique::Breaker}) {
-        if (run.technique!=technique) return false;
-        Expedition back;
-        if (!save(checkpoint,run) || !load(checkpoint,back) || back.technique!=technique) return false;
-        Battle battle(1,back);
-        auto& target=battle.enemies.front().body;
-        target.position=battle.player.position+Vec{100,0};
-        target.health=target.maxHealth=120;
-        target.action=Action::Breathe;
-        target.timer=-10;
-        Input input;
-        input.light=true;
-        battle.update(step,input);
-        for (int i=0;i<60 && !battle.canLink();++i) battle.update(step,{});
-        if (!battle.canLink()) return false;
-        for (int i=0;i<60 && battle.player.timer<.23f;++i) battle.update(step,{});
-        const float before=battle.stamina;
-        input={};
-        input.heavy=true;
-        battle.update(step,input);
-        const float price=technique==Technique::Flow ? 16.f : technique==Technique::Breaker ? 30.f : 24.f;
-        if (battle.player.action!=Action::Finisher || battle.stamina!=before-price) return false;
-        for (int i=0;i<45;++i) battle.update(step,{});
-        const float remaining=technique==Technique::Flow ? 106.f-34.f*.78f : 72.f;
-        if (std::abs(target.health-remaining)>.001f) return false;
-        run.cycleTechnique();
-    }
-    return run.technique==Technique::Balanced;
-}
-
-bool selfTest(const std::filesystem::path& directory) {
-    if (!testVariants() || !testCombatOptions(directory)) return false;
-    Expedition run;
-    if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
-    run.complete(1, 37, 1);
-    if (!run.reachable(4) || !run.recover() || run.health != 98 || run.salvage != 0) return false;
-    run.complete(4, 52, 1);
-    if (run.tokens(0) != 1 || !run.highTide() || run.reachable(floodgate)) return false;
-    run.complete(2, 73, 1);
-    run.complete(5, 68, 0);
-    if (run.tokens(0) != 2 || run.highTide() || !run.reachable(floodgate)) return false;
-
-    Battle duel(1, run);
-    duel.enemies[0].body.position = {346, 348};
-    for (int swing = 0; swing < 2; ++swing) {
-        if (swing == 1) duel.enemies[0].body.position = duel.player.position + Vec{61, 0};
-        Input input;
-        input.heavy = true;
-        duel.update(1.f / 120, input);
-        for (int i = 0; i < 80; ++i) duel.update(1.f / 120, {});
-    }
-    if (!duel.won || duel.lost || duel.enemies[0].body.death != Death::Cleave
-        || !duel.player.stainedBlade || duel.stains.empty()) return false;
-    for (int i = 0; i < 100; ++i) duel.update(1.f / 120, {});
-    if (duel.enemies[0].body.fall < .43f || duel.aftermath < .70f
-        || std::none_of(duel.particles.begin(), duel.particles.end(), [](const Particle& part) {
-            return part.kind == Debris::Head && part.lift <= 0;
-        })) return false;
-
-    Battle guard(1, run);
-    guard.enemies[0].body.position = guard.player.position + Vec{36, 0};
-    guard.enemies[0].body.aim = {-1, 0};
-    guard.enemies[0].body.action = Action::Windup;
-    guard.enemies[0].body.timer = .426f;
-    Input input;
-    input.guard = true;
-    const float healthBefore = guard.player.health;
-    guard.update(1.f / 120, input);
-    if (guard.enemies[0].body.action != Action::Stagger || guard.player.health != healthBefore || !guard.stains.empty()
-        || guard.parries != 1 || guard.riposte <= 0 || guard.player.shieldRaise != 1 || guard.player.shieldImpact != 1
-        || std::find(guard.events.begin(), guard.events.end(), Event::Parry) == guard.events.end()) return false;
-    Input counter;
-    counter.light = true;
-    guard.update(1.f / 120, counter);
-    if (!guard.player.charged || guard.riposte != 0) return false;
-    bool landed = false;
-    for (int i = 0; i < 38; ++i) {
-        guard.update(1.f / 120, {});
-        landed = landed || std::find(guard.events.begin(), guard.events.end(), Event::Riposte) != guard.events.end();
-    }
-    if (!landed || guard.enemies[0].body.health != 11.f) return false;
-    guard.player.health = 0;
-    guard.update(1.f / 120, {});
-    if (!guard.lost || guard.won) return false;
-
-    Battle block(1, {});
-    for (int i=0;i<30;++i) block.update(1.f/120,input);
-    auto& attacker=block.enemies.front().body;
-    attacker.position=block.player.position+Vec{36,0};
-    attacker.aim={-1,0};
-    attacker.action=Action::Windup;
-    attacker.timer=.426f;
-    if (block.player.shieldRaise!=1 || block.player.shieldImpact!=0) return false;
-    block.update(1.f/120,input);
-    if (block.player.health!=100 || block.stamina>=100 || block.parries!=0 || block.player.shieldImpact!=1
-        || std::find(block.events.begin(),block.events.end(),Event::Block)==block.events.end()) return false;
-    for (int i=0;i<24;++i) block.update(1.f/120,{});
-    if (block.player.shieldRaise!=0 || block.player.shieldImpact!=0) return false;
-
-    Battle buffer(1, {});
-    buffer.player.action = Action::Heavy;
-    buffer.player.timer = .51f;
-    Input dodge;
-    dodge.dodge = true;
-    buffer.update(1.f / 120, dodge);
-    for (int i = 0; i < 12; ++i) buffer.update(1.f / 120, {});
-    if (buffer.player.action != Action::Dodge || buffer.stamina > 77) return false;
-
-    Battle chain(1, {});
-    auto& dummy=chain.enemies.front().body;
-    dummy.position=chain.player.position+Vec{57,0};
-    dummy.health=dummy.maxHealth=100;
-    dummy.action=Action::Recover;
-    const auto link=[&](bool heavy,int expected) {
-        Input press;
-        press.heavy=heavy;
-        press.light=!heavy;
-        chain.update(1.f/120,press);
-        for (int i=0;i<100 && chain.bestChain<expected;++i) chain.update(1.f/120,{});
-        return chain.bestChain==expected;
-    };
-    if (!link(false,1) || !link(false,2) || !link(true,3) || dummy.health!=27) return false;
-    Battle reach(1, {});
-    Input thrust;
-    thrust.move={1,0};
-    thrust.heavy=true;
-    reach.update(1.f/120,thrust);
-    if (reach.player.action!=Action::Lunge) return false;
-    Battle miss(1, {});
-    Input jab;
-    jab.light=true;
-    miss.update(1.f/120,jab);
-    for (int i=0;i<42;++i) miss.update(1.f/120,{});
-    miss.update(1.f/120,jab);
-    if (miss.player.action!=Action::Light || miss.canLink() || miss.bestChain!=0) return false;
-
-    Battle lateHit(1,{});
-    auto& lateTarget=lateHit.enemies.front().body;
-    lateTarget.action=Action::Recover;
-    lateTarget.health=lateTarget.maxHealth=100;
-    Input heavy;
-    heavy.heavy=true;
-    lateHit.update(1.f/120,heavy);
-    for (int i=0;i<34;i++) lateHit.update(1.f/120,{});
-    if (lateTarget.health!=100) return false;
-    lateTarget.position=lateHit.player.position+Vec{65,0};
-    for (int i=0;i<32;i++) lateHit.update(1.f/120,{});
-    if (lateTarget.health!=71 || lateHit.bestChain!=1) return false;
-
-    Expedition drakeRun;
-    for (const int node : {1,4,2}) drakeRun.complete(node,100,2);
-    const auto hunt=drakeRun.drake();
-    if (!hunt.hunting || hunt.site<0) return false;
-    Battle interception(hunt.site,drakeRun);
-    if (!interception.drakeIntercepted || interception.totalWaves<2
-        || interception.enemies.front().type!=E::Drake) return false;
-    constexpr float step=1.f/120;
-    Expedition upgraded=drakeRun;
-    upgraded.blade=maxUpgradeRank;
-    upgraded.coat=maxUpgradeRank;
-    upgraded.vitalityRank=maxUpgradeRank;
-    upgraded.health=upgraded.maxHealth();
-    Battle trade(hunt.site,upgraded);
-    for (int i=0;i<120*40 && !trade.lost && trade.enemies.front().body.health>0;++i) {
-        Input rush;
-        const Vec gap=trade.enemies.front().body.position-trade.player.position;
-        if (length(gap)>84) rush.move=unit(gap);
-        else rush.heavy=trade.player.action==Action::Idle;
-        trade.update(step,rush);
-    }
-    if (!trade.lost || trade.enemies.front().body.health<=0) return false;
-
-    Battle followup=interception;
-    auto& wounded=followup.enemies.front();
-    wounded.body.position=followup.player.position+Vec{70,0};
-    wounded.body.health=wounded.body.maxHealth*.45f;
-    wounded.body.action=Action::Strike;
-    wounded.body.timer=.16f;
-    wounded.dive.count=1;
-    wounded.pouncing=true;
-    followup.update(step,{});
-    if (wounded.body.action!=Action::Windup || wounded.pouncing || wounded.body.warningCone>=0
-        || std::find(followup.events.begin(),followup.events.end(),Event::Warning)==followup.events.end()) return false;
-
-    Battle diveTest=interception;
-    auto& dragon=diveTest.enemies.front();
-    if (dragon.body.maxHealth!=240) return false;
-    diveTest.flares=0;
-    dragon.body.health=160;
-    Input move;
-    move.move={1,0};
-    for (int i=0;i<100 && dragon.body.action!=Action::Dive;++i) diveTest.update(step,move);
-    if (dragon.body.action!=Action::Dive || dragon.dive.count!=1
-        || length(dragon.body.position-diveTest.player.position)>.01f
-        || std::find(diveTest.events.begin(),diveTest.events.end(),Event::DrakeDive)==diveTest.events.end()) return false;
-    const Vec landing=dragon.body.position;
-    Battle exposed=diveTest;
-    for (int i=0;i<100;++i) {
-        diveTest.update(step,move);
-        exposed.update(step,{});
-    }
-    if (diveTest.damageTaken!=0 || exposed.damageTaken!=31 || dragon.body.action!=Action::Landed
-        || length(dragon.body.position-landing)>.01f) return false;
-    dragon.body.health=80;
-    for (int i=0;i<100;++i) diveTest.update(step,{});
-    if (dragon.body.action!=Action::Landed || dragon.dive.count!=1
-        || length(dragon.body.position-landing)<100) return false;
-    for (int i=0;i<240 && dragon.dive.count==1;++i) diveTest.update(step,{});
-    if (dragon.dive.count!=2 || dragon.body.action!=Action::Takeoff) return false;
-    for (int i=0;i<480 && interception.surges.empty();i++) interception.update(step,{});
-    if (interception.surges.size()!=1 || interception.surges.front().kind!=TerrainHazard::Fire
-        || interception.enemies.front().body.action!=Action::Breathe
-        || std::find(interception.events.begin(),interception.events.end(),Event::DrakeBreath)==interception.events.end()) return false;
-    const Surge breath=interception.surges.front();
-    const Vec side{-breath.aim.y,breath.aim.x};
-    interception.player.position=breath.position+breath.aim*105;
-    const float vitality=interception.player.health;
-    Battle sidestep=interception;
-    sidestep.player.position+=side*(breath.radius+12);
-    Battle interrupted=interception;
-    Input flare;
-    flare.flare=true;
-    interrupted.update(step,flare);
-    if (!interrupted.surges.empty() || interrupted.enemies.front().body.action!=Action::Stagger) return false;
-    for (int i=0;i<120;i++) {
-        interception.update(step,{});
-        sidestep.update(step,{});
-    }
-    if (interception.player.health!=vitality-23 || sidestep.player.health!=vitality
-        || length(sidestep.enemies.front().body.position-breath.position)>.01f
-        || length(sidestep.enemies.front().body.aim-breath.aim)>.01f) return false;
-    interception.enemies.front().body.health=0;
-    interception.player.position={854,348};
-    for (int i=0;i<150;++i) interception.update(1.f/120,{});
-    if (interception.won || interception.wave!=2 || interception.waveStart!=1 || interception.ward<=0) return false;
-    const int priorSalvage=drakeRun.salvage;
-    drakeRun.complete(hunt.site,100,2,true);
-    if (!drakeRun.drakeDrivenOff || drakeRun.drake().site!=-1 || drakeRun.salvage!=priorSalvage+5
-        || drakeRun.lastSite!=hunt.site) return false;
-
-    const auto path = directory / "test-expedition.dat";
-    if (!testFortification(path) || !testCasters(path)) return false;
-    {
-        std::ofstream legacy(path);
-        legacy << "TIDEWARD-1\n311 48 8 0 5\n";
-    }
-    Expedition reload;
-    if (!load(path, reload) || !reload.done(floodgate) || reload.done(finalNode)
-        || reload.health != 48 || reload.crossings != 5 || reload.activeRegion() != 1
-        || !reload.reachable(9) || reload.reachable(18)) return false;
-    run = reload;
-    {
-        std::ofstream previous(path);
-        previous << "TIDEWARD-2\n23 78 1 2 3 1 0\n";
-    }
-    if (!load(path,reload) || reload.blade!=1 || reload.health!=78 || reload.lastSite!=4
-        || reload.drakeDrivenOff || !reload.drake().hunting || reload.drake().site<0) return false;
-    {
-        std::ofstream previous(path);
-        previous << "TIDEWARD-3\n23 78 1 2 3 1 0 2 0\n";
-    }
-    reload.character=Character::WarPrincess;
-    if (!load(path,reload) || reload.character!=Character::Knight || reload.lastSite!=2) return false;
-    {
-        std::ofstream invalid(path);
-        invalid << "TIDEWARD-4\n1 100 0 2 0 0 0 0 0 2\n";
-    }
-    if (load(path,reload)) return false;
-    {
-        std::ofstream previous(path);
-        previous << "TIDEWARD-6\n23 78 1 2 3 1 0 2 0 1 0 0\n";
-    }
-    if (!load(path,reload) || reload.character!=Character::WarPrincess || reload.vitalityRank!=0) return false;
-    {
-        std::ofstream invalid(path);
-        invalid << "TIDEWARD-7\n1 100 0 2 0 0 0 0 0 4 0 0\n";
-    }
-    if (load(path,reload)) return false;
-    {
-        std::ofstream invalid(path);
-        invalid << "TIDEWARD-5\n1 100 0 2 0 0 0 0 0 0 1\n";
-    }
-    if (load(path,reload) || Expedition{}.deliverWarpstone()) return false;
-    {
-        std::ofstream previous(path);
-        previous << "TIDEWARD-5\n23 78 1 2 3 1 0 2 0 1 0\n";
-    }
-    reload.vitalityRank=2;
-    if (!load(path,reload) || reload.vitalityRank!=0 || reload.maxHealth()!=100 || reload.health!=78
-        || reload.character!=Character::WarPrincess) return false;
-    run.character=Character::WarPrincess;
-    if (!run.upgrade(Gear::Blade) || run.upgrade(Gear::Coat)) return false;
-    for (const int node : {9,12,10,13,16,17,18,21,19,22,25,26}) {
-        if (!run.reachable(node)) return false;
-        run.complete(node, 25, 0);
-    }
-    if (!save(path, run) || !load(path, reload) || !reload.done(tideheart) || reload.done(finalNode)
-        || reload.activeRegion()!=3 || !reload.reachable(27) || reload.reachable(finalNode)
-        || reload.character!=Character::WarPrincess) return false;
-    for (const int node : {27,30,28,31,34,mirrorWarden}) {
-        if (!run.reachable(node)) return false;
-        run.complete(node,25,0);
-    }
-    if (!run.regionalBossesDefeated() || run.courtKeyCount()!=0 || run.reachable(finalNode)) return false;
-    Expedition oldVictory=run;
-    oldVictory.cleared|=std::uint64_t{1}<<finalNode;
-    ++oldVictory.crossings;
-    oldVictory.lastSite=finalNode;
-    {
-        std::ofstream previous(path);
-        previous << "TIDEWARD-4\n" << oldVictory.cleared << ' ' << oldVictory.health << ' '
-                 << oldVictory.salvage << ' ' << oldVictory.flares << ' ' << oldVictory.crossings << ' '
-                 << oldVictory.blade << ' ' << oldVictory.coat << ' ' << oldVictory.lastSite << ' '
-                 << oldVictory.drakeDrivenOff << ' ' << static_cast<int>(oldVictory.character) << '\n';
-    }
-    if (!load(path,reload) || !reload.warpstoneDelivered || reload.carryingWarpstone()
-        || reload.courtKeyCount()!=0 || reload.character!=Character::WarPrincess) return false;
-    if (!save(path,reload) || !load(path,reload) || !reload.warpstoneDelivered) return false;
-
-    for (const int node : {3,6,7,15,24,33}) {
-        if (!run.reachable(node) || run.reachable(finalNode)) return false;
-        run.complete(node,25,0);
-    }
-    if (run.courtKeyCount()!=regionCount || !run.reachable(finalNode)) return false;
-    Expedition beforeWarden=run;
-    beforeWarden.cleared&=~(std::uint64_t{1}<<mirrorWarden);
-    if (beforeWarden.reachable(finalNode)) return false;
-    run.complete(finalNode,25,0);
-
-    Battle keyBattle(courtKeys.front().site,{});
-    for (auto& enemy : keyBattle.enemies) enemy.body.health=0;
-    keyBattle.pickups.push_back({{370,389},Power::Vitality});
-    keyBattle.pickups.push_back({{535,382},Power::Stamina});
-    keyBattle.surges.push_back({keyBattle.player.position,.916f,50,TerrainHazard::Flood});
-    keyBattle.petrified=.2f;
-    keyBattle.update(step,{});
-    if (!keyBattle.keyPickup || !keyBattle.collecting() || keyBattle.collectiblesRemaining()!=4
-        || keyBattle.won || !keyBattle.surges.empty() || keyBattle.petrified>0 || keyBattle.player.health!=100) return false;
-    keyBattle.player.position=*keyBattle.keyPickup;
-    keyBattle.update(step,{});
-    if (keyBattle.keyPickup || keyBattle.won || keyBattle.collectiblesRemaining()!=3
-        || std::find(keyBattle.events.begin(),keyBattle.events.end(),Event::Pickup)==keyBattle.events.end()) return false;
-    for (int i=0;i<120;i++) keyBattle.update(step,{});
-    if (keyBattle.won || keyBattle.aftermath!=0 || !keyBattle.collecting()) return false;
-    for (std::size_t count=keyBattle.collectiblesRemaining();count>0;--count) {
-        keyBattle.player.position=keyBattle.pickups.front().position;
-        keyBattle.update(step,{});
-        if (keyBattle.collectiblesRemaining()!=count-1 || keyBattle.won!=(count==1)) return false;
-    }
-    if (keyBattle.player.health!=100 || keyBattle.stamina!=100
-        || std::find(keyBattle.events.begin(),keyBattle.events.end(),Event::Win)==keyBattle.events.end()) return false;
-    Battle keyReplay(courtKeys.front().site,run);
-    for (auto& enemy : keyReplay.enemies) enemy.body.health=0;
-    keyReplay.update(step,{});
-    if (keyReplay.keyPickup || keyReplay.won || keyReplay.pickups.size()!=1) return false;
-    keyReplay.player.position=keyReplay.pickups.front().position;
-    keyReplay.update(step,{});
-    if (!keyReplay.won || keyReplay.collectiblesRemaining()!=0) return false;
-
-    Battle drops(4, {});
-    auto& fallen=drops.enemies.back().body;
-    fallen.health=0;
-    drops.update(1.f/120,{});
-    drops.update(1.f/120,{});
-    if (drops.pickups.size()!=1 || length(drops.pickups.front().position-fallen.position)>.01f) return false;
-
-    Battle gorgon(finalNode, {});
-    gorgon.player.health=50;
-    gorgon.stamina=20;
-    for (Power power : {Power::Vitality,Power::Stamina,Power::Fury,Power::Ward})
-        gorgon.pickups.push_back({gorgon.player.position,power});
-    gorgon.update(1.f/120,{});
-    if (gorgon.player.health!=78 || gorgon.stamina<85 || gorgon.fury<=0 || gorgon.ward<=0) return false;
-    const Surge gaze{gorgon.player.position-Vec{85,0},.958f,38,TerrainHazard::Gaze,false,{1,0}};
-    gorgon.surges.push_back(gaze);
-    gorgon.update(1.f/120,{});
-    if (gorgon.ward!=0 || gorgon.player.health!=78 || gorgon.petrified!=0) return false;
-    gorgon.player.cooldown=0;
-    gorgon.surges.push_back(gaze);
-    gorgon.enemies.front().body.health=100;
-    for (int i=0;i<12;++i) gorgon.update(1.f/120,{});
-    if (gorgon.player.health!=49 || gorgon.petrified<=0 || gorgon.medusaPhase!=3) return false;
-
-    Battle warpstoneBattle(finalNode,{});
-    auto& medusa=warpstoneBattle.enemies.front().body;
-    warpstoneBattle.player.position=warpstoneBattle.pickups.front().position;
-    warpstoneBattle.update(step,{});
-    if (warpstoneBattle.warpstonePickup || !warpstoneBattle.pickups.empty()) return false;
-    medusa.health=0;
-    warpstoneBattle.update(step,{});
-    if (!warpstoneBattle.warpstonePickup || length(*warpstoneBattle.warpstonePickup-medusa.position)>.01f
-        || !warpstoneBattle.collecting() || warpstoneBattle.won) return false;
-    warpstoneBattle.player.position=*warpstoneBattle.warpstonePickup;
-    warpstoneBattle.update(step,{});
-    if (warpstoneBattle.warpstonePickup || !warpstoneBattle.won) return false;
-    Battle medusaReplay(finalNode,run);
-    medusaReplay.enemies.front().body.health=0;
-    medusaReplay.player.position=medusaReplay.pickups.front().position;
-    medusaReplay.update(step,{});
-    if (medusaReplay.warpstonePickup || !medusaReplay.won) return false;
-
-    if (!save(path,run) || !load(path,reload) || !reload.carryingWarpstone()
-        || !reload.deliverWarpstone() || reload.carryingWarpstone() || reload.deliverWarpstone()) return false;
-    const bool ok = save(path, reload) && load(path, reload) && reload.warpstoneDelivered && reload.courtKeyCount()==regionCount
-        && reload.health == 48 && reload.crossings == 30 && reload.flares == 1
-        && reload.blade == 1 && reload.coat == 0;
-    std::error_code ignored;
-    std::filesystem::remove(path, ignored);
-    return ok;
-}
-
-}
+} // namespace tideward

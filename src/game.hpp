@@ -30,6 +30,8 @@ constexpr std::array medusaPhaseThresholds{.65f,.30f};
 // Lantern is a chart destination with no battle or cleared bit.
 constexpr int lanternNode = nodeCount;
 enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet, Lantern };
+constexpr int maxFlares=3;
+constexpr int salvageReward(Kind kind) { return kind==Kind::Cache ? 4 : 2; }
 enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake, Charger, Stalker, Caller };
 enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
 enum class SiteModifier { None, Mist, Swift, DriftingCurrent };
@@ -224,9 +226,14 @@ struct Stain {
     std::uint32_t pattern;
 };
 
+enum class Challenge { None, OneHit, NoFlares, Timed };
+constexpr std::array challengeNames{"NORMAL REPLAY","ONE HIT","NO FLARES","30 SECONDS"};
+constexpr float challengeTime=30.f;
+
 struct Battle {
     Character character;
     Technique technique;
+    Challenge challenge;
     Fighter player;
     std::vector<Enemy> enemies;
     std::vector<Surge> surges;
@@ -243,7 +250,7 @@ struct Battle {
     bool drakeIntercepted = false;
     float nextWave = 0;
     float stamina = 100, time = 0, waveStartedAt = 0;
-    float aftermath = 0, shake = 0;
+    float aftermath = 0, shake = 0, bossDefeat = 0;
     float riposte = 0, damageTaken = 0;
     float followTime = 0;
     float fury = 0, ward = 0, petrified = 0, powerNotice = 0;
@@ -253,7 +260,8 @@ struct Battle {
     int parries = 0;
     bool rising = false, won = false, lost = false, guarding = false;
 
-    Battle(int site, const Expedition& expedition, Difficulty difficulty = Difficulty::Standard);
+    Battle(int site, const Expedition& expedition, Difficulty difficulty = Difficulty::Standard,
+           Challenge challenge = Challenge::None);
     void update(float dt, const Input& input);
     std::size_t collectiblesRemaining() const {
         return pickups.size() + (keyPickup ? 1 : 0) + (warpstonePickup ? 1 : 0);

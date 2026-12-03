@@ -13,6 +13,7 @@ constexpr std::array bindingNames{"LIGHT ATTACK","HEAVY ATTACK","GUARD","DODGE",
 struct Options {
     int music = 8;
     int effects = 10;
+    int warnings = 10;
     bool fullscreen = false;
     bool shake = true;
     bool gore = true;
@@ -20,6 +21,7 @@ struct Options {
     bool integerScale = false;
     bool vsync = true;
     bool accessibleColors = false;
+    bool reduceFlashes = false;
     std::array<int,bindingCount> keys{};
     std::array<int,padBindingCount> buttons{};
 };

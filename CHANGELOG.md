@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.17.0
+
+- Added Reduce Flashes, clearer boss warnings and pickup labels, and shorter, contextual chart hints.
+- Added regional combat rules, a Mirror Warden follow-up attack, and post-ending One Hit, No Flares, and timed replay challenges.
+- Added regional chart themes, escalating combat music, and a dedicated Warning Volume setting.
+- Added Linux CI, visual regression checks, limited-reaction balance replays, and corrupt checkpoint tests.
+
 ## 1.16.0
 
 - The Wizard wears a star-chart stole and carries a glowing crystal staff. The Sorceress wears layered copper robes and conjures a flame in her hand.

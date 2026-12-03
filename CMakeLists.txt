@@ -1,10 +1,16 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tideward VERSION 1.16.0 LANGUAGES CXX)
+project(Tideward VERSION 1.17.0 LANGUAGES CXX)
 
 find_package(SDL2 2.0.18 REQUIRED CONFIG)
 add_executable(tideward WIN32
     src/main.cpp
+    src/screens.cpp
+    src/input.cpp
+    src/smoke.cpp
     src/game.cpp
+    src/routes.cpp
+    src/save.cpp
+    src/game_checks.cpp
     src/view.cpp
     src/view_scenery.cpp
     src/view_figures.cpp
@@ -43,7 +49,8 @@ include(CTest)
 if(BUILD_TESTING)
     add_test(NAME expedition COMMAND tideward --self-test)
     add_test(NAME renderer COMMAND tideward --smoke)
-    set_tests_properties(renderer PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
+    add_test(NAME renderer-deck COMMAND tideward --smoke-deck)
+    set_tests_properties(renderer renderer-deck PROPERTIES ENVIRONMENT "SDL_VIDEODRIVER=dummy;SDL_AUDIODRIVER=dummy")
 endif()
 
 install(TARGETS tideward RUNTIME DESTINATION . BUNDLE DESTINATION .)

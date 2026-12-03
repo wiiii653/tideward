@@ -35,7 +35,7 @@ inline constexpr struct {
     int rowY;
     int rowPitch;
     int rowHeight;
-} settings{145, 30, 26};
+} settings{145, 26, 24};
 
 inline constexpr struct {
     int x;

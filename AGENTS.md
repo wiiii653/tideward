@@ -4,8 +4,8 @@ Tideward is a single-player C++17 and SDL2 action game for Linux, Windows, and m
 
 ## Code map
 
-- `src/game.cpp` and `src/game.hpp` define the expedition, routes, combat, and checkpoint format. Keep simulation independent of SDL and frame rate.
-- `src/main.cpp` handles screen transitions, keyboard, mouse, and controller input, and the fixed 120 Hz update loop. Use the same actions for equivalent controls and exercise navigation through `Game`.
+- `src/game.hpp` declares the simulation. Combat is in `src/game.cpp`, routes and expedition progression in `src/routes.cpp`, and persistence in `src/save.cpp`. Keep simulation independent of SDL and frame rate.
+- `src/main.cpp` runs the fixed 120 Hz SDL loop. `src/screens.cpp` handles screen transitions and mouse hit areas, and `src/input.cpp` maps keyboard and controller input. Use the same actions for equivalent controls and exercise navigation through `Game`.
 - `src/view.cpp` composes arenas on a 960 × 540 logical canvas. The scenery, figures, effects, and menus live in separate `view_*.cpp` files. Share hit areas through `src/view_layout.hpp` and common colors through `src/view_palette.hpp`.
 - `src/sound.cpp` synthesizes music and effects. `src/options.hpp` defines preferences, which are saved separately from the expedition.
 

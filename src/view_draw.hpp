@@ -20,14 +20,15 @@ inline Color blend(Color a, Color b, float t) {
     return {channel(a.r,b.r), channel(a.g,b.g), channel(a.b,b.b), channel(a.a,b.a)};
 }
 
-inline Color impactLight(Color base, const Fighter& fighter) {
-    return blend(base,{255,246,223,255},.76f*fighter.impactFlash/Fighter::impactFlashDuration);
+inline Color impactLight(Color base, const Fighter& fighter, bool reduced) {
+    return blend(base,{255,246,223,255},(reduced ? .12f : .76f)*fighter.impactFlash/Fighter::impactFlashDuration);
 }
 
 struct Canvas {
     SDL_Renderer* r;
     Vec shift{};
     bool accessible = false;
+    bool reduceFlashes = false;
 
     void color(Color c) const { SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
 
@@ -164,7 +165,7 @@ SDL_Texture* backdrop(SDL_Renderer* renderer, int slot);
 void lighthouse(const Canvas& cv, float x, float y, float scale, bool lit);
 void reeds(const Canvas& cv, Vec ground, float size, int seed);
 void scenery(const Canvas& cv, int theme);
-void weather(const Canvas& cv, const Battle& battle);
+void weather(const Canvas& cv, const Battle& battle, bool subdued);
 void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height);
 void atmosphere(const Canvas& cv, float time, int theme);
 const char* enemyName(EnemyType value);
@@ -183,6 +184,6 @@ void currentLane(const Canvas& cv, const Surge& surge);
 void surgeRing(const Canvas& cv, const Surge& surge);
 void spell(const Canvas& cv, const Battle& battle);
 void stains(const Canvas& cv, const Battle& battle);
-void debris(const Canvas& cv, const Battle& battle, bool gore);
+void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued);
 
 } // namespace tideward::drawing

@@ -191,7 +191,7 @@ void View::characterSelect(int menu, float time) {
     text(cv,{414,495},"ARROWS / D-PAD MOVE   ENTER / A SELECT   ESC / B BACK",1,muted);
 }
 
-void View::chart(const Expedition& run, int selected, float time) {
+void View::chart(const Expedition& run, int selected, float time, Challenge challenge) {
     const Canvas cv{renderer};
     const int region=sites[selected].region;
     const auto& chapter=regions[region];
@@ -367,7 +367,7 @@ void View::chart(const Expedition& run, int selected, float time) {
         text(cv,{933-textWidth(cost,1),y+7},cost,1,enabled ? amber : muted);
         if (item==Gear::Vitality) {
             const auto effect=maxed ? std::to_string(rank*fortifyWaveSize)+" EXTRA FOES PER BATTLE"
-                : "+"+std::to_string(vitalityPerRank)+" VITALITY / +2 FOES PER BATTLE";
+                : "+"+std::to_string(vitalityPerRank)+" VITALITY / +2 FOES";
             text(cv,{738,y+18},effect,1,coral);
         }
     };
@@ -382,11 +382,14 @@ void View::chart(const Expedition& run, int selected, float time) {
         button(cv,layout::chart.buttonX,layout::chart.crossY,layout::chart.buttonWidth,open ? "CROSS [ENTER]" : replay ? "REPLAY [ENTER]" : run.done(selected) ? "AREA SECURED"
             : keysRequired ? "COURT LOCKED" : "ROUTE CLOSED",open || replay,open || replay);
     }
-    text(cv,{25,500},lantern ? (carrying ? "ARROWS SELECT  /  ENTER DELIVER" : "ARROWS SELECT")
-        : "ARROWS SELECT  /  ENTER CROSS",1,cream);
-    text(cv,{285,500},"R FIELD KIT - 2 SALVAGE",1,run.salvage>=2 && run.health<run.maxHealth() ? teal : muted);
-    text(cv,{485,500},"Q/E REGIONS",1,muted);
-    text(cv,{616,500},"ESC TITLE",1,muted);
+    const char* chartHint=carrying ? "ENTER DELIVER STONE" : open ? "ENTER CROSS"
+        : replay ? "ENTER REPLAY" : "ARROWS SELECT SITE";
+    text(cv,{25,492},chartHint,2,cream);
+    if (replay && run.warpstoneDelivered)
+        text(cv,{380,496},std::string("C / LS  ")+challengeNames[static_cast<std::size_t>(challenge)],1,teal);
+    else if (run.salvage>=2 && run.health<run.maxHealth())
+        text(cv,{380,496},"R FIELD KIT - 2 SALVAGE",1,teal);
+    text(cv,{580,496},"Q/E REGION",1,muted);
     const auto technique=static_cast<std::size_t>(run.technique);
     text(cv,{25,layout::chart.techniqueY},"T / RT STYLE: "+std::string(techniqueNames[technique])+"   /   "
         +techniqueDescriptions[technique],1,teal);
@@ -397,17 +400,28 @@ void View::chart(const Expedition& run, int selected, float time) {
 }
 
 void View::banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay) {
-    const Canvas cv{renderer};
+    const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
     const bool won=overlay==Screen::Victory;
     cv.rect(274,147,412,paused ? 322 : 247,pane);
     cv.frame(274,147,412,paused ? 322 : 247,rule);
     cv.line({293,164},{667,164},moss);
+    if (!paused) {
+        Fighter pose;
+        pose.position={185,379};
+        pose.gait=battle.player.gait;
+        pose.shieldRaise=won && !castsSpells(battle.character) ? .55f : 0.f;
+        if (won && castsSpells(battle.character)) {
+            pose.action=Action::Heavy;
+            pose.timer=attackProfile(pose.action,battle.character)->impact*.74f;
+        }
+        figure(cv,pose,playerStyle(battle.character),options.gore,1.24f,false);
+    }
     const bool recovered=won && !replay && battle.node==finalNode;
     const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED"
         : recovered ? "WARPSTONE RECOVERED" : "CROSSING SECURED";
-    center(cv,480,183,paused ? "EXPEDITION PAUSED" : won ? victory : "LAMP EXTINGUISHED",3,won ? teal : cream);
+    center(cv,480,183,paused ? "EXPEDITION PAUSED" : won ? victory : battle.challenge==Challenge::Timed && battle.player.health>0 ? "TIME EXPIRED" : "LAMP EXTINGUISHED",3,won ? teal : cream);
     center(cv,480,222,paused ? (practice ? "TRAINING YARD" : sites[battle.node].name)
         : recovered ? "TAKE THE WARPSTONE TO LANTERN"
         : won && !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[battle.node].reward)
@@ -444,21 +458,22 @@ void View::settings(const Options& options, int menu) {
     cv.frame(208,57,544,460,rule);
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
-    constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
-        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REMAP CONTROLS","BACK"};
+    constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
-        std::to_string(options.effects*10)+"%",options.fullscreen ? "ON" : "OFF",
+        std::to_string(options.effects*10)+"%",std::to_string(options.warnings*10)+"%",options.fullscreen ? "ON" : "OFF",
         options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
         options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
-        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD","",""};
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF","",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
         cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
         cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
         text(cv,{249,y+6},labels[i],2,active ? teal : cream);
-        if (i<2) {
-            bar(cv,{480,y+10},103,(i==0 ? options.music : options.effects)/10.f,teal,7);
+        if (i<3) {
+            const std::array volumes{options.music,options.effects,options.warnings};
+            bar(cv,{480,y+10},103,volumes[i]/10.f,teal,7);
             text(cv,{596,y+6},"-",2,muted);
             text(cv,{691,y+6},"+",2,muted);
         }

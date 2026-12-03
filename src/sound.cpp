@@ -39,6 +39,11 @@ constexpr Effect effects[]{
 };
 static_assert(std::size(effects)==static_cast<std::size_t>(Event::Count));
 
+bool isWarning(Event event) {
+    return event==Event::Warning || (event>=Event::FloodWarning && event<=Event::DrakeDive)
+        || event==Event::BossPhase;
+}
+
 bool isImpact(Event event) {
     switch (event) {
     case Event::Hit:
@@ -109,8 +114,8 @@ void synthesize(std::vector<float>& clip, Event event, int rate) {
 }
 }
 
-Sound::Sound() {
-    if (SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
+Sound::Sound(bool captureMode) : offline(captureMode) {
+    if (!offline && SDL_InitSubSystem(SDL_INIT_AUDIO) != 0) return;
     SDL_AudioSpec desired{};
     desired.freq = rate;
     desired.format = AUDIO_F32SYS;
@@ -118,12 +123,11 @@ Sound::Sound() {
     desired.samples = 1024;
     desired.callback = callback;
     desired.userdata = this;
-    device = SDL_OpenAudioDevice(nullptr,0,&desired,nullptr,0);
-    if (!device) return;
+    if (!offline) device = SDL_OpenAudioDevice(nullptr,0,&desired,nullptr,0);
+    if (!device && !offline) return;
 
     constexpr float beat = .5f;
     constexpr int beats = 32;
-    constexpr std::array<float, 8> lows{55,55,65.375f,49,55,55,73.375f,49};
     constexpr std::array<float, 8> bells{220,329.625f,261.625f,293.625f,220,329.625f,293.625f,196};
     constexpr std::array<std::array<float, 8>, regionCount> motifs{{
         {55,55,65.375f,49,55,55,73.375f,49},
@@ -131,23 +135,18 @@ Sound::Sound() {
         {41.2f,61.74f,43.65f,46.25f,41.2f,55.f,51.91f,46.25f},
         {46.25f,49.f,58.27f,43.65f,46.25f,61.74f,48.99f,43.65f}
     }};
-    coast.resize(static_cast<int>(rate*beat*beats));
-    climaxDrums.resize(coast.size());
-    for (auto& track : battle) track.resize(coast.size());
-    for (std::size_t i=0;i<coast.size();i++) {
+    const auto length=static_cast<std::size_t>(rate*beat*beats);
+    climaxDrums.resize(length);
+    for (auto& track : chart) track.resize(length);
+    for (auto& track : battle) track.resize(length);
+    for (std::size_t i=0;i<length;i++) {
         const float t=static_cast<float>(i)/rate;
         const int beatIndex=static_cast<int>(t/beat);
         const float barTime=std::fmod(t,beat*4);
         const float beatTime=std::fmod(t,beat);
         const float level=std::sin(barTime / (beat*4) * tau*.5f);
-        const float fundamental=lows[beatIndex/4];
-        const float bell=bells[beatIndex/4];
-        const float swell=.018f*level*(note(fundamental,t)+.45f*note(fundamental*1.5f,t));
-        const float chime=.039f*std::exp(-barTime*3.4f)*std::min(1.f,barTime*125)
-            * (note(bell,barTime)+.26f*note(bell*2.502f,barTime));
         const float drum=.037f*std::exp(-beatTime*12)*note(49*beatTime-21*beatTime*beatTime+39,beatTime);
         const float wash=.009f*level*(noise(static_cast<std::uint32_t>(i/67))*.35f+note(29,t)*.35f);
-        coast[i]=swell+chime+wash;
         const float step=beat*.25f;
         const int subdivision=static_cast<int>(t/step)%8;
         const float subTime=std::fmod(t,step);
@@ -160,6 +159,11 @@ Sound::Sound() {
         const float barAttack=std::min(1.f,barTime*125);
         for (int j=0;j<regionCount;j++) {
             const float root=motifs[j][beatIndex/4];
+            const float bell=j==0 ? bells[beatIndex/4] : root*(j==2 ? 3 : 4);
+            const float swell=.018f*level*(note(root,barTime)+.45f*note(root*1.5f,barTime));
+            const float chime=.035f*std::exp(-barTime*(2.8f+.45f*j))*barAttack
+                *(note(bell,barTime)+.26f*note(bell*(j==3 ? 3.006f : 2.502f),barTime));
+            chart[j][i]=swell+chime+wash;
             const float bass=.026f*level*(note(root,barTime)+.39f*note(root*2,barTime));
             const float strike=std::exp(-barTime*(2+j))*barAttack*.032f;
             const float tone=note(root*(j==2 ? 9 : 6),barTime)+.26f*note(root*10.4f,barTime);
@@ -168,35 +172,46 @@ Sound::Sound() {
     }
 
     for (std::size_t j=0;j<std::size(effects);j++) synthesize(samples[j],static_cast<Event>(j),rate);
-    SDL_PauseAudioDevice(device,0);
+    if (device) SDL_PauseAudioDevice(device,0);
 }
 
 Sound::~Sound() { if (device) SDL_CloseAudioDevice(device); }
 
 void Sound::play(Event event) {
-    if (!device) return;
-    SDL_LockAudioDevice(device);
+    if (!device && !offline) return;
+    if (device) SDL_LockAudioDevice(device);
     auto slot=std::find_if(voices.begin(),voices.end(),[](const Voice& v) { return !v.active; });
-    if (slot==voices.end()) slot=voices.begin();
+    if (slot==voices.end())
+        slot=std::find_if(voices.begin(),voices.end(),[](const Voice& v) { return !isWarning(v.event); });
+    if (slot==voices.end() && isWarning(event)) slot=voices.begin();
+    if (slot==voices.end()) {
+        if (device) SDL_UnlockAudioDevice(device);
+        return;
+    }
     *slot={event,0,true};
-    SDL_UnlockAudioDevice(device);
+    if (device) SDL_UnlockAudioDevice(device);
 }
 
 void Sound::intensity(bool active, int chapter, bool finalPhase) {
-    if (!device) return;
-    SDL_LockAudioDevice(device);
+    if (!device && !offline) return;
+    if (device) SDL_LockAudioDevice(device);
     fighting=active;
     climax=active && finalPhase;
     region=chapter;
-    SDL_UnlockAudioDevice(device);
+    if (device) SDL_UnlockAudioDevice(device);
 }
 
-void Sound::volume(int music, int effects) {
-    if (!device) return;
-    SDL_LockAudioDevice(device);
+void Sound::volume(int music, int effects, int warnings) {
+    if (!device && !offline) return;
+    if (device) SDL_LockAudioDevice(device);
     musicLevel=music/10.f;
     effectLevel=effects/10.f;
-    SDL_UnlockAudioDevice(device);
+    warningLevel=warnings/10.f;
+    if (device) SDL_UnlockAudioDevice(device);
+}
+
+void Sound::capture(float* output, int frames) {
+    if (offline) mix(output,frames);
 }
 
 void Sound::callback(void* context, Uint8* stream, int bytes) {
@@ -207,17 +222,28 @@ void Sound::mix(float* output, int frames) {
     for (int i=0;i<frames;i++) {
         blend+=((fighting ? 1.f : 0.f)-blend)*.00011f;
         climaxBlend+=((climax ? 1.f : 0.f)-climaxBlend)*.00011f;
-        const float music=(coast[position]*(1-blend)+battle[region][position]*blend+climaxDrums[position]*climaxBlend)*musicLevel;
-        float effect=0;
+        combatDrive=std::clamp(combatDrive+(fighting ? 1.f : -4.f)/(rate*18.f),0.f,1.f);
+        float effect=0, warning=0;
+        bool cueActive=false;
         for (auto& voice : voices) {
             if (!voice.active) continue;
             const auto& clip=samples[static_cast<std::size_t>(voice.event)];
-            effect+=clip[voice.sample++];
+            const float sample=clip[voice.sample++];
+            if (isWarning(voice.event)) {
+                warning+=sample;
+                cueActive=true;
+            } else effect+=sample;
             voice.active=voice.sample<clip.size();
         }
-        output[i*2]=std::clamp(music+effect*effectLevel,-1.f,1.f);
-        output[i*2+1]=std::clamp(music*.97f+effect*effectLevel,-1.f,1.f);
-        position=(position+1)%coast.size();
+        const float targetDuck=cueActive ? warningLevel : 0.f;
+        warningDuck+=(targetDuck-warningDuck)*(targetDuck>warningDuck ? .006f : .00018f);
+        const float drive=blend*(.18f+.53f*combatDrive)+.29f*climaxBlend;
+        const float music=(chart[region][position]*(1-blend)+battle[region][position]*blend
+            +climaxDrums[position]*drive)*musicLevel*(1-.60f*warningDuck);
+        const float foreground=effect*effectLevel*(1-.48f*warningDuck)+warning*warningLevel;
+        output[i*2]=std::clamp(music+foreground,-1.f,1.f);
+        output[i*2+1]=std::clamp(music*.97f+foreground,-1.f,1.f);
+        position=(position+1)%climaxDrums.size();
     }
 }
 
