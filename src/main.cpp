@@ -118,7 +118,8 @@ void Game::setScreen(Screen next) {
     screen=next;
     menu=0;
     actions={};
-    sound.intensity(next==Screen::Field,battle ? sites[battle->node].region : 0);
+    sound.intensity(next==Screen::Field,battle ? sites[battle->node].region : 0,
+                    battle && battle->medusaPhase==3);
 }
 
 void Game::persistOptions() {
@@ -575,6 +576,8 @@ void Game::update(Input input) {
     if (lesson==0 && length(battle->player.position-Vec{275,348})>=34) lesson=1;
     for (Event event : battle->events) {
         sound.play(!options.gore && event==Event::Finish ? Event::HeavyHit : event);
+        if (event==Event::BossPhase && battle->medusaPhase==3)
+            sound.intensity(true,sites[battle->node].region,true);
         if (event==Event::Flare) pulse=.92f;
         if (lesson==1 && event==Event::Parry) lesson=2;
         if (lesson==2 && event==Event::Riposte) {

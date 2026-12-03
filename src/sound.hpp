@@ -15,7 +15,7 @@ public:
     Sound(const Sound&) = delete;
     Sound& operator=(const Sound&) = delete;
     void play(Event event);
-    void intensity(bool fighting, int region);
+    void intensity(bool fighting, int region, bool climax = false);
     void volume(int music, int effects);
 
 private:
@@ -33,12 +33,15 @@ private:
     std::array<std::vector<float>, static_cast<std::size_t>(Event::Count)> samples;
     std::vector<float> coast;
     std::array<std::vector<float>, regionCount> battle;
+    std::vector<float> climaxDrums;
     std::array<Voice, 12> voices{};
     std::size_t position = 0;
     float blend = 0;
+    float climaxBlend = 0;
     float musicLevel = .8f, effectLevel = 1.f;
     int region = 0;
     bool fighting = false;
+    bool climax = false;
 };
 
 }

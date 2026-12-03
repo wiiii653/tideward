@@ -46,7 +46,9 @@ constexpr bool castsSpells(Character character) {
 enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe, Takeoff, Dive, Landed };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
-    HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Frost, Lightning, Flame, FireRing, Count
+    HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Frost, Lightning, Flame, FireRing,
+    PrincessSwing, FloodWarning, CinderWarning, CurrentWarning, GazeWarning, WardenWarning,
+    DrakeBreath, DrakeDive, DrakeLanding, DrakeFire, BossPhase, Count
 };
 enum class Death { Fall, Cleave, Burn };
 enum class Debris { Blood, Gore, Head, Spark, Brine, Shell, Dust };

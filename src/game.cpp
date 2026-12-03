@@ -659,7 +659,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
     if (active && player.timer>=active->impact && player.timer-dt<active->activeEnd) {
         if (player.timer-dt<active->impact) {
             player.position=arena(player.position+player.aim*active->advance);
-            Event sound=Event::Swing;
+            Event sound=character==Character::WarPrincess ? Event::PrincessSwing : Event::Swing;
             if (character==Character::Wizard) sound=active->heavy ? Event::Lightning : Event::Frost;
             if (character==Character::Sorceress) sound=active->heavy ? Event::FireRing : Event::Flame;
             events.push_back(sound);
@@ -785,7 +785,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         body.position=enemy.dive.launch+(player.position-enemy.dive.launch)*(t*t);
         if (t>=1) {
             action(body,Action::Dive);
-            events.push_back(Event::Warning);
+            events.push_back(Event::DrakeDive);
         }
         break;
     }
@@ -800,7 +800,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
                 spray(Debris::Dust,body.position+direction*15.f,direction,0,6);
             spray(Debris::Brine,body.position,{0,1},10,26);
             shake=std::max(shake,.21f);
-            events.push_back(Event::BodyFall);
+            events.push_back(Event::DrakeLanding);
             enemy.dive.readyAt=time+DrakeDive::recovery+.35f;
             nextSurge=time+DrakeDive::recovery+.24f;
         }
@@ -817,7 +817,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             action(body,Action::Breathe);
             surges.push_back({body.position,0,31.f,TerrainHazard::Fire,false,body.aim});
             nextSurge=time+(enraged ? 3.0f : 3.9f);
-            events.push_back(Event::Warning);
+            events.push_back(Event::DrakeBreath);
             break;
         }
         body.facing = forward;
@@ -928,14 +928,18 @@ void Battle::updateSurges(float dt) {
         } else {
             surges.push_back({player.position, 0, site.kind == Kind::Boss ? 80.f : 66.f, kind});
         }
-        events.push_back(Event::Warning);
+        constexpr std::array warnings{Event::Warning,Event::FloodWarning,Event::CinderWarning,
+                                      Event::CurrentWarning,Event::GazeWarning,Event::DrakeBreath};
+        events.push_back(node==mirrorWarden ? Event::WardenWarning : warnings[static_cast<std::size_t>(kind)]);
     }
     const bool breathing=drakeWave && enemies.front().body.action==Action::Breathe && enemies.front().body.health>0;
     for (auto& surge : surges) {
         if (surge.kind==TerrainHazard::Fire && !breathing) continue;
         surge.age += dt;
         const float warning = surge.warning();
-        if (surge.age >= warning && surge.age - dt < warning && surge.gap(player.position) < surge.radius) {
+        if (surge.age<warning || surge.age-dt>=warning) continue;
+        if (surge.kind==TerrainHazard::Fire) events.push_back(Event::DrakeFire);
+        if (surge.gap(player.position)<surge.radius) {
             const float health=player.health;
             hurt(surge.kind==TerrainHazard::Gaze ? 29.f : surge.kind==TerrainHazard::Fire ? 23.f : surge.kind==TerrainHazard::Flood ? 17.f : 20.f,
                  surge.position,nullptr);
@@ -971,7 +975,7 @@ void Battle::updatePickups(float dt) {
             const float x=player.position.x<480 ? 650.f : 285.f;
             pickups.push_back({{x,395},medusaPhase==2 ? Power::Vitality : Power::Fury});
             pickups.push_back({{x,270},medusaPhase==2 ? Power::Stamina : Power::Ward});
-            events.push_back(Event::Warning);
+            events.push_back(Event::BossPhase);
         }
     }
     if (player.health<=0 || petrified>0) return;
@@ -1164,11 +1168,13 @@ static bool testFortification(const std::filesystem::path& path) {
     gorgon.health=250;
     medusa.time+=1;
     medusa.update(step,{});
-    if (medusa.medusaPhase!=2) return false;
+    if (medusa.medusaPhase!=2
+        || std::find(medusa.events.begin(),medusa.events.end(),Event::BossPhase)==medusa.events.end()) return false;
     medusa.time+=1;
     medusa.update(step,{});
     if (medusa.surges.empty() || medusa.surges.front().kind!=TerrainHazard::Gaze
-        || length(medusa.surges.front().position-gorgon.position)>.01f) return false;
+        || length(medusa.surges.front().position-gorgon.position)>.01f
+        || std::find(medusa.events.begin(),medusa.events.end(),Event::GazeWarning)==medusa.events.end()) return false;
     gorgon.health=0;
     medusa.update(step,{});
     if (!medusa.warpstonePickup || length(*medusa.warpstonePickup-gorgon.position)>.01f || medusa.won) return false;
@@ -1405,7 +1411,8 @@ bool selfTest(const std::filesystem::path& directory) {
     move.move={1,0};
     for (int i=0;i<100 && dragon.body.action!=Action::Dive;++i) diveTest.update(step,move);
     if (dragon.body.action!=Action::Dive || dragon.dive.count!=1
-        || length(dragon.body.position-diveTest.player.position)>.01f) return false;
+        || length(dragon.body.position-diveTest.player.position)>.01f
+        || std::find(diveTest.events.begin(),diveTest.events.end(),Event::DrakeDive)==diveTest.events.end()) return false;
     const Vec landing=dragon.body.position;
     Battle exposed=diveTest;
     for (int i=0;i<100;++i) {
@@ -1422,7 +1429,8 @@ bool selfTest(const std::filesystem::path& directory) {
     if (dragon.dive.count!=2 || dragon.body.action!=Action::Takeoff) return false;
     for (int i=0;i<480 && interception.surges.empty();i++) interception.update(step,{});
     if (interception.surges.size()!=1 || interception.surges.front().kind!=TerrainHazard::Fire
-        || interception.enemies.front().body.action!=Action::Breathe) return false;
+        || interception.enemies.front().body.action!=Action::Breathe
+        || std::find(interception.events.begin(),interception.events.end(),Event::DrakeBreath)==interception.events.end()) return false;
     const Surge breath=interception.surges.front();
     const Vec side{-breath.aim.y,breath.aim.x};
     interception.player.position=breath.position+breath.aim*105;

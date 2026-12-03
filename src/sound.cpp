@@ -20,7 +20,7 @@ float noise(std::uint32_t value) {
 }
 
 struct Effect { float length, from, to, distortion, gain; };
-constexpr std::array<Effect,static_cast<std::size_t>(Event::Count)> effects{{
+constexpr Effect effects[]{
     {.17f,182,70,.83f,.19f}, {.21f,116,48,.65f,.14f}, {.18f,96,39,.63f,.28f},
     {.32f,139,42,.53f,.31f}, {.45f,690,331,.06f,.23f}, {.20f,340,141,.30f,.19f},
     {.26f,207,167,.13f,.10f}, {.63f,280,913,.22f,.22f}, {.83f,262,497,.04f,.19f},
@@ -29,7 +29,84 @@ constexpr std::array<Effect,static_cast<std::size_t>(Event::Count)> effects{{
     {.48f,807,439,.035f,.25f}, {.25f,460,208,.16f,.18f}, {.41f,392,990,.03f,.20f},
     {.25f,430,1190,.14f,.24f}, {.39f,960,103,.42f,.34f},
     {.23f,198,84,.58f,.24f}, {.47f,119,42,.49f,.36f},
-}};
+    {.15f,376,125,.52f,.18f}, // War Princess
+    {.46f,132,275,.37f,.25f}, {.38f,371,573,.47f,.24f}, // Flood and cinders
+    {.54f,192,361,.29f,.22f}, {.52f,247,493,.13f,.24f}, // Current and gaze
+    {.46f,680,345,.15f,.23f}, // Mirror Warden
+    {.77f,80,164,.48f,.27f}, {.63f,424,87,.22f,.28f}, // Drake breath windup and dive lock
+    {.53f,113,35,.60f,.43f}, {.52f,106,38,.85f,.37f}, // Landing and fire
+    {.79f,164,92,.10f,.29f}, // Boss phase
+};
+static_assert(std::size(effects)==static_cast<std::size_t>(Event::Count));
+
+bool isImpact(Event event) {
+    switch (event) {
+    case Event::Hit:
+    case Event::HeavyHit:
+    case Event::Hurt:
+    case Event::Block:
+    case Event::Finish:
+    case Event::BodyFall:
+    case Event::DrakeLanding:
+        return true;
+    default:
+        return false;
+    }
+}
+
+float bellNote(float frequency, float time) {
+    if (time<0) return 0;
+    return std::min(time*270,1.f)*std::exp(-time*12)
+        * (note(frequency,time)+.34f*note(frequency*2.39f,time)+.14f*note(frequency*3.71f,time));
+}
+
+void synthesize(std::vector<float>& clip, Event event, int rate) {
+    const auto effect=effects[static_cast<std::size_t>(event)];
+    const bool impact=isImpact(event);
+    const bool stinger=event==Event::Parry || event==Event::Win || event==Event::BossPhase;
+    const int dryLength=static_cast<int>(rate*effect.length);
+    constexpr std::array delays{.031f,.059f,.089f};
+    constexpr std::array reflections{.18f,.11f,.07f};
+    clip.resize(dryLength+(impact || stinger ? static_cast<int>(rate*delays.back()) : 0));
+    float grain=0;
+    for (int i=0;i<dryLength;++i) {
+        const float t=static_cast<float>(i)/rate, phase=t/effect.length;
+        const float sweep=std::sin(tau*t*(effect.from+(effect.to-effect.from)*phase*.5f));
+        const float raw=noise(static_cast<std::uint32_t>(i));
+        grain+=(raw-grain)*(event==Event::DrakeFire ? .10f : .23f);
+        const float fade=(1-phase)*(1-phase);
+        const float onset=std::min(t*(impact ? 480.f : 180.f),1.f);
+        float sample=0;
+        if (impact) {
+            const float low=std::sin(tau*(effect.to*.76f*t+(effect.from-effect.to)*.010f*(1-std::exp(-t*48))));
+            const float weight=event==Event::Block ? .17f : .66f;
+            const float strike=std::exp(-t*38)*(.72f*(raw-grain)+.28f*note(effect.from*6.8f,t));
+            const float body=weight*low*std::exp(-t*15.f)+.27f*sweep*std::exp(-t*9);
+            sample=onset*fade*(body+strike+.48f*grain*std::exp(-t*12));
+        } else if (event==Event::Parry) {
+            sample=.88f*bellNote(1046.5f,t)+.63f*bellNote(1568.f,t-.045f);
+        } else if (event==Event::Win) {
+            sample=.64f*bellNote(392,t)+.63f*bellNote(493.88f,t-.095f)+.72f*bellNote(587.33f,t-.19f);
+        } else if (event==Event::BossPhase) {
+            sample=.54f*bellNote(293.66f,t)+.64f*bellNote(207.65f,t-.12f)
+                +.68f*bellNote(146.83f,t-.25f)+.28f*std::exp(-t*5.f)*note(49,t);
+        } else {
+            const float texture=event==Event::DrakeFire ? 1.65f*grain+.20f*raw : .77f*grain+.23f*raw;
+            const float tone=sweep+.24f*std::sin(tau*t*(effect.from*2.11f+(effect.to-effect.from)*phase));
+            sample=onset*fade*(tone*(1-effect.distortion)+texture*effect.distortion);
+        }
+        const float release=stinger ? std::min((effect.length-t)*25,1.f) : 1.f;
+        clip[i]=sample*effect.gain*release;
+    }
+    if (impact || stinger) {
+        for (int i=static_cast<int>(clip.size())-1;i>=0;--i) {
+            for (std::size_t tap=0;tap<delays.size();++tap) {
+                const int source=i-static_cast<int>(rate*delays[tap]);
+                if (source>=0 && source<dryLength) clip[i]+=clip[source]*reflections[tap];
+            }
+        }
+    }
+}
 }
 
 Sound::Sound() {
@@ -55,6 +132,7 @@ Sound::Sound() {
         {46.25f,49.f,58.27f,43.65f,46.25f,61.74f,48.99f,43.65f}
     }};
     coast.resize(static_cast<int>(rate*beat*beats));
+    climaxDrums.resize(coast.size());
     for (auto& track : battle) track.resize(coast.size());
     for (std::size_t i=0;i<coast.size();i++) {
         const float t=static_cast<float>(i)/rate;
@@ -70,6 +148,15 @@ Sound::Sound() {
         const float drum=.037f*std::exp(-beatTime*12)*note(49*beatTime-21*beatTime*beatTime+39,beatTime);
         const float wash=.009f*level*(noise(static_cast<std::uint32_t>(i/67))*.35f+note(29,t)*.35f);
         coast[i]=swell+chime+wash;
+        const float step=beat*.25f;
+        const int subdivision=static_cast<int>(t/step)%8;
+        const float subTime=std::fmod(t,step);
+        const float drumOnset=std::min(subTime*680,1.f);
+        const float kick=subdivision==0 || subdivision==3 || subdivision==6
+            ? .055f*std::exp(-subTime*31)*note(122-325*subTime,subTime) : 0;
+        const float rattle=(subdivision==2 || subdivision==7 ? .023f : .01f)
+            *std::exp(-subTime*55)*noise(static_cast<std::uint32_t>(i/3+553));
+        climaxDrums[i]=drumOnset*(kick+rattle);
         const float barAttack=std::min(1.f,barTime*125);
         for (int j=0;j<regionCount;j++) {
             const float root=motifs[j][beatIndex/4];
@@ -80,21 +167,7 @@ Sound::Sound() {
         }
     }
 
-    for (std::size_t j=0;j<effects.size();j++) {
-        const auto effect=effects[j];
-        auto& sample=samples[j];
-        sample.resize(static_cast<int>(rate*effect.length));
-        for (std::size_t i=0;i<sample.size();i++) {
-            const float t=static_cast<float>(i)/rate, phase=t/effect.length;
-            const float oscillator=std::sin(tau*t*(effect.from+(effect.to-effect.from)*phase*.5f));
-            const float attack=std::min(1.f,phase*18);
-            const float tail=(1-phase)*(1-phase);
-            const float crunch = j==static_cast<std::size_t>(Event::Finish)
-                ? note(27,t)*.45f + noise(static_cast<std::uint32_t>(i/19))*std::exp(-t*18)*.5f : 0;
-            sample[i]=effect.gain*attack*tail
-                *(oscillator*(1-effect.distortion)+noise(static_cast<std::uint32_t>(i))*effect.distortion+crunch);
-        }
-    }
+    for (std::size_t j=0;j<std::size(effects);j++) synthesize(samples[j],static_cast<Event>(j),rate);
     SDL_PauseAudioDevice(device,0);
 }
 
@@ -109,10 +182,11 @@ void Sound::play(Event event) {
     SDL_UnlockAudioDevice(device);
 }
 
-void Sound::intensity(bool active, int chapter) {
+void Sound::intensity(bool active, int chapter, bool finalPhase) {
     if (!device) return;
     SDL_LockAudioDevice(device);
     fighting=active;
+    climax=active && finalPhase;
     region=chapter;
     SDL_UnlockAudioDevice(device);
 }
@@ -132,7 +206,8 @@ void Sound::callback(void* context, Uint8* stream, int bytes) {
 void Sound::mix(float* output, int frames) {
     for (int i=0;i<frames;i++) {
         blend+=((fighting ? 1.f : 0.f)-blend)*.00011f;
-        const float music=(coast[position]*(1-blend)+battle[region][position]*blend)*musicLevel;
+        climaxBlend+=((climax ? 1.f : 0.f)-climaxBlend)*.00011f;
+        const float music=(coast[position]*(1-blend)+battle[region][position]*blend+climaxDrums[position]*climaxBlend)*musicLevel;
         float effect=0;
         for (auto& voice : voices) {
             if (!voice.active) continue;

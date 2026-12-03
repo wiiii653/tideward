@@ -79,6 +79,8 @@ Select a cleared battle site and choose **Replay** to fight again with full vita
 
 Open **Options** from the title or pause menu to set music and effects volume, fullscreen, camera shake, and gore. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
 
+Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to the battle music.
+
 ## Controls
 
 | Action | Keyboard | Gamepad |
