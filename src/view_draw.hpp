@@ -101,6 +101,29 @@ struct Canvas {
         }
     }
 
+    // A single interpolated triangle fan keeps soft local lights inexpensive.
+    void glow(Vec center, float rx, float ry, Color tint) const {
+        constexpr int edges=20;
+        static const auto circle=[] {
+            std::array<Vec,edges> points{};
+            for (int i=0;i<edges;++i) {
+                const float a=2*pi*i/edges;
+                points[i]={std::cos(a),std::sin(a)};
+            }
+            return points;
+        }();
+        center+=shift;
+        std::array<SDL_Vertex,edges+1> vertices{};
+        vertices[0]={{center.x,center.y},tint,{}};
+        std::array<int,edges*3> indices{};
+        for (int i=0;i<edges;++i) {
+            vertices[1+i]={{center.x+circle[i].x*rx,center.y+circle[i].y*ry},alpha(tint,0),{}};
+            indices[3*i+1]=1+i;
+            indices[3*i+2]=1+(i+1)%edges;
+        }
+        SDL_RenderGeometry(r,nullptr,vertices.data(),edges+1,indices.data(),indices.size());
+    }
+
     void diamond(Vec center, float size, Color c) const {
         polygon({{center.x, center.y-size}, {center.x+size, center.y},
                  {center.x, center.y+size}, {center.x-size, center.y}}, c);
@@ -141,6 +164,8 @@ SDL_Texture* backdrop(SDL_Renderer* renderer, int slot);
 void lighthouse(const Canvas& cv, float x, float y, float scale, bool lit);
 void reeds(const Canvas& cv, Vec ground, float size, int seed);
 void scenery(const Canvas& cv, int theme);
+void weather(const Canvas& cv, const Battle& battle);
+void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height);
 void atmosphere(const Canvas& cv, float time, int theme);
 const char* enemyName(EnemyType value);
 int playerStyle(Character character);

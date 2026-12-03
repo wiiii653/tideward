@@ -342,6 +342,19 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         cv.segment(ankle,ankle+Vec{side*7*scale,0},7*scale,lit(c.shade));
     }
 
+    // Separate the silhouettes even when the casting hand is hidden.
+    const float train=hem+release*8;
+    if (wizard) {
+        cv.polygon({at(-9,-70),at(-23,-62),at(-26,-39),at(-39-train,-21),
+                    at(-22-train,-23),at(-12,-37)},outline);
+        cv.facet(at(-19,-62),at(-35-train,-24),at(-18,-31),lit(c.plate),lit(c.shade),lit(c.cloth));
+    } else {
+        for (int i=0;i<3;++i) {
+            const float length=i*8+train;
+            const Vec root=at(-10-i*3,-66+i*3), tip=at(-28-length,-18-i*7);
+            cv.facet(root,at(-15-length,-28-i*6),tip,lit(c.shade),lit(c.cloth),lit(c.edge));
+        }
+    }
     const Vec collar=at(-4,-69), leftHem=at(-32-hem,-15), rightHem=at(21-hem,-13);
     cv.polygon({at(-20,-69),at(15,-67),at(11,-44),rightHem,at(-1-hem,-6),leftHem,at(-18,-45)},outline);
     cv.polygon({at(-18,-67),at(13,-65),at(8,-43),at(17-hem,-15),at(-1-hem,-9),at(-28-hem,-16),at(-15,-45)},lit(c.cloth));
@@ -354,6 +367,12 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     seam(collar,at(1,-47),1.4f,c.edge);
 
     if (wizard) {
+        // Star chart embroidered down the indigo stole.
+        cv.polygon({at(-14,-63),at(-6,-62),at(-9-hem,-18),at(-18-hem,-21)},lit(c.shade));
+        const Vec starA=at(-11,-55), starB=at(-10,-41), starC=at(-14-hem,-28);
+        seam(starA,starB,1,c.plate);
+        seam(starB,starC,1,c.plate);
+        for (Vec star : {starA,starB,starC}) cv.diamond(star,2.1f*scale,lit(c.edge));
         cv.polygon({at(-15,-92),at(12,-94),at(17,-80),at(9,-70),at(-9,-70)},outline);
         cv.polygon({at(-10,-91),at(10,-92),at(14,-80),at(6,-76),at(-7,-78)},lit(bone));
         cv.polygon({at(-8,-81),at(4,-81),at(15,-82),at(14,-71),at(6,-62),at(-7,-73)},lit(c.edge));
@@ -366,6 +385,15 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         seam(at(-23,-89),at(24,-91),3,c.plate);
         seam(at(-11,-96),at(11,-97),2,c.accent);
     } else {
+        // Overlapping copper petals open into a split overskirt.
+        for (int i=0;i<3;++i) {
+            const float x=-13+i*8.f;
+            const Vec root=at(x,-46), fold=at(x+5,-36), tip=at(x-9-hem,-18-i*2);
+            cv.facet(root,fold,tip,lit(c.plate),lit(c.cloth),lit(c.shade));
+            seam(root,tip,1,c.plate);
+        }
+        cv.polygon({at(-19,-67),at(-11,-71),at(4,-62),at(-3,-54)},lit(c.plate));
+        cv.facet(at(-18,-66),at(-10,-69),at(-3,-56),lit(c.edge),lit(c.plate),lit(c.shade));
         cv.polygon({at(-16,-83),at(-10,-99),at(6,-105),at(21,-90),at(17,-75),
                     at(21,-62),at(6,-67),at(-12,-64),at(-22,-59)},outline);
         cv.polygon({at(-14,-83),at(-7,-97),at(5,-101),at(18,-89),at(13,-76),
@@ -394,13 +422,22 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         const Vec end=hand-axis*(36*scale);
         seam(end,focus,6,outline);
         seam(end,focus,3,c.plate);
+        const Vec across{-axis.y,axis.x};
+        cv.glow(focus,(17+charge*6)*scale,(20+charge*6)*scale,alpha(c.accent,98));
+        for (float sign : {-1.f,1.f}) {
+            const Vec joint=focus-axis*(6*scale)+across*(9*scale*sign);
+            seam(focus-axis*(15*scale),joint,2.8f,c.plate);
+            seam(joint,focus+axis*(5*scale)+across*(8*scale*sign),1.6f,c.edge);
+        }
         cv.diamond(focus,9*scale,outline);
         cv.diamond(focus,6.6f*scale,c.accent);
         cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,cream);
     } else {
         focus=hand+(at(14,-10)-at(0,0));
         const float r=(5+charge*6+release*4)*scale;
-        cv.disk(focus,r+4,r+4,alpha(c.accent,62));
+        cv.glow(focus,r*3.4f,r*3.8f,alpha(flameAccent,160));
+        const Vec tongue=focus+Vec{std::sin(actor.gait)*r*.65f,-2.6f*r};
+        cv.facet(focus+Vec{-r,0},tongue,focus+Vec{r,0},fireRed,alpha(fireGold,65),fireGold);
         cv.diamond(focus,r,lit(c.accent));
         cv.diamond(focus,r*.42f,cream);
         for (int i=0;i<3;i++) {

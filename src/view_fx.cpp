@@ -81,8 +81,15 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
     const float active=attack ? attack->activeEnd-attack->impact : .032f;
     const float fade=1-ease((since-active)/(.15f-active));
     const Color hue=fighter.charged ? teal : fighter.action==Action::Finisher ? amber : player ? cream : coral;
+    const Vec tip=at(angle,length);
+    cv.glow(tip,heavy ? 26 : 17,14,alpha(hue,static_cast<Uint8>(125*fade)));
+    for (int i=0;i<6;++i) {
+        const float a=angle+(random(i,611)-.5f)*2.8f;
+        const Vec drift{std::cos(a),std::sin(a)-.45f};
+        const Vec spark=tip+drift*(since*(75+85*random(i,614)));
+        cv.segment(spark-drift*4,spark,1.5f,alpha(hue,static_cast<Uint8>(220*fade)));
+    }
     if (fighter.action==Action::Lunge) {
-        const Vec tip=at(angle,length);
         const Vec side{-std::sin(angle),std::cos(angle)*.57f};
         const float spread=10*fade;
         const Vec origin=at(angle,18);
@@ -113,6 +120,20 @@ void slash(const Canvas& cv, const Fighter& fighter, bool player) {
     }
 }
 
+void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height) {
+    cv.glow(floor,spread*1.65f,spread*.62f,alpha(tint,135));
+    for (int i=0;i<7;++i) {
+        const float phase=time*(.68f+.28f*random(i,17))+i*.618f;
+        const float life=phase-std::floor(phase);
+        const float a=i*2.4f+life*1.6f;
+        const Vec p=floor+Vec{spread*std::cos(a),spread*.26f*std::sin(a)-life*height};
+        const float shine=std::sin(pi*life);
+        const Color light=alpha(blend(tint,cream,life*.7f),static_cast<Uint8>(220*shine));
+        cv.line(p+Vec{-2,4}*shine,p,light);
+        cv.diamond(p,1.9f*shine,light);
+    }
+}
+
 void warningArc(const Canvas& cv, const Fighter& actor) {
     if (actor.action!=Action::Windup || actor.health<=0) return;
     const float half=std::acos(actor.warningCone), reach=actor.warningReach;
@@ -122,6 +143,7 @@ void warningArc(const Canvas& cv, const Fighter& actor) {
     const Vec origin=actor.position, side{-actor.aim.y,actor.aim.x};
     const auto radial=[&](float a) { return actor.aim*std::cos(a)+side*std::sin(a); };
     const float sweep=reach*(.16f+.84f*charge);
+    markerSparks(cv,origin+actor.aim*(reach-8),actor.timer,hot,9,10+12*charge);
     Vec prior=radial(-half);
     for (int i=1;i<=24;++i) {
         const Vec dir=radial(half*(i/12.f-1));
@@ -197,6 +219,7 @@ void fireLane(const Canvas& cv, const Surge& fire) {
         cv.segment(at(0,edge),at(1100,edge),lit || cv.accessible ? 3.f : 2.f,
                    lit ? (cv.accessible ? cream : fireCore) : marking);
     }
+    markerSparks(cv,at(80,0),fire.age,marking,radius*.7f,25);
     if (lit) return;
     const float charge=ease(warning);
     for (float x=8+std::fmod(fire.age*95,56.f);x<1080;x+=56) {
@@ -223,6 +246,7 @@ void gazeLane(const Canvas& cv, const Surge& surge) {
         cv.segment(at(0,edge),at(1100,edge),live || cv.accessible ? 3.f : 2.f,live ? gold : jade);
         cv.line(at(0,edge*.90f),at(1100,edge*.90f),alpha(gold,122));
     }
+    markerSparks(cv,at(80,0),surge.age,jade,r*.7f,22);
     if (live) {
         cv.segment(at(0,0),at(1100,0),12,alpha(jade,161));
         cv.segment(at(0,0),at(1100,0),3,gold);
@@ -256,6 +280,7 @@ void currentLane(const Canvas& cv, const Surge& surge) {
         cv.segment(at(0,edge),at(span,edge),live || cv.accessible ? 3.f : 2.f,live ? cream : marking);
         cv.line(at(0,edge*(.23f+.77f*charge)),at(span,edge*(.23f+.77f*charge)),alpha(cream,162));
     }
+    markerSparks(cv,at(span*.5f,0),surge.age,crest,r*.8f,22);
     cv.line(at(0,-r),at(0,r),crest);
     cv.line(at(span,-r),at(span,r),crest);
     // Crests travel along the current while the outer banks stay fixed.
@@ -278,6 +303,7 @@ void surgeRing(const Canvas& cv, const Surge& surge) {
     const Color rim=blend(hue,cream,.72f*progress);
     const Vec center=surge.position;
     cv.disk(center,r,r,alpha(hue,live ? 67 : 28));
+    markerSparks(cv,center,surge.age*2,hue,r*.4f,14+progress*15);
     cv.disk(center,r+1,r+1,alpha(ink,209),false);
     cv.disk(center,r,r,live ? cream : rim,false);
     cv.disk(center,r-1,r-1,live ? rim : hue,false);
@@ -394,6 +420,7 @@ void spell(const Canvas& cv, const Battle& battle) {
             const Vec offset=side*(edge*attack->laneWidth);
             cv.line(origin+offset,end+offset,alpha(color,opacity(released ? 145 : 73)));
         }
+        markerSparks(cv,end,player.timer*3,color,attack->laneWidth*.8f,16+flare*24);
         if (!released) return;
 
         const int strands=attack->heavy || player.action==Action::Crosscut ? 3 : 1;
@@ -423,6 +450,7 @@ void spell(const Canvas& cv, const Battle& battle) {
         const Vec edge=origin+radial*attack->reach;
         cv.facet(origin,previous,edge,alpha(color,0),alpha(color,opacity(released ? 90 : 30)),alpha(color,opacity(released ? 90 : 30)));
         cv.line(previous,edge,alpha(color,opacity(released ? 220 : 105)));
+        if (i%4==0) markerSparks(cv,edge,player.timer*3+i,color,7,10+flare*17);
         if (released) {
             const Vec flame=origin+radial*(attack->reach*(.52f+.44f*random(i,63)));
             const Vec tip=flame+radial*(flare*12)+Vec{0,-flare*(20+42*random(i,52))};

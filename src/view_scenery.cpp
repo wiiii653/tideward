@@ -413,6 +413,48 @@ void scenery(const Canvas& cv, int theme) {
     cv.line({0,462},{960,462},alpha(ink,140));
 }
 
+void weather(const Canvas& cv, const Battle& battle) {
+    const auto& site=sites[battle.node];
+    const int region=site.region;
+    const bool rain=region==0, ash=region==1, deep=region==2;
+    const Color light=rain ? frostAccent : ash ? fireGold : deep ? currentBlue : cream;
+    const float t=battle.time, wind=.5f+.5f*std::sin(t*.43f+site.theme);
+    cv.glow({310+230*std::sin(t*.12f+site.theme),175},760,380,
+            alpha(light,static_cast<Uint8>(23+15*wind)));
+    for (int i=0;i<50;++i) {
+        const float depth=.35f+.65f*random(i,512);
+        const float travel=t*depth*(rain ? 257 : ash ? 35 : deep ? 21 : 47);
+        const float x=std::fmod(random(i,513)*1000+t*depth*41+12*wind,1000.f)-20;
+        const float fall=std::fmod(random(i,514)*379+travel,379.f);
+        const Vec p{x+4*std::sin(t+i),deep ? 465-fall : 86+fall};
+        const auto color=alpha(light,static_cast<Uint8>((rain ? 99 : 134)*depth));
+        if (rain) cv.line(p,p+Vec{3+wind*3,11}*depth,color);
+        else if (deep) cv.line(p,p+Vec{-8*depth,2},color);
+        else cv.diamond(p,(ash ? 2.2f : 2.7f)*depth,color);
+    }
+    if (!rain && !battle.drakeIntercepted) return;
+    // One slow sheet of light and a distant fork above the fighting floor.
+    const float cycle=t+site.theme*.72f;
+    const float age=std::fmod(cycle,11.f)-2.5f;
+    if (age<0 || age>=1) return;
+    const float flash=ease(age/.15f)*(1-ease((age-.15f)/.85f));
+    cv.rect(0,0,width,height,alpha(frostAccent,static_cast<Uint8>(flash*35)));
+    const int strike=static_cast<int>(cycle/11)+battle.node;
+    const float x=135+670*random(strike,521);
+    Vec last{x,83};
+    for (int i=1;i<=6;++i) {
+        const Vec point{x+i*3+26*(random(i,strike)-.5f),83.f+i*16};
+        cv.segment(last,point,4,alpha(frostAccent,static_cast<Uint8>(52*flash)));
+        cv.segment(last,point,1.4f,alpha(cream,static_cast<Uint8>(205*flash)));
+        if (i==3) {
+            const Vec fork=last+Vec{-18,9};
+            cv.line(last,fork,alpha(cream,static_cast<Uint8>(140*flash)));
+            cv.line(fork,fork+Vec{-8,16},alpha(cream,static_cast<Uint8>(105*flash)));
+        }
+        last=point;
+    }
+}
+
 void atmosphere(const Canvas& cv, float time, int theme) {
     const bool embers=theme==5 || theme==6;
     const bool spray=theme==7 || theme==8;

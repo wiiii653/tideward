@@ -130,6 +130,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             const auto tint=powerColors[i];
             const auto floor=pickup.position;
             const auto p=floor+Vec{0,-12-std::sin(battle.time*5)*3};
+            markerSparks(world,floor,battle.time+floor.x*.02f,tint,16,30);
             world.disk(floor,collecting ? 20 : 12,collecting ? 8 : 5,alpha(tint,collecting ? 211 : 155),false);
             world.diamond(p,13,outline);
             world.diamond(p,10,tint);
@@ -157,6 +158,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const float r=DrakeDive::radius;
         const Color edge=hazardColor(locked ? TerrainHazard::Cinders : TerrainHazard::None,cv.accessible);
         world.disk(body.position,r,r,alpha(edge,32));
+        markerSparks(world,body.position,body.timer,edge,r*.4f,26);
         world.disk(body.position,r,r,edge,false);
         const float clock=locked ? std::max(2.f,r*(1-body.timer/DrakeDive::warning)) : r-4;
         world.disk(body.position,clock,clock,alpha(cream,200),false);
@@ -194,6 +196,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const Vec floor=*battle.keyPickup;
         const Vec p=floor+Vec{0,-26-std::sin(battle.time*5)*4};
         const auto color=courtKeyColors[sites[battle.node].region];
+        markerSparks(world,floor,battle.time,color,25,48);
         world.disk(floor,27,9,alpha(color,180),false);
         world.segment(floor,p,5,alpha(color,72));
         world.disk(p,25,17,alpha(ink,220));
@@ -202,11 +205,13 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     if (battle.warpstonePickup) {
         const Vec floor=*battle.warpstonePickup;
         const Vec p=floor+Vec{0,-29-std::sin(battle.time*5)*4};
+        markerSparks(world,floor,battle.time,warpstoneColor,25,48);
         world.disk(floor,27,9,alpha(warpstoneColor,190),false);
         world.segment(floor,p,5,alpha(warpstoneColor,90));
         world.disk(p,22,22,alpha(ink,220));
         warpstoneIcon(world,p,1.35f);
     }
+    weather(cv,battle);
     if (pulse > 0) {
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
         cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));

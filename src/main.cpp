@@ -1072,6 +1072,11 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 })) return false;
             continued.draw();
             if (!frame("dodge-dust.bmp")) return false;
+            if (!captures.empty()) {
+                for (int i=0;i<360 && continued.encounter()->time<2.72f;++i) continued.update({});
+                continued.draw();
+                if (!frame("coastal-storm.bmp")) return false;
+            }
         }
 
         caster.key(Key::Back);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.16.0
+
+- The Wizard wears a star-chart stole and carries a glowing crystal staff. The Sorceress wears layered copper robes and conjures a flame in her hand.
+- Colored light and sparks mark collectibles, spell boundaries, melee strikes, and enemy attack warnings.
+- Coastal storms bring rain and forked lightning that lights the arena. Ash drifts through the forge, currents sweep through the Deep, and flurries fall in the Ivory Court.
+
 ## 1.15.0
 
 - Added the Wizard and Sorceress, with ranged frost and lightning spells and close-range flame attacks.
