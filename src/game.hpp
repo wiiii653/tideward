@@ -152,8 +152,8 @@ struct Fighter {
 
 struct DrakeDive {
     static constexpr float tracking = .65f, warning = .75f, radius = 54.f;
-    static constexpr float recovery = 1.f;
-    Vec launch;
+    static constexpr float recovery = 1.f, leapBack = .48f, retreatDistance = 180.f;
+    Vec launch, retreat;
     int count = 0;
     float readyAt = 0;
 };

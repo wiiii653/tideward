@@ -47,7 +47,7 @@ constexpr std::array<Traits, 8> traits{{
     {188, 92, 113, 27, .73f, .65f},
     {202, 124, 101, 28, .58f, .58f},
     {420, 131, 118, 37, .57f, .53f},
-    {150, 102, 102, 23, .62f, .64f},
+    {240, 125, 102, 27, .62f, .64f},
 }};
 
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
@@ -536,18 +536,24 @@ void Battle::strike(const Attack& attack) {
         const bool armored = enemy.type==E::Bulwark || enemy.type==E::Regent;
         const bool shell = armored && (target.action == Action::Idle || target.action == Action::Windup)
             && dot(unit(player.position-target.position),target.facing)>.05f;
+        const bool drake=enemy.type==E::Drake;
+        const bool scales=drake && !charged && target.action!=Action::Landed
+            && target.action!=Action::Recover && target.action!=Action::Stagger
+            && dot(unit(player.position-target.position),target.facing)>.05f;
         connected = true;
         swingTargets|=targetBit;
-        target.health = std::max(0.f, target.health - (shell && !heavy && !charged ? damage * .45f : damage));
+        const bool deflected=scales || (shell && !heavy && !charged);
+        target.health = std::max(0.f, target.health - (deflected ? damage * .45f : damage));
         target.flash = .16f;
-        const Debris kind = enemy.type == EnemyType::Wisp ? Debris::Brine : shell && !heavy ? Debris::Shell : Debris::Blood;
+        const Debris kind = enemy.type == EnemyType::Wisp ? Debris::Brine : scales || (shell && !heavy) ? Debris::Shell : Debris::Blood;
         if (kind == Debris::Blood) player.stainedBlade = true;
         impact(target, unit(offset), heavy || charged, kind);
         if (shell && heavy) spray(Debris::Shell, target.position, unit(offset), 48, 9);
         const bool braced = (enemy.type == E::Regent && target.action == Action::Windup)
             || (enemy.type==E::Medusa && target.action!=Action::Recover);
         const bool interrupt = player.action==Action::Crosscut && (enemy.type==E::Raker || enemy.type==E::Wisp);
-        if (target.health<=0 || (target.action!=Action::Landed && (charged || (heavy && !braced) || interrupt || target.action==Action::Recover))) {
+        const bool stagger=charged || (!drake && ((heavy && !braced) || interrupt || target.action==Action::Recover));
+        if (target.health<=0 || (target.action!=Action::Landed && stagger)) {
             action(target, Action::Stagger);
             const float knockback = player.action==Action::Finisher ? 53.f : heavy ? 37.f : 14.f;
             target.position = arena(target.position + unit(offset) * knockback);
@@ -584,8 +590,9 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
             events.push_back(Event::Parry);
             return;
         }
-        if (stamina >= damage * .8f) {
-            stamina -= damage * .8f;
+        const float guardCost=damage*(enemy->type==E::Drake ? 1.15f : .8f);
+        if (stamina >= guardCost) {
+            stamina -= guardCost;
             staminaDelay = .22f;
             shieldContact(10);
             events.push_back(Event::Block);
@@ -728,7 +735,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         || enemy.type==E::Medusa;
     const bool raker=enemy.type==E::Raker, bulwark=enemy.type==E::Bulwark, wisp=enemy.type==E::Wisp;
     const bool drake=enemy.type==E::Drake;
-    const bool enraged = boss && body.health < body.maxHealth * .48f;
+    const bool enraged = (boss || drake) && body.health < body.maxHealth * (drake ? .5f : .48f);
     if (drake && !airborne(body.action) && body.action!=Action::Landed && enemy.dive.count<2
         && time>=enemy.dive.readyAt && body.health<=body.maxHealth*(2-enemy.dive.count)/3.f) {
         enemy.dive.launch=body.position;
@@ -749,15 +756,20 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     case Action::Dive:
         if (body.timer>=DrakeDive::warning) {
             action(body,Action::Landed);
+            enemy.dive.retreat=range>1 ? forward*-1.f : body.facing*-1.f;
+            if (length(arena(body.position+enemy.dive.retreat*DrakeDive::retreatDistance)-body.position)<DrakeDive::retreatDistance*.75f)
+                enemy.dive.retreat={body.position.x<480 ? 1.f : -1.f,0};
             if (range<DrakeDive::radius) hurt(31,body.position,nullptr);
             spray(Debris::Brine,body.position,{0,1},10,26);
             shake=std::max(shake,.21f);
             events.push_back(Event::BodyFall);
-            enemy.dive.readyAt=time+DrakeDive::recovery+1.25f;
-            nextSurge=time+2.9f;
+            enemy.dive.readyAt=time+DrakeDive::recovery+.35f;
+            nextSurge=time+DrakeDive::recovery+.24f;
         }
         break;
     case Action::Landed:
+        if (body.timer>=DrakeDive::recovery-DrakeDive::leapBack)
+            body.position=arena(body.position+enemy.dive.retreat*(DrakeDive::retreatDistance/DrakeDive::leapBack*dt));
         if (body.timer>=DrakeDive::recovery) action(body,Action::Idle);
         break;
     case Action::Idle: {
@@ -766,7 +778,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             body.facing=body.aim;
             action(body,Action::Breathe);
             surges.push_back({body.position,0,31.f,TerrainHazard::Fire,false,body.aim});
-            nextSurge=time+3.9f;
+            nextSurge=time+(enraged ? 3.0f : 3.9f);
             events.push_back(Event::Warning);
             break;
         }
@@ -804,7 +816,16 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         break;
     }
     case Action::Strike:
-        if (body.timer > .16f) action(body, Action::Recover);
+        if (body.timer <= .16f) break;
+        if (drake && enraged && enemy.pouncing && range<stats.reach+25) {
+            enemy.pouncing=false;
+            body.aim=body.facing=range>.01f ? forward : body.facing;
+            body.windup=0;
+            body.warningReach=stats.reach+17;
+            body.warningCone=-.15f;
+            action(body,Action::Windup);
+            events.push_back(Event::Warning);
+        } else action(body,Action::Recover);
         break;
     case Action::Breathe:
         if (body.timer>=Surge::fireWarning+Surge::afterglow) action(body,Action::Recover);
@@ -1250,11 +1271,38 @@ bool selfTest(const std::filesystem::path& directory) {
     if (!interception.drakeIntercepted || interception.totalWaves<2
         || interception.enemies.front().type!=E::Drake) return false;
     constexpr float step=1.f/120;
+    Expedition upgraded=drakeRun;
+    upgraded.blade=maxUpgradeRank;
+    upgraded.coat=maxUpgradeRank;
+    upgraded.vitalityRank=maxUpgradeRank;
+    upgraded.health=upgraded.maxHealth();
+    Battle trade(hunt.site,upgraded);
+    for (int i=0;i<120*40 && !trade.lost && trade.enemies.front().body.health>0;++i) {
+        Input rush;
+        const Vec gap=trade.enemies.front().body.position-trade.player.position;
+        if (length(gap)>84) rush.move=unit(gap);
+        else rush.heavy=trade.player.action==Action::Idle;
+        trade.update(step,rush);
+    }
+    if (!trade.lost || trade.enemies.front().body.health<=0) return false;
+
+    Battle followup=interception;
+    auto& wounded=followup.enemies.front();
+    wounded.body.position=followup.player.position+Vec{70,0};
+    wounded.body.health=wounded.body.maxHealth*.45f;
+    wounded.body.action=Action::Strike;
+    wounded.body.timer=.16f;
+    wounded.dive.count=1;
+    wounded.pouncing=true;
+    followup.update(step,{});
+    if (wounded.body.action!=Action::Windup || wounded.pouncing || wounded.body.warningCone>=0
+        || std::find(followup.events.begin(),followup.events.end(),Event::Warning)==followup.events.end()) return false;
+
     Battle diveTest=interception;
     auto& dragon=diveTest.enemies.front();
-    if (dragon.body.maxHealth!=150) return false;
+    if (dragon.body.maxHealth!=240) return false;
     diveTest.flares=0;
-    dragon.body.health=100;
+    dragon.body.health=160;
     Input move;
     move.move={1,0};
     for (int i=0;i<100 && dragon.body.action!=Action::Dive;++i) diveTest.update(step,move);
@@ -1268,9 +1316,10 @@ bool selfTest(const std::filesystem::path& directory) {
     }
     if (diveTest.damageTaken!=0 || exposed.damageTaken!=31 || dragon.body.action!=Action::Landed
         || length(dragon.body.position-landing)>.01f) return false;
-    dragon.body.health=50;
+    dragon.body.health=80;
     for (int i=0;i<100;++i) diveTest.update(step,{});
-    if (dragon.body.action!=Action::Landed || dragon.dive.count!=1) return false;
+    if (dragon.body.action!=Action::Landed || dragon.dive.count!=1
+        || length(dragon.body.position-landing)<100) return false;
     for (int i=0;i<240 && dragon.dive.count==1;++i) diveTest.update(step,{});
     if (dragon.dive.count!=2 || dragon.body.action!=Action::Takeoff) return false;
     for (int i=0;i<480 && interception.surges.empty();i++) interception.update(step,{});

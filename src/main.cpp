@@ -810,7 +810,8 @@ Input spar(Game& game) {
         return input;
     }
     if (closest->body.action==Action::Windup || closest->body.action==Action::Strike) {
-        input.guard=closest->type!=EnemyType::Medusa || closest->body.windup>.77f;
+        const bool timeParry=closest->type==EnemyType::Medusa || closest->type==EnemyType::Drake;
+        input.guard=!timeParry || closest->body.windup>.77f;
         return input;
     }
     if (distance>89) input.move=unit(closest->body.position-player.position);
@@ -932,7 +933,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedMedusaPhase=false;
     bool capturedKey=false;
     bool capturedWarpstone=false;
-    bool capturedWindup=false, capturedDive=false;
+    bool capturedWindup=false, capturedDive=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
@@ -944,6 +945,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                     crossing.draw();
                     if (!frame("drake-dive.bmp")) return false;
                     capturedDive=true;
+                }
+                if (!capturedRetreat && battle.drakeIntercepted && battle.enemies.front().body.action==Action::Landed
+                    && battle.enemies.front().body.timer>DrakeDive::recovery-DrakeDive::leapBack*.5f) {
+                    crossing.draw();
+                    if (!frame("drake-retreat.bmp")) return false;
+                    capturedRetreat=true;
                 }
                 if (!capturedWindup && std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
                     return enemy.body.action==Action::Windup && enemy.body.windup>.72f && enemy.body.health>0;

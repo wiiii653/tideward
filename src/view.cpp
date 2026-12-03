@@ -1095,7 +1095,9 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const bool flying=airborne(actor.action);
     const float liftOff=actor.action==Action::Takeoff ? ease(actor.timer/DrakeDive::tracking) : 0;
     const float descent=actor.action==Action::Dive ? ease((actor.timer/DrakeDive::warning-.55f)/.45f) : 0;
-    const float altitude=62*(actor.action==Action::Dive ? 1-descent : liftOff);
+    const float bound=actor.action==Action::Landed ? std::clamp((actor.timer-DrakeDive::recovery
+        +DrakeDive::leapBack)/DrakeDive::leapBack,0.f,1.f) : 0;
+    const float altitude=62*(actor.action==Action::Dive ? 1-descent : liftOff)+21*std::sin(pi*bound);
     const float wingbeat=flying ? 29*std::sin(actor.timer*15)*altitude/62 : 0;
     const float flap=wingbeat+(1-fall)*(pulse*(5+14*actor.pace)+13*charge);
     float lean=0, lift=0, jaw=2;
