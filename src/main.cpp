@@ -864,6 +864,19 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                              : (profile->heavy ? "sorceress-ring.bmp" : "sorceress-flame.bmp"))) return false;
             for (int i=0;i<120 && continued.encounter()->player.action!=Action::Idle;i++) continued.update({});
         }
+        if (wizard) {
+            continued.key(Key::Dodge);
+            Input retreat;
+            retreat.move={-1,0};
+            for (int i=0;i<18;i++) continued.update(retreat);
+            const auto& battle=*continued.encounter();
+            if (battle.player.action!=Action::Dodge
+                || std::none_of(battle.particles.begin(),battle.particles.end(),[](const Particle& particle) {
+                    return particle.kind==Debris::Dust;
+                })) return false;
+            continued.draw();
+            if (!frame("dodge-dust.bmp")) return false;
+        }
 
         caster.key(Key::Back);
         caster.click({65,titleMenuY+2*titleMenuPitch+16});
@@ -925,6 +938,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 if (!captures.empty()) {
                     game.draw();
                     if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : "chain-finisher.bmp")) return false;
+                    if (pose==Action::Finisher) {
+                        Options clean;
+                        clean.gore=false;
+                        view.draw(Screen::Field,{},1,0,false,&battle,clean,3,false,0,0,"",SaveIssue::None);
+                        if (!frame("clean-hit-flash.bmp")) return false;
+                    }
                 }
                 *shown=true;
             }
@@ -991,7 +1010,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedKey=false;
     bool capturedWarpstone=false;
     bool capturedCinderImpact=false;
-    bool capturedWindup=false, capturedDive=false, capturedRetreat=false;
+    bool capturedWindup=false, capturedDive=false, capturedLanding=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     bool capturedOverlappingHazards=false;
     const auto finish=[&](Game& crossing) {
@@ -1022,6 +1041,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                     crossing.draw();
                     if (!frame("drake-retreat.bmp")) return false;
                     capturedRetreat=true;
+                }
+                if (!capturedLanding && battle.drakeIntercepted && battle.enemies.front().body.action==Action::Landed
+                    && battle.enemies.front().body.timer>.10f) {
+                    crossing.draw();
+                    if (!frame("drake-landing-dust.bmp")) return false;
+                    capturedLanding=true;
                 }
                 if (!capturedWindup && std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
                     return enemy.body.action==Action::Windup && enemy.body.windup>.72f && enemy.body.health>0;

@@ -464,6 +464,14 @@ void Battle::spray(Debris kind, Vec position, Vec direction, float elevation, in
     if (length(direction) < .1f) direction = {1, 0};
     for (int i = 0; i < count && particles.size() < 200; ++i) {
         const Vec scatter = rotate(direction, (roll() - .5f) * 2.4f);
+        if (kind==Debris::Dust) {
+            const float speed=45+roll()*95;
+            const float size=3+roll()*5;
+            const float lift=2+roll()*4;
+            const float life=.27f+roll()*.20f;
+            particles.push_back({position,scatter*speed,lift,16,size,0,life,0,kind});
+            continue;
+        }
         const float speed = 55.f + roll() * (kind == Debris::Spark ? 250.f : 163.f);
         const float size = kind == Debris::Head ? 10.f : 1.8f + roll() * (kind == Debris::Gore ? 5.f : 3.4f);
         particles.push_back({
@@ -476,6 +484,7 @@ void Battle::spray(Debris kind, Vec position, Vec direction, float elevation, in
 
 void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
     target.recoil = direction;
+    target.impactFlash = Fighter::impactFlashDuration;
     const bool fatal = target.health <= 0;
     if (kind == Debris::Blood) target.wounds = std::min(target.wounds + (heavy ? 2 : 1), 4);
     spray(kind, target.position, direction, 37, fatal ? 36 : heavy ? 23 : 12);
@@ -492,6 +501,8 @@ void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
             spray(Debris::Gore, target.position, direction, 54, 7);
         }
     }
+    if (kind==Debris::Blood || kind==Debris::Shell)
+        spray(Debris::Spark,target.position,direction,38,heavy ? 9 : 4);
     shake = std::max(shake, fatal ? .30f : heavy ? .21f : .087f);
     hitStop = std::max(hitStop, fatal ? .068f : heavy ? .041f : .016f);
 }
@@ -503,7 +514,8 @@ void Battle::updateEffects(float dt) {
         if (part.lift > 0) {
             part.position += part.velocity * dt;
             part.lift += part.rise * dt;
-            part.rise -= (part.kind == Debris::Brine ? 210.f : 630.f) * dt;
+            const float gravity=part.kind==Debris::Dust ? 105.f : part.kind==Debris::Brine ? 210.f : 630.f;
+            part.rise -= gravity*dt;
             if (part.lift <= 0 && (part.kind == Debris::Blood || part.kind == Debris::Gore || part.kind == Debris::Head)) {
                 if (stains.size() == 96) stains.erase(stains.begin());
                 stains.push_back({part.position, part.size * 1.45f, effectsSeed});
@@ -517,14 +529,15 @@ void Battle::updateEffects(float dt) {
     particles.erase(std::remove_if(particles.begin(), particles.end(), [](const Particle& part) {
         return part.age >= part.lifetime;
     }), particles.end());
-    const auto fall = [&](Fighter& fighter) {
+    const auto updateFighterEffects = [&](Fighter& fighter) {
+        fighter.impactFlash=std::max(0.f,fighter.impactFlash-dt);
         if (fighter.health > 0 || fighter.fall >= .7f) return;
         fighter.fall += dt;
         if (fighter.fall >= .39f && fighter.fall - dt < .39f && fighter.death != Death::Burn)
             events.push_back(Event::BodyFall);
     };
-    fall(player);
-    for (auto& enemy : enemies) fall(enemy.body);
+    updateFighterEffects(player);
+    for (auto& enemy : enemies) updateFighterEffects(enemy.body);
 }
 
 void Battle::strike(const Attack& attack) {
@@ -701,6 +714,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
             stamina -= 24;
             player.aim = length(queuedMove) > .1f ? unit(queuedMove) : forward * -1;
             action(player, Action::Dodge);
+            spray(Debris::Dust,player.position,player.aim*-1.f,0,12);
             events.push_back(Event::Dodge);
             started=true;
         } else if (queued == Command::Heavy || queued == Command::Light) {
@@ -782,6 +796,8 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             if (length(arena(body.position+enemy.dive.retreat*DrakeDive::retreatDistance)-body.position)<DrakeDive::retreatDistance*.75f)
                 enemy.dive.retreat={body.position.x<480 ? 1.f : -1.f,0};
             if (range<DrakeDive::radius) hurt(31,body.position,nullptr);
+            for (const Vec direction : {Vec{1,0},Vec{-1,0},Vec{0,1},Vec{0,-1}})
+                spray(Debris::Dust,body.position+direction*15.f,direction,0,6);
             spray(Debris::Brine,body.position,{0,1},10,26);
             shake=std::max(shake,.21f);
             events.push_back(Event::BodyFall);
