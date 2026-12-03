@@ -116,6 +116,14 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (lead.body.health>0 && (lead.type==EnemyType::Drake
             || (battle.fightingSite() && sites[battle.node].kind==Kind::Boss))) boss=&lead;
     }
+    if (boss) {
+        const float arrival=1-ease((battle.time-battle.waveStartedAt)/.76f);
+        if (arrival>0) {
+            const auto floor=boss->body.position+Vec{0,3};
+            world.disk(floor,54+23*(1-arrival),16+10*(1-arrival),alpha(teal,static_cast<Uint8>(77*arrival)),false);
+            world.disk(floor,42,12,alpha(cream,static_cast<Uint8>(38*arrival)));
+        }
+    }
     const auto drawPickups=[&]() {
         for (const auto& pickup : battle.pickups) {
             const auto i=static_cast<int>(pickup.kind);
@@ -282,9 +290,11 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         }
         return;
     }
+    int enemyRow=0;
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();i++) {
         const auto& enemy=battle.enemies[i];
-        const float row=static_cast<float>(i-battle.waveStart)*35;
+        if (enemy.body.health<=0) continue;
+        const float row=static_cast<float>(enemyRow++)*35;
         text(cv,{733,15+row},enemyName(enemy.type),1,cream);
         bar(cv,{733,29+row},203,enemy.body.health/enemy.body.maxHealth,coral,6);
     }

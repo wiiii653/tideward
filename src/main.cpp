@@ -12,6 +12,7 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <limits>
 #include <memory>
@@ -964,16 +965,61 @@ Input spar(Game& game) {
         return input;
     }
     if (closest->body.action==Action::Windup || closest->body.action==Action::Strike) {
+        if (battle.character==Character::Wizard && distance>closest->body.warningReach+12 && distance<230
+            && battle.stamina>=28) {
+            game.key(Key::Heavy);
+            return input;
+        }
         const bool timeParry=closest->type==EnemyType::Medusa || closest->type==EnemyType::Drake;
         input.guard=!timeParry || closest->body.windup>.77f;
         return input;
     }
-    if (distance>89) input.move=unit(closest->body.position-player.position);
+    const bool wizard=battle.character==Character::Wizard;
+    if (distance>(wizard ? 181.f : 89.f)) input.move=unit(closest->body.position-player.position);
     else if (battle.stamina>=31) game.key(Key::Heavy);
-    else if (battle.stamina>=18 && distance<72 && closest->type!=EnemyType::Bulwark) game.key(Key::Light);
+    else if (battle.stamina>=18 && distance<(wizard ? 179.f : 72.f)
+        && closest->type!=EnemyType::Bulwark && closest->type!=EnemyType::Charger) game.key(Key::Light);
     if (battle.flares>0 && distance<105 && (sites[battle.node].kind==Kind::Boss || player.health<28))
         game.key(Key::Flare);
     return input;
+}
+
+bool sampleReplays(View& view, Sound& sound, const std::filesystem::path& directory,
+                   const std::filesystem::path& captures) {
+    const auto path=directory/"balance.dat";
+    Expedition supplies;
+    for (int pass=0;pass<regionCount;++pass) {
+        for (int node=1;node<nodeCount;++node) {
+            if (!supplies.done(node) && supplies.reachable(node)) supplies.complete(node,100,2);
+        }
+    }
+    if (supplies.crossings!=nodeCount-1 || !supplies.upgrade(Gear::Blade) || !supplies.upgrade(Gear::Coat)) return false;
+    supplies.drakeDrivenOff=true;
+    std::ofstream report(captures/"replay-results.tsv");
+    if (!report) return false;
+    report << "site\tcharacter\tresult\tseconds\tdamage\tparries\tbest_chain\tflares_left\n"
+           << std::fixed << std::setprecision(2);
+    constexpr std::array names{"KNIGHT","WAR PRINCESS","WIZARD","SORCERESS"};
+    for (const auto character : playableCharacters) {
+        supplies.character=character;
+        if (!save(path,supplies)) return false;
+        for (int node=1;node<nodeCount;++node) {
+            Game match(view,sound,path);
+            match.key(Key::Confirm);
+            match.click({static_cast<float>(layout::chart.tabX+sites[node].region*layout::chart.tabWidth+20),107});
+            match.click(sites[node].chart);
+            match.key(Key::Confirm);
+            if (match.screen!=Screen::Field || match.encounter()->node!=node) return false;
+            for (int i=0;i<120*90 && match.screen==Screen::Field;++i) match.update(spar(match));
+            const auto& battle=*match.encounter();
+            report << sites[node].name << '\t' << names[static_cast<std::size_t>(character)] << '\t'
+                   << (battle.won ? "CLEARED" : battle.lost ? "DEFEATED" : "TIMEOUT") << '\t'
+                   << battle.time << '\t' << battle.damageTaken << '\t' << battle.parries << '\t'
+                   << battle.bestChain << '\t' << battle.flares << '\n';
+        }
+    }
+    report.close();
+    return static_cast<bool>(report);
 }
 
 bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesystem::path& captures) {
@@ -1517,8 +1563,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     hunt.draw();
     if (!frame("drake-fire.bmp") || !finish(hunt)) return false;
     Expedition afterHunt;
-    return load(drakeCheckpoint,afterHunt) && afterHunt.done(trail.site) && afterHunt.drakeDrivenOff
-        && afterHunt.drake().site==-1 && afterHunt.salvage==scout.salvage+5;
+    if (!load(drakeCheckpoint,afterHunt) || !afterHunt.done(trail.site) || !afterHunt.drakeDrivenOff
+        || afterHunt.drake().site!=-1 || afterHunt.salvage!=scout.salvage+5) return false;
+    return captures.empty() || sampleReplays(view,sound,folder.path,captures);
 }
 
 std::filesystem::path savePath() {

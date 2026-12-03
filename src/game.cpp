@@ -45,7 +45,7 @@ constexpr std::array<Traits, 11> traits{{
     {38, 110, 82, 13, .52f, .53f},
     {132, 108, 108, 25, .65f, .66f},
     {188, 92, 113, 27, .73f, .65f},
-    {202, 124, 101, 28, .58f, .58f},
+    {202, 124, 101, 26, .58f, .58f},
     {420, 131, 118, 37, .57f, .53f},
     {240, 125, 102, 27, .62f, .64f},
     {67, 87, 81, 19, .62f, .82f},
@@ -900,7 +900,8 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     }
     case Action::Windup: {
         if (body.timer < (enemy.pouncing ? .07f : .17f)) body.facing = body.aim = forward;
-        const float windup=(stats.windup+(enemy.pouncing ? .13f : 0))*(enraged ? .76f : 1.f);
+        const float tempo=enraged ? (enemy.type==E::Tideheart ? .89f : .76f) : 1.f;
+        const float windup=(stats.windup+(enemy.pouncing ? .13f : 0))*tempo;
         body.windup=std::min(1.f,body.timer/windup);
         if (body.windup >= 1.f) {
             action(body, Action::Strike);
@@ -1403,7 +1404,7 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
         battle.update(step,input);
         for (int i=0;i<60 && !battle.canLink();++i) battle.update(step,{});
         if (!battle.canLink()) return false;
-        while (battle.player.timer<.23f) battle.update(step,{});
+        for (int i=0;i<60 && battle.player.timer<.23f;++i) battle.update(step,{});
         const float before=battle.stamina;
         input={};
         input.heavy=true;

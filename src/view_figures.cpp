@@ -460,7 +460,11 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     };
     const float lift=(p.drop+bounce)*(1-collapse)+std::sin(pi*collapse)*10;
     const float lean=(p.bend+actor.recoil.x*front*actor.flash*35)*(1-collapse)+(raker ? 7.f : 0.f);
-    const auto top=[&](float x,float y) { return joint(x+lean,y+lift); };
+    const float breath=actor.action==Action::Idle && !dead
+        ? std::sin(actor.gait*.63f)*1.8f*(1-pace) : 0;
+    const auto top=[&](float x,float y) {
+        return joint(x+lean,y+lift+breath*std::clamp((-y-35.f)/38.f,0.f,1.f));
+    };
     const auto lit=[&](Color color) {
         if (dead && actor.death==Death::Burn) return blend(color,outline,.64f);
         return impactLight(blend(color,cream,std::min(.34f,actor.flash*1.1f)),actor);
