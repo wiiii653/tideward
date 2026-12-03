@@ -32,7 +32,10 @@ enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet, Lantern };
 enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake };
 enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
 enum class Power { Vitality, Stamina, Fury, Ward };
-enum class Gear { Blade, Coat };
+enum class Gear { Blade, Coat, Vitality };
+constexpr int baseVitality = 100;
+constexpr int vitalityPerRank = 20;
+constexpr int maxUpgradeRank = 2;
 enum class Character { Knight = 0, WarPrincess = 1 };
 constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess};
 enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe };
@@ -96,11 +99,11 @@ struct DrakeTrail {
 
 struct Expedition {
     std::uint64_t cleared = 1;
-    int health = 100;
+    int health = baseVitality;
     int salvage = 0;
     int flares = 2;
     int crossings = 0;
-    int blade = 0, coat = 0;
+    int blade = 0, coat = 0, vitalityRank = 0;
     int lastSite = 0;
     bool drakeDrivenOff = false;
     Character character = Character::Knight;
@@ -114,7 +117,8 @@ struct Expedition {
     int courtKeyCount() const;
     int tokens(int region) const;
     int activeRegion() const;
-    int rank(Gear gear) const { return gear == Gear::Blade ? blade : coat; }
+    int maxHealth() const { return baseVitality + vitalityRank * vitalityPerRank; }
+    int rank(Gear gear) const;
     int price(Gear gear) const { return 5 + rank(gear) * 3; }
     bool upgrade(Gear gear);
     bool highTide() const { return crossings % 4 >= 2; }
@@ -222,6 +226,7 @@ struct Battle {
         return pickups.size() + (keyPickup ? 1 : 0) + (warpstonePickup ? 1 : 0);
     }
     bool collecting() const { return fieldCleared && collectiblesRemaining()>0; }
+    bool fightingSite() const { return wave>=firstSiteWave; }
     bool canLink() const {
         return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
     }
@@ -237,6 +242,7 @@ private:
     float guardTime = 0, nextSurge = 0, staminaDelay = 0;
     float hitStop = 0;
     int blade = 0, coat = 0;
+    int extraOpponents = 0, firstSiteWave = 1;
     bool alternateHazard = false;
     bool waveDrop = false;
     bool fieldCleared = false;
@@ -248,6 +254,7 @@ private:
     void updateSurges(float dt);
     void updateEffects(float dt);
     void updatePickups(float dt);
+    void deployWave();
     void deploy(const std::array<EnemyType,2>& lineup, int count);
     void spray(Debris kind, Vec position, Vec direction, float elevation, int count);
     void impact(Fighter& target, Vec direction, bool heavy, Debris kind);

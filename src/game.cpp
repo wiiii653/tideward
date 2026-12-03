@@ -53,6 +53,7 @@ constexpr std::array<Traits, 8> traits{{
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
 
 constexpr int salvageReward(Kind kind) { return kind == Kind::Cache ? 4 : 2; }
+constexpr std::array upgradeRanks{&Expedition::blade, &Expedition::coat, &Expedition::vitalityRank};
 
 } // namespace
 
@@ -223,19 +224,23 @@ bool Expedition::reachable(int node) const {
     });
 }
 
+int Expedition::rank(Gear gear) const {
+    return this->*upgradeRanks[static_cast<std::size_t>(gear)];
+}
+
 bool Expedition::upgrade(Gear gear) {
     const int cost = price(gear);
-    if (rank(gear) == 2 || salvage < cost) return false;
+    if (rank(gear) >= maxUpgradeRank || salvage < cost) return false;
     salvage -= cost;
-    int& level = gear == Gear::Blade ? blade : coat;
-    ++level;
+    ++(this->*upgradeRanks[static_cast<std::size_t>(gear)]);
+    if (gear == Gear::Vitality) health += vitalityPerRank;
     return true;
 }
 
 bool Expedition::recover() {
-    if (salvage < 2 || health == 100) return false;
+    if (salvage < 2 || health == maxHealth()) return false;
     salvage -= 2;
-    health = std::min(100, health + 38);
+    health = std::min(maxHealth(), health + 38);
     return true;
 }
 
@@ -268,9 +273,9 @@ void Expedition::complete(int node, int remainingHealth, int remainingFlares, bo
     cleared |= std::uint64_t{1} << node;
     crossings++;
     lastSite=node;
-    health = std::clamp(remainingHealth + 23, 1, 100);
+    health = std::clamp(remainingHealth + 23, 1, maxHealth());
     const auto kind = sites[node].kind;
-    if (kind == Kind::Boss && node != finalNode) health = 100;
+    if (kind == Kind::Boss && node != finalNode) health = maxHealth();
     flares = std::clamp(remainingFlares + (kind == Kind::Cache ? 2 : kind == Kind::Boss ? 1 : 0), 0, maxFlares);
     salvage += salvageReward(kind);
 }
@@ -281,7 +286,8 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     Expedition entry;
     if (!(file >> magic >> entry.cleared >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
-    const bool hasWarpstoneState = magic == "TIDEWARD-5";
+    const bool hasVitality = magic == "TIDEWARD-6";
+    const bool hasWarpstoneState = magic == "TIDEWARD-5" || hasVitality;
     const bool hasCharacter = magic == "TIDEWARD-4" || hasWarpstoneState;
     if (legacy) {
         if (entry.cleared >= (std::uint64_t{1} << (floodgate + 1))) return false;
@@ -306,9 +312,11 @@ bool load(const std::filesystem::path& path, Expedition& result) {
     } else {
         entry.warpstoneDelivered=entry.done(finalNode);
     }
-    if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > 100
+    if (hasVitality && !(file >> entry.vitalityRank)) return false;
+    if (entry.vitalityRank < 0 || entry.vitalityRank > maxUpgradeRank) return false;
+    if (!entry.done(0) || entry.cleared >= (std::uint64_t{1} << nodeCount) || entry.health < 1 || entry.health > entry.maxHealth()
         || entry.flares < 0 || entry.flares > maxFlares || entry.salvage < 0
-        || entry.blade < 0 || entry.blade > 2 || entry.coat < 0 || entry.coat > 2
+        || entry.blade < 0 || entry.blade > maxUpgradeRank || entry.coat < 0 || entry.coat > maxUpgradeRank
         || entry.crossings < 0 || entry.crossings >= nodeCount) return false;
     int count = 0, earned = 0;
     for (int i = 1; i < nodeCount; ++i) {
@@ -327,7 +335,7 @@ bool load(const std::filesystem::path& path, Expedition& result) {
         || (entry.drakeDrivenOff && entry.crossings<4)
         || (entry.warpstoneDelivered && !entry.done(finalNode))
         || (entry.carryingWarpstone() && entry.courtKeyCount()!=regionCount)
-        || entry.salvage>earned-invested[entry.blade]-invested[entry.coat]) return false;
+        || entry.salvage>earned-invested[entry.blade]-invested[entry.coat]-invested[entry.vitalityRank]) return false;
     result = entry;
     return true;
 }
@@ -353,11 +361,11 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-5\n" << expedition.cleared << ' ' << expedition.health << ' '
+    contents << "TIDEWARD-6\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
              << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
-             << expedition.warpstoneDelivered << '\n';
+             << expedition.warpstoneDelivered << ' ' << expedition.vitalityRank << '\n';
     return persist(path, contents.str());
 }
 
@@ -385,30 +393,42 @@ bool save(const std::filesystem::path& path, const Options& options) {
 
 Battle::Battle(int site, const Expedition& expedition)
     : character(expedition.character), node(site), flares(expedition.flares), rising(expedition.highTide()),
-      blade(expedition.blade), coat(expedition.coat) {
+      blade(expedition.blade), coat(expedition.coat), extraOpponents(expedition.vitalityRank) {
     player.position = {275, 348};
+    player.maxHealth = static_cast<float>(expedition.maxHealth());
     player.health = static_cast<float>(std::max(40, expedition.health));
     if (!expedition.done(node)) courtKey=courtKeyAt(node);
     const auto& location = sites[node];
     const auto trail=expedition.drake();
     drakeIntercepted=trail.hunting && trail.site==node;
-    totalWaves=1+(drakeIntercepted ? 1 : 0)+(location.reinforcementCount>0 ? 1 : 0);
-    enemies.reserve(location.count + location.reinforcementCount + (drakeIntercepted ? 1 : 0));
-    if (drakeIntercepted) deploy({E::Drake,none},1);
-    else deploy(location.enemies, location.count);
+    firstSiteWave=1+drakeIntercepted+(extraOpponents>0);
+    totalWaves=firstSiteWave+(location.reinforcementCount>0);
+    enemies.reserve(location.count + location.reinforcementCount + drakeIntercepted + extraOpponents);
+    deployWave();
     nextSurge = drakeIntercepted ? 1.7f : location.kind != Kind::Boss ? 5.2f : node == floodgate ? 3.9f : 2.4f;
     effectsSeed += static_cast<std::uint32_t>(site) * 3779;
     particles.reserve(160);
     stains.reserve(96);
-    if (node==finalNode) {
-        dropsWarpstone=!expedition.done(node);
-        pickups.push_back({{435,263},Power::Ward});
+    dropsWarpstone=node==finalNode && !expedition.done(node);
+}
+
+void Battle::deployWave() {
+    const auto& site=sites[node];
+    if (drakeIntercepted && wave==1) {
+        deploy({E::Drake,none},1);
+    } else if (!fightingSite()) {
+        deploy({E::Raker,E::Wisp},extraOpponents);
+    } else if (wave==firstSiteWave) {
+        deploy(site.enemies,site.count);
+        if (node==finalNode) pickups.push_back({{435,263},Power::Ward});
+    } else {
+        deploy(site.reinforcements,site.reinforcementCount);
     }
 }
 
 void Battle::deploy(const std::array<EnemyType,2>& lineup, int count) {
     waveStart = enemies.size();
-    waveDrop = count==2;
+    waveDrop = fightingSite() && count==2;
     const bool fromLeft = wave > 1 && player.position.x > 480;
     for (int i = 0; i < count; ++i) {
         Enemy enemy;
@@ -416,7 +436,7 @@ void Battle::deploy(const std::array<EnemyType,2>& lineup, int count) {
         enemy.body.position = {fromLeft ? 265.f - i * 95.f : 650.f + i * 95.f, 326.f + i * 65.f};
         enemy.body.facing = {fromLeft ? 1.f : -1.f, 0};
         enemy.body.health = enemy.body.maxHealth = rules(enemy.type).health;
-        if (node==mirrorWarden) enemy.body.health=enemy.body.maxHealth=221;
+        if (node==mirrorWarden && enemy.type==E::Regent) enemy.body.health=enemy.body.maxHealth=221;
         enemy.phase = i * 2.1f;
         enemies.push_back(enemy);
     }
@@ -782,10 +802,10 @@ void Battle::updateSurges(float dt) {
     const bool drakeWave=drakeIntercepted && wave==1;
     auto kind=site.hazard;
     if (kind == TerrainHazard::None && rising && site.kind != Kind::Skirmish) kind = TerrainHazard::Flood;
-    if (!drakeWave && nextWave == 0 && kind != TerrainHazard::None && time >= nextSurge) {
+    if (fightingSite() && nextWave == 0 && kind != TerrainHazard::None && time >= nextSurge) {
         nextSurge = time + (rising ? 3.5f : 4.8f);
         if (kind==TerrainHazard::Gaze) {
-            const auto& source=enemies.front().body;
+            const auto& source=enemies[waveStart].body;
             if (source.health<=0) return;
             Vec direction=unit(player.position-source.position);
             if (length(direction)<.1f) direction=source.facing;
@@ -843,11 +863,12 @@ void Battle::updatePickups(float dt) {
         });
         if (fallen!=enemies.end()) {
             waveDrop=false;
-            pickups.push_back({fallen->body.position,static_cast<Power>((node+wave-1)%4)});
+            const int dropIndex = node + wave - firstSiteWave + drakeIntercepted;
+            pickups.push_back({fallen->body.position,static_cast<Power>(dropIndex%4)});
         }
     }
-    if (node==finalNode) {
-        const auto& gorgon=enemies.front().body;
+    if (node==finalNode && fightingSite()) {
+        const auto& gorgon=enemies[waveStart].body;
         const float ratio=gorgon.health/gorgon.maxHealth;
         if (gorgon.health>0 && ((medusaPhase==1 && ratio<.65f) || (medusaPhase==2 && ratio<.30f))) {
             ++medusaPhase;
@@ -861,10 +882,10 @@ void Battle::updatePickups(float dt) {
     if (player.health<=0 || petrified>0) return;
     pickups.erase(std::remove_if(pickups.begin(),pickups.end(),[&](const Pickup& item) {
         if (length(item.position-player.position)>25) return false;
-        if (!fieldCleared && ((item.kind==Power::Vitality && player.health>=100)
+        if (!fieldCleared && ((item.kind==Power::Vitality && player.health>=player.maxHealth)
             || (item.kind==Power::Stamina && stamina>=100))) return false;
         switch (item.kind) {
-        case Power::Vitality: player.health=std::min(100.f,player.health+28); break;
+        case Power::Vitality: player.health=std::min(player.maxHealth,player.health+28); break;
         case Power::Stamina: stamina=std::min(100.f,stamina+65); break;
         case Power::Fury: fury=7; break;
         case Power::Ward: ward=14; break;
@@ -957,16 +978,14 @@ void Battle::update(float dt, const Input& input) {
         if (nextWave == 0) {
             nextWave = .94f;
             surges.clear();
-            player.health = std::min(100.f, player.health + 10);
+            player.health = std::min(player.maxHealth, player.health + 10);
             stamina = std::min(100.f, stamina + 38);
             if (drakeIntercepted && wave==1) pickups.push_back({arena(player.position+Vec{28,0}),Power::Ward});
             events.push_back(Event::Warning);
         } else if ((nextWave -= dt) <= 0) {
             nextWave = 0;
             ++wave;
-            const auto& site=sites[node];
-            if (drakeIntercepted && wave==2) deploy(site.enemies,site.count);
-            else deploy(site.reinforcements,site.reinforcementCount);
+            deployWave();
             nextSurge = time + 2.8f;
         }
     } else if (!lost && fieldCleared) {
@@ -981,6 +1000,89 @@ void Battle::update(float dt, const Input& input) {
         won=collectiblesRemaining()==0;
     }
     if (won || lost) events.push_back(won ? Event::Win : Event::Loss);
+}
+
+static bool testFortification(const std::filesystem::path& path) {
+    Expedition run;
+    if (run.upgrade(Gear::Vitality) || run.maxHealth()!=100) return false;
+    for (const int node : {1,4,2}) run.complete(node,100,2);
+    if (!run.upgrade(Gear::Vitality) || run.vitalityRank!=1 || run.maxHealth()!=120
+        || run.health!=120 || run.salvage!=1 || run.upgrade(Gear::Vitality)) return false;
+
+    constexpr float step=1.f/120;
+    const auto finishWave=[](Battle& battle) {
+        for (auto& enemy : battle.enemies) enemy.body.health=0;
+        for (int i=0;i<115;++i) battle.update(step,{});
+    };
+    const auto hunt=run.drake();
+    Battle interception(hunt.site,run);
+    if (!interception.drakeIntercepted || interception.totalWaves!=3
+        || interception.enemies.front().type!=E::Drake) return false;
+    finishWave(interception);
+    if (interception.wave!=2 || interception.fightingSite() || interception.enemies.size()!=2
+        || interception.enemies.back().type!=E::Raker || interception.won) return false;
+    finishWave(interception);
+    if (interception.wave!=3 || !interception.fightingSite() || interception.enemies.size()!=3
+        || interception.enemies.back().type!=E::Bulwark || interception.won) return false;
+
+    run.complete(5,100,2);
+    run.complete(floodgate,25,2);
+    if (run.health!=120) return false;
+    for (const int node : {9,12,10}) run.complete(node,85,2);
+    if (run.health!=108 || !run.upgrade(Gear::Vitality) || run.vitalityRank!=2 || run.maxHealth()!=140
+        || run.health!=128 || run.salvage!=3 || run.upgrade(Gear::Vitality)
+        || !run.recover() || run.health!=140 || run.salvage!=1 || run.recover()) return false;
+    Expedition reload;
+    if (!save(path,run) || !load(path,reload) || reload.vitalityRank!=2
+        || reload.health!=140 || reload.salvage!=1) return false;
+
+    Battle relay(12,reload);
+    if (relay.totalWaves!=3 || relay.player.health!=140 || relay.enemies.size()!=2
+        || relay.enemies[0].type!=E::Raker || relay.enemies[1].type!=E::Wisp || relay.fightingSite()) return false;
+    relay.player.health=132;
+    finishWave(relay);
+    if (relay.player.health!=140 || relay.wave!=2 || relay.enemies.size()!=4 || !relay.pickups.empty()
+        || !relay.fightingSite() || relay.won) return false;
+    finishWave(relay);
+    if (relay.wave!=3 || relay.enemies.size()!=5 || relay.won || relay.pickups.size()!=1
+        || relay.pickups.front().kind!=Power::Vitality) return false;
+    relay.player.health=115;
+    relay.player.position=relay.pickups.front().position;
+    relay.update(step,{});
+    if (relay.player.health!=140 || !relay.pickups.empty()) return false;
+    finishWave(relay);
+    if (!relay.won) return false;
+
+    Battle medusa(finalNode,reload);
+    if (medusa.totalWaves!=2 || !medusa.pickups.empty()) return false;
+    medusa.time=6;
+    medusa.update(step,{});
+    if (!medusa.surges.empty() || medusa.medusaPhase!=1) return false;
+    finishWave(medusa);
+    if (medusa.warpstonePickup || medusa.won || medusa.enemies.size()!=3 || medusa.medusaPhase!=1
+        || medusa.enemies.back().type!=E::Medusa || medusa.pickups.size()!=1) return false;
+    auto& gorgon=medusa.enemies.back().body;
+    gorgon.health=250;
+    medusa.time+=1;
+    medusa.update(step,{});
+    if (medusa.medusaPhase!=2) return false;
+    medusa.time+=1;
+    medusa.update(step,{});
+    if (medusa.surges.empty() || medusa.surges.front().kind!=TerrainHazard::Gaze
+        || length(medusa.surges.front().position-gorgon.position)>.01f) return false;
+    gorgon.health=0;
+    medusa.update(step,{});
+    if (!medusa.warpstonePickup || length(*medusa.warpstonePickup-gorgon.position)>.01f || medusa.won) return false;
+
+    auto invalid=run;
+    invalid.vitalityRank=3;
+    if (!save(path,invalid) || load(path,reload)) return false;
+    invalid=run;
+    invalid.health=141;
+    if (!save(path,invalid) || load(path,reload)) return false;
+    invalid=run;
+    invalid.salvage=4;
+    return save(path,invalid) && !load(path,reload);
 }
 
 bool selfTest(const std::filesystem::path& directory) {
@@ -1140,6 +1242,7 @@ bool selfTest(const std::filesystem::path& directory) {
         || drakeRun.lastSite!=hunt.site) return false;
 
     const auto path = directory / "test-expedition.dat";
+    if (!testFortification(path)) return false;
     {
         std::ofstream legacy(path);
         legacy << "TIDEWARD-1\n311 48 8 0 5\n";
@@ -1171,6 +1274,13 @@ bool selfTest(const std::filesystem::path& directory) {
         invalid << "TIDEWARD-5\n1 100 0 2 0 0 0 0 0 0 1\n";
     }
     if (load(path,reload) || Expedition{}.deliverWarpstone()) return false;
+    {
+        std::ofstream previous(path);
+        previous << "TIDEWARD-5\n23 78 1 2 3 1 0 2 0 1 0\n";
+    }
+    reload.vitalityRank=2;
+    if (!load(path,reload) || reload.vitalityRank!=0 || reload.maxHealth()!=100 || reload.health!=78
+        || reload.character!=Character::WarPrincess) return false;
     run.character=Character::WarPrincess;
     if (!run.upgrade(Gear::Blade) || run.upgrade(Gear::Coat)) return false;
     for (const int node : {9,12,10,13,16,17,18,21,19,22,25,26}) {

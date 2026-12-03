@@ -2,13 +2,15 @@
 
 Tideward is a single-player action game for Linux, Windows, and macOS. Relight the coast's last beacon, cross the Ashen Reach, descend below the tide, and travel through the Ivory Expanse. Defeat all four region bosses and collect four keys to open Medusa's Court. The campaign has 36 battle sites, and the shortest route takes 28 crossings. Side routes remain available after the ending. Earlier saves that cleared the Tideheart continue in the Ivory Expanse.
 
-Collect two of each region's three relics to open its main route. In the Ashen Reach, get out of the marked circles before falling embers land. Below the tide, move across the width of the marked lanes to escape currents. Some sites send a second wave. Clearing the first wave restores 10 vitality and 38 stamina. Each region boss grants full vitality and replenishes one flare on victory.
+Collect two of each region's three relics to open its main route. In the Ashen Reach, get out of the marked circles before falling embers land. Below the tide, move across the width of the marked lanes to escape currents. Between waves, you recover up to 10 vitality and 38 stamina. Each region boss grants full vitality and replenishes one flare on victory.
 
 Walk over arena pickups to collect them. Vitality restores up to 28 health, Stamina restores up to 65 stamina, and Fury adds 10 damage per hit for seven seconds. Ward absorbs the next unblocked hit within 14 seconds. Watch for drops when the first enemy in a pair falls. Medusa starts with a Ward in her arena and exposes more pickups between phases. Her gaze petrifies on contact. Leave the marked beam before it fires and watch for a delayed second beam in the final phase.
 
 After the final enemy falls, the arena stays open until you collect every remaining pickup and any court key. You can pick up Vitality and Stamina at full capacity once the area is clear.
 
 Salvage buys field kits, blade tempering for more damage, and coat reinforcement for reduced damage. Each gear upgrade costs five salvage for the first rank and eight for the second. The chart checkpoint preserves progress and gear. A save from an earlier version that cleared the Floodgate opens in the Ashen Reach when you select Continue.
+
+Choose **Fortify Vitality** on the chart to raise your maximum and current vitality by 20. The first rank costs five salvage and raises the cap to 120. The second costs eight and raises it to 140. Each rank adds one opponent to a wave before the site's regular defenders, including on boss crossings and replays. If the Storm Drake intercepts you, it attacks first. Your fortification rank is saved with the expedition.
 
 ## The four court keys
 
@@ -76,6 +78,7 @@ Open **Options** from the title or pause menu to set music and effects volume, f
 | Switch region charts | Q / E | LB / RB |
 | Temper blade from the chart | U | Y |
 | Reinforce coat from the chart | I | Right stick click |
+| Fortify vitality from the chart | V | Back / View |
 | Explore side routes from the ending | E | Y |
 | Pause or go back | Esc | Start or B in menus |
 | Toggle fullscreen | F11 or Alt+Enter | |

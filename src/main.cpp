@@ -29,7 +29,7 @@ template <typename T, void (*Destroy)(T*)>
 using Sdl = std::unique_ptr<T, decltype(Destroy)>;
 
 constexpr float tick = 1.f / 120;
-enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, RetrySave };
+enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, Fortify, RetrySave };
 enum class Confirmation { None, NewExpedition, Quit };
 
 std::filesystem::path savePath();
@@ -245,7 +245,7 @@ void Game::start() {
     replay=practiceCrossing;
     Expedition supplies=expedition;
     if (replay) {
-        supplies.health=100;
+        supplies.health=supplies.maxHealth();
         supplies.flares=2;
     }
     battle=std::make_unique<Battle>(selected,supplies);
@@ -462,17 +462,18 @@ void Game::key(Key key) {
                 sound.play(Event::Flare);
                 checkpoint();
             } else {
-                say(expedition.health==100 ? "VITALITY IS FULL" : "FIELD KIT COSTS 2 SALVAGE");
+                say(expedition.health==expedition.maxHealth() ? "VITALITY IS FULL" : "FIELD KIT COSTS 2 SALVAGE");
             }
         }
-        if (key==Key::Blade || key==Key::Coat) {
-            const auto gear=key==Key::Blade ? Gear::Blade : Gear::Coat;
+        if (key==Key::Blade || key==Key::Coat || key==Key::Fortify) {
+            const auto gear=key==Key::Blade ? Gear::Blade : key==Key::Coat ? Gear::Coat : Gear::Vitality;
             if (expedition.upgrade(gear)) {
-                say(gear==Gear::Blade ? "BLADE TEMPERED" : "COAT REINFORCED");
+                say(gear==Gear::Blade ? "BLADE TEMPERED" : gear==Gear::Coat ? "COAT REINFORCED" : "VITALITY FORTIFIED");
                 sound.play(Event::Block);
                 checkpoint();
             } else {
-                say(expedition.rank(gear)==2 ? "GEAR FULLY UPGRADED" : "MORE SALVAGE NEEDED");
+                const bool maxed=expedition.rank(gear)==maxUpgradeRank;
+                say(!maxed ? "MORE SALVAGE NEEDED" : gear==Gear::Vitality ? "VITALITY FULLY FORTIFIED" : "GEAR FULLY UPGRADED");
             }
         }
     } else if (screen!=Screen::Chapter && screen!=Screen::Ending && (key==Key::Up || key==Key::Down))
@@ -531,9 +532,10 @@ void Game::click(Vec p) {
                 return;
             }
         }
-        if (hit(730,430,210,35)) advance();
-        else if (hit(730,368,211,23)) key(Key::Blade);
-        else if (hit(730,395,211,23)) key(Key::Coat);
+        if (hit(chartButtonX,chartCrossY,chartButtonWidth,35)) advance();
+        else if (hit(chartButtonX,chartBladeY,chartButtonWidth,chartGearHeight)) key(Key::Blade);
+        else if (hit(chartButtonX,chartCoatY,chartButtonWidth,chartGearHeight)) key(Key::Coat);
+        else if (hit(chartButtonX,chartFortifyY,chartButtonWidth,chartFortifyHeight)) key(Key::Fortify);
         else if (hit(285,484,174,35)) key(Key::Heal);
     } else if (screen==Screen::Paused || screen==Screen::Victory || screen==Screen::Defeat) {
         if (hit(320,256,320,35)) {
@@ -610,6 +612,7 @@ void keyboard(Game& game, SDL_Keycode key) {
     case SDLK_e: game.key(Key::Next); break;
     case SDLK_u: game.key(Key::Blade); break;
     case SDLK_i: game.key(Key::Coat); break;
+    case SDLK_v: game.key(Key::Fortify); break;
     case SDLK_j: game.key(Key::Light); break;
     case SDLK_k: game.key(Key::Heavy); break;
     case SDLK_SPACE: game.key(Key::Dodge); break;
@@ -632,6 +635,7 @@ void controller(Game& game, Uint8 button) {
         game.key(game.screen==Screen::Ending ? Key::Next : game.screen==Screen::Chart ? Key::Blade : Key::Heavy);
         break;
     case SDL_CONTROLLER_BUTTON_RIGHTSTICK: game.key(Key::Coat); break;
+    case SDL_CONTROLLER_BUTTON_BACK: game.key(Key::Fortify); break;
     case SDL_CONTROLLER_BUTTON_LEFTSTICK: game.key(Key::RetrySave); break;
     case SDL_CONTROLLER_BUTTON_LEFTSHOULDER: game.key(Key::Prev); break;
     case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER: game.key(Key::Next); break;
@@ -1086,6 +1090,31 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         || afterReplay.crossings!=complete.crossings || afterReplay.health!=complete.health
         || afterReplay.salvage!=complete.salvage || afterReplay.flares!=complete.flares
         || afterReplay.character!=Character::WarPrincess) return false;
+
+    game.click(sites[1].chart);
+    keyboard(game,SDLK_v);
+    Expedition fortified;
+    if (!load(checkpoint,fortified) || fortified.vitalityRank!=1 || fortified.health!=complete.health+20
+        || fortified.salvage!=complete.salvage-5) return false;
+    game.draw();
+    if (!frame("fortify-chart.bmp")) return false;
+    game.click({chartButtonX+12,chartFortifyY+12});
+    controller(game,SDL_CONTROLLER_BUTTON_BACK);
+    if (!load(checkpoint,fortified) || fortified.vitalityRank!=2 || fortified.health!=complete.health+40
+        || fortified.salvage!=complete.salvage-13) return false;
+    Game fortifiedReplay(view,sound,checkpoint);
+    fortifiedReplay.key(Key::Confirm);
+    fortifiedReplay.key(Key::Next);
+    fortifiedReplay.click({static_cast<float>(chartTabX+15),107});
+    fortifiedReplay.click(sites[1].chart);
+    fortifiedReplay.click({chartButtonX+18,chartCrossY+15});
+    if (fortifiedReplay.screen!=Screen::Field || fortifiedReplay.encounter()->node!=1
+        || fortifiedReplay.encounter()->player.health!=140 || fortifiedReplay.encounter()->player.maxHealth!=140
+        || fortifiedReplay.encounter()->enemies.size()!=2 || fortifiedReplay.encounter()->totalWaves!=2) return false;
+    fortifiedReplay.draw();
+    if (!frame("fortify-field.bmp") || !finish(fortifiedReplay) || fortifiedReplay.encounter()->enemies.size()!=3
+        || !load(checkpoint,afterReplay) || afterReplay.vitalityRank!=fortified.vitalityRank
+        || afterReplay.health!=fortified.health || afterReplay.salvage!=fortified.salvage) return false;
 
     game.key(Key::Back);
     game.click({65,titleMenuY+2*titleMenuPitch+16});

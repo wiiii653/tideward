@@ -1624,33 +1624,43 @@ void View::chart(const Expedition& run, int selected, float time) {
     paragraph(cv,{730,280},lantern && run.warpstoneDelivered ? "QUEST COMPLETE" : site.reward,34,amber,1);
     cv.line({730,298},{941,298},rule);
     text(cv,{730,310},"VITALITY",1,cream);
-    text(cv,{852,310},std::to_string(run.health)+" / 100",1,cream);
-    bar(cv,{730,324},210,run.health/100.f,teal,7);
+    if (run.vitalityRank>0)
+        text(cv,{792,310},"+"+std::to_string(run.vitalityRank)+(run.vitalityRank==1 ? " FOE" : " FOES"),1,coral);
+    const auto vitality=std::to_string(run.health)+" / "+std::to_string(run.maxHealth());
+    text(cv,{940-textWidth(vitality,1),310},vitality,1,cream);
+    bar(cv,{730,324},210,static_cast<float>(run.health)/run.maxHealth(),teal,7);
     text(cv,{730,346},"SALVAGE " + std::to_string(run.salvage),1,cream);
     text(cv,{854,346},"FLARES " + std::to_string(run.flares),1,cream);
-    const auto gear=[&](Gear item,float y,const char* label) {
+    const auto upgrade=[&](Gear item,float y,float h,const char* label) {
         const int rank=run.rank(item);
-        const bool enabled=rank<2 && run.salvage>=run.price(item);
-        cv.rect(730,y,210,23,enabled ? Color{27,61,62,255} : pane);
-        cv.frame(730,y,210,23,enabled ? moss : rule);
-        text(cv,{738,y+8},label,1,enabled ? teal : muted);
-        text(cv,{840,y+8},std::to_string(rank)+"/2",1,cream);
-        const auto cost=rank==2 ? std::string("MAX") : std::to_string(run.price(item))+" SALVAGE";
-        text(cv,{933-textWidth(cost,1),y+8},cost,1,enabled ? amber : muted);
+        const bool maxed=rank==maxUpgradeRank;
+        const bool enabled=!maxed && run.salvage>=run.price(item);
+        cv.rect(chartButtonX,y,chartButtonWidth,h,enabled ? Color{27,61,62,255} : pane);
+        cv.frame(chartButtonX,y,chartButtonWidth,h,enabled ? moss : rule);
+        text(cv,{738,y+7},label,1,enabled ? teal : muted);
+        text(cv,{854,y+7},std::to_string(rank)+"/"+std::to_string(maxUpgradeRank),1,cream);
+        const auto cost=maxed ? std::string("MAX") : std::to_string(run.price(item))+" SALVAGE";
+        text(cv,{933-textWidth(cost,1),y+7},cost,1,enabled ? amber : muted);
+        if (item==Gear::Vitality) {
+            const auto effect=maxed ? std::to_string(rank)+" EXTRA FOES PER BATTLE"
+                : "+"+std::to_string(vitalityPerRank)+" VITALITY / +1 FOE PER BATTLE";
+            text(cv,{738,y+18},effect,1,coral);
+        }
     };
-    gear(Gear::Blade,368,"U TEMPER BLADE");
-    gear(Gear::Coat,395,"I REINFORCE COAT");
+    upgrade(Gear::Blade,chartBladeY,chartGearHeight,"U TEMPER BLADE");
+    upgrade(Gear::Coat,chartCoatY,chartGearHeight,"I REINFORCE COAT");
+    upgrade(Gear::Vitality,chartFortifyY,chartFortifyHeight,"V FORTIFY VITALITY");
     const bool replay=selected>0 && run.done(selected);
     if (lantern) {
-        button(cv,730,430,210,carrying ? "DELIVER STONE" : run.warpstoneDelivered ? "BEACON LIT" : "LANTERN LOCKED",
+        button(cv,chartButtonX,chartCrossY,chartButtonWidth,carrying ? "DELIVER STONE" : run.warpstoneDelivered ? "BEACON LIT" : "LANTERN LOCKED",
                carrying,carrying);
     } else {
-        button(cv,730,430,210,open ? "CROSS [ENTER]" : replay ? "REPLAY [ENTER]" : run.done(selected) ? "AREA SECURED"
+        button(cv,chartButtonX,chartCrossY,chartButtonWidth,open ? "CROSS [ENTER]" : replay ? "REPLAY [ENTER]" : run.done(selected) ? "AREA SECURED"
             : keysRequired ? "COURT LOCKED" : "ROUTE CLOSED",open || replay,open || replay);
     }
     text(cv,{25,500},lantern ? (carrying ? "ARROWS SELECT  /  ENTER DELIVER" : "ARROWS SELECT")
         : "ARROWS SELECT  /  ENTER CROSS",1,cream);
-    text(cv,{285,500},"R FIELD KIT - 2 SALVAGE",1,run.salvage>=2 && run.health<100 ? teal : muted);
+    text(cv,{285,500},"R FIELD KIT - 2 SALVAGE",1,run.salvage>=2 && run.health<run.maxHealth() ? teal : muted);
     text(cv,{485,500},"Q/E REGIONS",1,muted);
     text(cv,{616,500},"ESC TITLE",1,muted);
     const bool nearby=trail.site>=chapter.first && trail.site<=chapter.mapEnd();
@@ -1786,8 +1796,10 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     cv.rect(0,0,960,91,alpha(ink,221));
     cv.line({0,91},{960,91},rule);
     text(cv,{23,16},"VITALITY",1,cream);
-    text(cv,{170,16},std::to_string(static_cast<int>(std::ceil(battle.player.health)))+" / 100",1,cream);
-    bar(cv,{23,30},205,battle.player.health/100,teal,8);
+    const auto vitality=std::to_string(static_cast<int>(std::ceil(battle.player.health)))+" / "+
+        std::to_string(static_cast<int>(battle.player.maxHealth));
+    text(cv,{228-textWidth(vitality,1),16},vitality,1,cream);
+    bar(cv,{23,30},205,battle.player.health/battle.player.maxHealth,teal,8);
     text(cv,{23,52},"STAMINA",1,cream);
     bar(cv,{23,66},205,battle.stamina/100,amber,7);
     center(cv,480,22,lesson>=0 ? "TRAINING YARD" : sites[battle.node].name,3,cream);
@@ -1807,9 +1819,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         center(cv,480,55,replay ? std::string("REPLAY / ")+tide : tide,1,battle.rising ? coral : teal);
     }
     if (battle.totalWaves>1)
-        center(cv,(battle.riposte>0 || battle.followTime>0) ? 619.f : 480.f,69,
+        center(cv,(battle.riposte>0 || battle.followTime>0) ? 340.f : 480.f,69,
             "WAVE " + std::to_string(battle.wave) + " / " + std::to_string(battle.totalWaves),1,amber);
-    if (battle.node==finalNode)
+    if (battle.node==finalNode && battle.fightingSite())
         center(cv,612,69,"PHASE "+std::to_string(battle.medusaPhase)+" / 3",1,amber);
     if (collecting) {
         const auto remaining=battle.collectiblesRemaining();
@@ -1853,7 +1865,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();i++) {
         const auto& enemy=battle.enemies[i];
         const float row=static_cast<float>(i-battle.waveStart)*35;
-        text(cv,{733,15+row},battle.node==mirrorWarden ? "MIRROR WARDEN" : enemyName(enemy.type),1,cream);
+        text(cv,{733,15+row},battle.node==mirrorWarden && enemy.type==EnemyType::Regent ? "MIRROR WARDEN" : enemyName(enemy.type),1,cream);
         bar(cv,{733,29+row},203,enemy.body.health/enemy.body.maxHealth,coral,6);
     }
     cv.rect(0,476,960,64,pane);
