@@ -135,6 +135,24 @@ jobs:
           cpack --config build/CPackConfig.cmake -C Release -G "$GENERATOR" -B dist \
             -D "CPACK_PACKAGE_FILE_NAME=$PACKAGE_NAME"
 
+      - name: Verify the Windows archive
+        if: runner.os == 'Windows' && env.RELEASE_TAG != ''
+        shell: pwsh
+        env:
+          PACKAGE_NAME: ${{ steps.package.outputs.name }}
+        run: |
+          $archive = [System.IO.Compression.ZipFile]::OpenRead((Join-Path $PWD "dist/$env:PACKAGE_NAME.zip"))
+          try {
+            $binary = $archive.Entries | Where-Object { $_.Name -ieq 'Tideward.exe' } | Select-Object -First 1
+            if (-not $binary) { throw 'Tideward.exe is missing from the archive' }
+            $runtime = $binary.FullName -replace 'Tideward\.exe$', 'SDL2.dll'
+            if (-not ($archive.Entries | Where-Object { $_.FullName -ieq $runtime })) {
+              throw 'SDL2.dll must be packaged alongside Tideward.exe'
+            }
+          } finally {
+            $archive.Dispose()
+          }
+
       - name: Package and verify the macOS app
         if: runner.os == 'macOS' && steps.macos.outputs.skip != 'true'
         shell: bash

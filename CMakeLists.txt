@@ -47,7 +47,7 @@ if(BUILD_TESTING)
 endif()
 
 install(TARGETS tideward RUNTIME DESTINATION . BUNDLE DESTINATION .)
-install(FILES README.md DESTINATION .)
+install(FILES README.md CHANGELOG.md DESTINATION .)
 install(DIRECTORY docs/screenshots DESTINATION docs FILES_MATCHING PATTERN "*.png")
 if(APPLE)
     install(FILES licenses/SDL2.txt DESTINATION licenses)

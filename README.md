@@ -26,7 +26,7 @@ After defeating Medusa, collect the warpstone from her body. The chart returns t
 | --- | --- |
 | [![Regional chart marking a Storm Drake interception at Bell Reef](docs/screenshots/drowned-coast-chart.png)](docs/screenshots/drowned-coast-chart.png) | [![The Storm Drake breathes fire across Bell Reef as the knight sidesteps](docs/screenshots/storm-drake.png)](docs/screenshots/storm-drake.png) |
 | **Iron Regent** | **Medusa's Court** |
-| [![Cinder rings form under the Knight and Iron Regent in the forge](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Glowing eyes mark the path of Medusa's gaze across the court](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
+| [![The Iron Regent confronts the War Princess in the forge](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Overlapping gaze and cinder warnings in Medusa's Court](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
 | **Choose your character** | **Melee attack warning** |
 | [![All four playable characters on the character selection screen](docs/screenshots/characters.png)](docs/screenshots/characters.png) | [![A raker's attack arc sweeps toward the War Princess at Orison Wreck](docs/screenshots/melee-warning.png)](docs/screenshots/melee-warning.png) |
 
@@ -124,3 +124,14 @@ On Windows, point `SDL2_DIR` at the matching SDL2 CMake package if CMake cannot 
 On macOS, use Xcode's command-line tools and an SDL2 CMake package that provides `SDL2::SDL2-static`. For a universal build, build both SDL2 and Tideward with `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` and `-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0`. Point `CMAKE_PREFIX_PATH` at the SDL2 installation and use the same install command to stage `Tideward.app`.
 
 The tests cover buffered input, parries and ripostes, the Training Yard, persistent options, replays, earlier saves, pickups, the Storm Drake interception, active strike windows, the four court keys, and all 36 battle sites. Gamepads use SDL's game controller mappings.
+
+On Linux, capture the same reference frames and run the balance sweep with the dummy SDL drivers.
+
+```sh
+mkdir -p /tmp/tideward-captures
+SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke /tmp/tideward-captures
+```
+
+The capture directory includes `replay-results.tsv` with 144 scripted results covering all 36 sites and all four characters. The sweep uses Standard difficulty, Balanced style, rank-one damage and coat upgrades, and a fresh supply of vitality and flares on each replay.
+
+See the [changelog](CHANGELOG.md) for release notes.

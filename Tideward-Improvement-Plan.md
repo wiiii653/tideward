@@ -39,3 +39,12 @@ Phase 5: Release polish
 • Write a short changelog and release notes. The release workflow already builds Linux, Windows and macOS packages.
 Suggested order
 Phase 1, then graphics items 1-3 (style unification, hit feedback, lighting), then the audio weight pass, then enemy variety, then the rest. That gives the largest visible improvement for the least work.
+
+## Implementation and verification
+
+- **Foundations.** The renderer is split into scenery, figures, effects, and UI. Shared palettes and interactive layout live in their own headers. The split preserved 65 matching smoke frames.
+- **Graphics.** The matched half-resolution trials lost weapon and armor detail, so characters retain native rendering with common outlines and hit lighting. Added hit flashes, sparks, dodge and landing dust, heavy trails, regional grading and atmosphere, and floor lighting. The chart animates open routes and the Drake marker and marks cleared sites. Combat has short fades and boss entrances, contextual controls, named hazard countdowns, and wide boss vitality bars with Medusa phase marks.
+- **Gameplay.** Added shell chargers, reef stalkers, brine callers, and mist, swift patrols, and drifting-current conditions. Story, Standard, and Hard change timing and incoming damage. Flow and Breaker give finishers different stamina, damage, and stagger tradeoffs.
+- **Balance.** The scripted sweep cleared all 144 combinations of site and character. Medusa’s Court lasted up to 15.60 seconds. The Tideheart dealt the most damage, so its enraged swings now take longer to wind up and its melee damage is slightly lower. The same Knight and War Princess replays took 80.91 damage after tuning, down from 86.13. Prioritize The Tideheart, Mirror Warden with casters, and Medusa’s Court in human playtests. Player quit rates still need observations from human players.
+- **Audio.** Impacts use layered synthesis with short reflections. Added character-specific attacks, boss hazard cues, parry and victory stingers, and percussion during Medusa’s final phase.
+- **Release polish.** Added keyboard and controller remapping, high-contrast hazard colors, integer scaling, VSync, and current bindings and moves in the pause menu. The changelog ships with the build. The release workflow checks that the Windows ZIP contains SDL2.dll alongside Tideward.exe.

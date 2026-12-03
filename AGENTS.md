@@ -6,7 +6,7 @@ Tideward is a single-player C++17 and SDL2 action game for Linux, Windows, and m
 
 - `src/game.cpp` and `src/game.hpp` define the expedition, routes, combat, and checkpoint format. Keep simulation independent of SDL and frame rate.
 - `src/main.cpp` handles screen transitions, keyboard, mouse, and controller input, and the fixed 120 Hz update loop. Use the same actions for equivalent controls and exercise navigation through `Game`.
-- `src/view.cpp` draws menus, characters, and arenas on a 960 × 540 logical canvas. Share hit-area coordinates with `Game` where menu layout and mouse input depend on them.
+- `src/view.cpp` composes arenas on a 960 × 540 logical canvas. The scenery, figures, effects, and menus live in separate `view_*.cpp` files. Share hit areas through `src/view_layout.hpp` and common colors through `src/view_palette.hpp`.
 - `src/sound.cpp` synthesizes music and effects. `src/options.hpp` defines preferences, which are saved separately from the expedition.
 
 ## Build and verify
@@ -24,7 +24,7 @@ mkdir -p /tmp/tideward-captures
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke /tmp/tideward-captures
 ```
 
-Preserve loading of earlier checkpoint formats when changing persistence. The `TIDEWARD-4` format stores the character choice, and versions 1 to 3 load as the Knight. Cover any new format or migration in the expedition test. Keep tests isolated from the player's real checkpoint.
+Preserve loading of earlier checkpoint formats when changing persistence. `TIDEWARD-8` stores combat style. Versions 4 through 7 retain the character choice and default to Balanced style. Versions 1 through 3 load as the Knight. Cover any new format or migration in the expedition test. Keep tests isolated from the player's real checkpoint.
 
 Use `cmake --install build --config Release --prefix ./package` to stage a distributable build. Verify the Windows package includes `SDL2.dll` alongside `Tideward.exe` when using shared SDL2. Keep generated build directories and packages out of source control.
 
