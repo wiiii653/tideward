@@ -990,13 +990,27 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedMedusaPhase=false;
     bool capturedKey=false;
     bool capturedWarpstone=false;
+    bool capturedCinderImpact=false;
     bool capturedWindup=false, capturedDive=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
+    bool capturedOverlappingHazards=false;
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
             if (!captures.empty()) {
+                if (battle.node==finalNode && !capturedOverlappingHazards) {
+                    const auto incoming=[&](TerrainHazard kind) {
+                        return std::any_of(battle.surges.begin(),battle.surges.end(),[&](const Surge& surge) {
+                            return surge.kind==kind && surge.age>=.15f && surge.age<surge.warning();
+                        });
+                    };
+                    if (incoming(TerrainHazard::Gaze) && incoming(TerrainHazard::Cinders)) {
+                        crossing.draw();
+                        if (!frame("medusa-overlap.bmp")) return false;
+                        capturedOverlappingHazards=true;
+                    }
+                }
                 if (!capturedDive && battle.drakeIntercepted && battle.enemies.front().body.action==Action::Dive
                     && battle.enemies.front().body.timer>.27f) {
                     crossing.draw();
@@ -1020,6 +1034,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                                                   "current-warning.bmp","gaze-warning.bmp","fire-warning.bmp"};
                 for (const auto& surge : battle.surges) {
                     const auto kind=static_cast<std::size_t>(surge.kind);
+                    if (!capturedCinderImpact && surge.kind==TerrainHazard::Cinders
+                        && surge.age>=surge.warning()+.05f) {
+                        crossing.draw();
+                        if (!frame("cinder-impact.bmp")) return false;
+                        capturedCinderImpact=true;
+                    }
                     if (!capturedHazard[kind] && surge.age>=.65f*surge.warning() && surge.age<surge.warning()) {
                         crossing.draw();
                         if (!frame(hazardFrames[kind])) return false;
@@ -1086,7 +1106,14 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         game.key(Key::Confirm);
         if (game.screen!=Screen::Field || game.encounter()->node!=node) return false;
         if (sites[node].kind==Kind::Boss) {
-            for (int i=0;i<558 && game.screen==Screen::Field;i++) game.update(spar(game));
+            for (int i=0;i<558 && game.screen==Screen::Field;i++) {
+                game.update(spar(game));
+                if (i==29 && !captures.empty()) {
+                    game.draw();
+                    const auto filename="boss-"+std::to_string(node)+"-opening.bmp";
+                    if (!frame(filename.c_str())) return false;
+                }
+            }
             game.draw();
             const char* name=node==floodgate ? "floodgate.bmp" : node==tideheart ? "tideheart.bmp"
                 : node==mirrorWarden ? "warden.bmp" : node==finalNode ? "medusa.bmp" : "regent.bmp";

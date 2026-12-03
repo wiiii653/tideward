@@ -62,6 +62,8 @@ The Drake has 240 health. Its frontal scales absorb 55% of ordinary attack damag
 
 The Drake can take flight at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the inner circle closes. Land a hit as its claws touch down, then watch for fire as it bounds away.
 
+Boss vitality appears at the bottom of the arena, with phase thresholds marked during the Medusa fight. Hazard timers in the upper right count down to impact. If two hazards of the same kind overlap, the timer shows the next one to strike.
+
 [![The Storm Drake locks its landing ring as the War Princess moves clear at Ash Jetty](docs/screenshots/drake-dive.png)](docs/screenshots/drake-dive.png)
 
 ### Training and rematches

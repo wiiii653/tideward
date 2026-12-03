@@ -907,6 +907,42 @@ void attackCrest(const Canvas& cv, Vec p, float progress) {
 constexpr Color fireRed{240,68,31,255};
 constexpr Color fireGold{255,161,53,255};
 constexpr Color fireCore{255,234,159,255};
+constexpr Color gazeJade{179,232,99,255};
+constexpr Color currentBlue{114,215,223,255};
+constexpr Color floodBlue{113,212,225,255};
+
+void fireReflection(const Canvas& cv, const Surge& surge) {
+    const float elapsed=surge.age-surge.warning();
+    if (elapsed<0 || (surge.kind!=TerrainHazard::Fire && surge.kind!=TerrainHazard::Cinders)) return;
+    const float glow=1-ease(elapsed/Surge::afterglow);
+    const auto warm=[&](float strength) { return alpha(fireGold,static_cast<Uint8>(strength*glow)); };
+    if (surge.kind==TerrainHazard::Cinders) {
+        const float reach=surge.radius*1.35f;
+        const auto rim=[&](int i) {
+            const float a=i*2*pi/32;
+            return surge.position+Vec{std::cos(a),std::sin(a)}*reach;
+        };
+        for (int i=0;i<32;++i)
+            cv.facet(surge.position,rim(i),rim(i+1),warm(92),warm(0),warm(0));
+        return;
+    }
+
+    const Vec side{-surge.aim.y,surge.aim.x};
+    const auto at=[&](float along,float across) { return surge.position+surge.aim*along+side*across; };
+    const float spread=surge.radius+35.f;
+    for (float distance=0;distance<1100;distance+=44) {
+        const float next=distance+44;
+        const auto shine=[&](float x) {
+            const float shimmer=.85f+.15f*std::sin(x*.057f-elapsed*29);
+            return warm(141*shimmer*ease((x+22)/95));
+        };
+        const auto front=shine(distance), back=shine(next);
+        for (float edge : {-spread,spread}) {
+            cv.facet(at(distance,0),at(next,0),at(next,edge),front,back,warm(0));
+            cv.facet(at(distance,0),at(next,edge),at(distance,edge),front,warm(0),warm(0));
+        }
+    }
+}
 
 void fireLane(const Canvas& cv, const Surge& fire) {
     const bool lit=fire.age>=fire.warning();
@@ -916,8 +952,8 @@ void fireLane(const Canvas& cv, const Surge& fire) {
     const float radius=fire.radius;
     cv.polygon({at(0,-radius),at(1100,-radius),at(1100,radius),at(0,radius)},alpha(fireRed,lit ? 72 : 40));
     for (float edge : {-radius,radius}) {
-        cv.segment(at(0,edge),at(1100,edge),4,alpha(ink,191));
-        cv.segment(at(0,edge),at(1100,edge),2,alpha(lit ? fireGold : coral,228));
+        cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
+        cv.segment(at(0,edge),at(1100,edge),lit ? 3.f : 2.f,lit ? fireCore : fireGold);
     }
     if (lit) return;
     const float charge=ease(warning);
@@ -932,7 +968,7 @@ void fireLane(const Canvas& cv, const Surge& fire) {
 }
 
 void gazeLane(const Canvas& cv, const Surge& surge) {
-    constexpr Color jade{179,232,99,255}, gold{248,234,157,255};
+    constexpr Color jade=gazeJade, gold{248,234,157,255};
     const bool live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning());
     const Vec side{-surge.aim.y,surge.aim.x};
@@ -940,8 +976,8 @@ void gazeLane(const Canvas& cv, const Surge& surge) {
     const float r=surge.radius;
     cv.polygon({at(0,-r),at(1100,-r),at(1100,r),at(0,r)},alpha(jade,live ? 94 : 39));
     for (float edge : {-r,r}) {
-        cv.segment(at(0,edge),at(1100,edge),4,alpha(ink,187));
-        cv.segment(at(0,edge),at(1100,edge),1.8f,jade);
+        cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
+        cv.segment(at(0,edge),at(1100,edge),live ? 3.f : 2.f,live ? gold : jade);
         cv.line(at(0,edge*.90f),at(1100,edge*.90f),alpha(gold,122));
     }
     if (live) {
@@ -964,7 +1000,7 @@ void gazeLane(const Canvas& cv, const Surge& surge) {
 void currentLane(const Canvas& cv, const Surge& surge) {
     const bool live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning()), r=surge.radius;
-    const Color crest=blend({114,215,223,255},cream,charge*.8f);
+    const Color crest=blend(currentBlue,cream,charge*.8f);
     const auto at=[&](float along,float across) {
         return surge.vertical ? Vec{surge.position.x+across,247+along} : Vec{106+along,surge.position.y+across};
     };
@@ -972,8 +1008,8 @@ void currentLane(const Canvas& cv, const Surge& surge) {
     cv.polygon({at(0,-r),at(span,-r),at(span,r),at(0,r)},alpha(teal,live ? 89 : 39));
     for (float sign : {-1.f,1.f}) {
         const float edge=sign*r;
-        cv.segment(at(0,edge),at(span,edge),4,alpha(ink,199));
-        cv.segment(at(0,edge),at(span,edge),2,crest);
+        cv.segment(at(0,edge),at(span,edge),5,alpha(ink,218));
+        cv.segment(at(0,edge),at(span,edge),live ? 3.f : 2.f,live ? cream : currentBlue);
         cv.line(at(0,edge*(.23f+.77f*charge)),at(span,edge*(.23f+.77f*charge)),alpha(cream,162));
     }
     cv.line(at(0,-r),at(0,r),crest);
@@ -994,12 +1030,13 @@ void surgeRing(const Canvas& cv, const Surge& surge) {
     const float progress=ease(surge.age/surge.warning());
     const float burst=ease((surge.age-surge.warning())/Surge::afterglow);
     const float r=surge.radius;
-    const Color hue=cinders ? fireGold : Color{113,212,225,255};
+    const Color hue=cinders ? fireGold : floodBlue;
     const Color rim=blend(hue,cream,.72f*progress);
     const Vec center=surge.position;
     cv.disk(center,r,r,alpha(hue,live ? 67 : 28));
     cv.disk(center,r+1,r+1,alpha(ink,209),false);
-    cv.disk(center,r,r,rim,false);
+    cv.disk(center,r,r,live ? cream : rim,false);
+    cv.disk(center,r-1,r-1,live ? rim : hue,false);
     cv.disk(center,r-3,r-3,alpha(hue,148),false);
     const float sweep=r*(live ? 1-.67f*burst : .12f+.88f*progress);
     cv.disk(center,sweep,sweep,alpha(rim,static_cast<Uint8>(190-130*burst)),false);
@@ -1095,7 +1132,7 @@ void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
     }
 }
 
-void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth) {
     const bool dead=actor.health<=0;
     const float fall=dead ? ease(actor.fall/.43f) : 0;
     const float face=actor.facing.x<0 ? -1.f : 1.f;
@@ -1260,7 +1297,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     cv.disk(head(88,-73),2,2,outline);
     if (fire && fire->age<fire->warning()) fireBreath(cv,*fire,head(95,-67));
     if (!dead && actor.action==Action::Windup) attackCrest(cv,head(63,-111),actor.windup);
-    if (!dead) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
+    if (!dead && showHealth) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
 void caster(const Canvas& cv, const Fighter& actor, Character character, float size) {
@@ -1435,7 +1472,7 @@ void spell(const Canvas& cv, const Battle& battle) {
     }
 }
 
-void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f) {
+void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true) {
     if (style==wizardStyle || style==sorceressStyle) {
         caster(cv,actor,style==wizardStyle ? Character::Wizard : Character::Sorceress,size);
         return;
@@ -1989,7 +2026,8 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     }
     if (!dead) slash(cv,actor,player);
     if (warning) attackCrest(cv,top(0,keeper || shell || gorgon ? -116.f : -101.f),actor.windup);
-    if (!player && !dead) bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,warning ? coral : amber,4);
+    if (!player && !dead && showHealth)
+        bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,warning ? coral : amber,4);
 }
 
 void atmosphere(const Canvas& cv, float time, int theme) {
@@ -2271,6 +2309,63 @@ void View::chart(const Expedition& run, int selected, float time) {
         1,nearby ? (trail.hunting ? coral : teal) : run.highTide() ? coral : muted);
 }
 
+static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
+    const auto warning=[&](int row, const char* label, Color hue, float remaining, const char* state) {
+        const float y=13.f+row*35.f;
+        text(cv,{733,y},label,2,hue);
+        text(cv,{936-textWidth(state,1),y+18},state,1,cream);
+        bar(cv,{733,y+19},130,remaining,hue,5);
+    };
+    if (airborne(boss.body.action)) {
+        const bool locked=boss.body.action==Action::Dive;
+        warning(0,"DRAKE DIVE",locked ? fireGold : coral,
+                locked ? 1-boss.body.timer/DrakeDive::warning : 1,locked ? "MOVE CLEAR" : "TRACKING");
+        return;
+    }
+
+    constexpr std::array names{"","FLOOD SURGE","CINDERS","CURRENT","GAZE","FIRE BREATH"};
+    constexpr std::array hues{cream,floodBlue,fireGold,currentBlue,gazeJade,fireGold};
+    std::array<const Surge*,names.size()> threats{};
+    for (const auto& surge : battle.surges) {
+        if (surge.age<0) continue;
+        auto& next=threats[static_cast<std::size_t>(surge.kind)];
+        const bool charging=surge.age<surge.warning();
+        if (!next || (charging && (next->age>=next->warning() || surge.age>next->age))) next=&surge;
+    }
+    int row=0;
+    for (std::size_t i=1;i<threats.size();++i) {
+        const auto* surge=threats[i];
+        if (!surge) continue;
+        const bool charging=surge->age<surge->warning();
+        warning(row++,names[i],hues[i],charging ? 1-surge->age/surge->warning() : 0,
+                charging ? "INCOMING" : "IMPACT");
+    }
+}
+
+static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss) {
+    constexpr float x=220, span=520;
+    const bool medusa=boss.type==EnemyType::Medusa;
+    center(cv,480,486,battle.node==mirrorWarden && boss.type==EnemyType::Regent
+        ? "MIRROR WARDEN" : enemyName(boss.type),2,cream);
+    bar(cv,{x,510},span,boss.body.health/boss.body.maxHealth,coral,11);
+    if (medusa) {
+        const auto phase="PHASE "+std::to_string(battle.medusaPhase)+" / "+std::to_string(medusaPhaseThresholds.size()+1);
+        text(cv,{x+span-textWidth(phase,1),492},phase,1,gazeJade);
+        for (const float threshold : medusaPhaseThresholds) {
+            const float edge=x+span*threshold;
+            cv.rect(edge-1,509,3,13,ink);
+            cv.rect(edge,507,1,17,cream);
+        }
+    }
+
+    text(cv,{24,488},"F / B FLARE  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
+    text(cv,{24,505},"L / RB GUARD",1,cream);
+    text(cv,{24,522},"SPACE / A DODGE",1,cream);
+    text(cv,{779,488},"J / X LIGHT",1,cream);
+    text(cv,{779,505},"K / Y HEAVY",1,cream);
+    text(cv,{779,522},"ESC / START PAUSE",1,muted);
+}
+
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse) {
     const Canvas cv{renderer};
     const float r=options.shake ? battle.shake : 0;
@@ -2281,11 +2376,18 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     const int theme=sites[battle.node].theme;
     scenery(cv,theme);
     atmosphere(cv,battle.time,theme);
+    for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
     constexpr std::array<const char*,4> powerSymbols{"+","S","F","W"};
     const bool collecting=battle.collecting();
+    const Enemy* boss=nullptr;
+    if (battle.waveStart<battle.enemies.size()) {
+        const auto& lead=battle.enemies[battle.waveStart];
+        if (lead.body.health>0 && (lead.type==EnemyType::Drake
+            || (battle.fightingSite() && sites[battle.node].kind==Kind::Boss))) boss=&lead;
+    }
     const auto drawPickups=[&]() {
         for (const auto& pickup : battle.pickups) {
             const auto i=static_cast<int>(pickup.kind);
@@ -2340,8 +2442,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.diamond(battle.player.position+Vec{0,16},3,teal);
     }
     for (const auto& layer : layers) {
-        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire);
-        else figure(world,*layer.fighter,layer.style,options.gore);
+        const bool showHealth=!boss || layer.fighter!=&boss->body;
+        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,showHealth);
+        else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
     }
     spell(world,battle);
     if (battle.petrified>0) {
@@ -2392,10 +2495,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const bool chain=battle.chainHits>1;
         center(cv,480,53,chain ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",2,amber);
         bar(cv,{403,74},154,battle.followTime/.47f,amber,3);
-    } else if (battle.drakeIntercepted && airborne(battle.enemies.front().body.action)) {
-        center(cv,480,53,battle.enemies.front().body.action==Action::Dive ? "DIVE / MOVE CLEAR" : "DRAKE TAKES FLIGHT",2,amber);
-    } else if (fire) {
-        center(cv,480,53,"FIRE BREATH",2,fire->age<fire->warning() ? coral : amber);
     } else if (lesson<0) {
         const auto tide=battle.rising ? "HIGH TIDE" : "LOW TIDE";
         center(cv,480,55,replay ? std::string("REPLAY / ")+tide : tide,1,battle.rising ? coral : teal);
@@ -2403,8 +2502,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     if (battle.totalWaves>1)
         center(cv,(battle.riposte>0 || battle.followTime>0) ? 340.f : 480.f,69,
             "WAVE " + std::to_string(battle.wave) + " / " + std::to_string(battle.totalWaves),1,amber);
-    if (battle.node==finalNode && battle.fightingSite())
-        center(cv,612,69,"PHASE "+std::to_string(battle.medusaPhase)+" / 3",1,amber);
     if (collecting) {
         const auto remaining=battle.collectiblesRemaining();
         const bool onlyKey=collectKey && remaining==1;
@@ -2444,14 +2541,19 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         center(cv,480,124,goals[lesson],2,teal);
         center(cv,480,151,hints[lesson],1,cream);
     }
+    cv.rect(0,476,960,64,pane);
+    cv.line({0,476},{960,476},rule);
+    if (boss) {
+        bossWarnings(cv,battle,*boss);
+        bossHealth(cv,battle,*boss);
+        return;
+    }
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();i++) {
         const auto& enemy=battle.enemies[i];
         const float row=static_cast<float>(i-battle.waveStart)*35;
-        text(cv,{733,15+row},battle.node==mirrorWarden && enemy.type==EnemyType::Regent ? "MIRROR WARDEN" : enemyName(enemy.type),1,cream);
+        text(cv,{733,15+row},enemyName(enemy.type),1,cream);
         bar(cv,{733,29+row},203,enemy.body.health/enemy.body.maxHealth,coral,6);
     }
-    cv.rect(0,476,960,64,pane);
-    cv.line({0,476},{960,476},rule);
     text(cv,{24,493},"WASD MOVE",1,cream);
     text(cv,{133,493},"J LIGHT",1,cream);
     text(cv,{224,493},"K HEAVY",1,cream);

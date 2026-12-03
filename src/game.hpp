@@ -26,6 +26,7 @@ constexpr int floodgate = 8;
 constexpr int tideheart = 26;
 constexpr int mirrorWarden = 35;
 constexpr int finalNode = nodeCount - 1;
+constexpr std::array medusaPhaseThresholds{.65f,.30f};
 // Lantern is a chart destination with no battle or cleared bit.
 constexpr int lanternNode = nodeCount;
 enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet, Lantern };

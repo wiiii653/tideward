@@ -948,7 +948,8 @@ void Battle::updatePickups(float dt) {
     if (node==finalNode && fightingSite()) {
         const auto& gorgon=enemies[waveStart].body;
         const float ratio=gorgon.health/gorgon.maxHealth;
-        if (gorgon.health>0 && ((medusaPhase==1 && ratio<.65f) || (medusaPhase==2 && ratio<.30f))) {
+        if (gorgon.health>0 && medusaPhase<=static_cast<int>(medusaPhaseThresholds.size())
+            && ratio<medusaPhaseThresholds[medusaPhase-1]) {
             ++medusaPhase;
             nextSurge=std::min(nextSurge,time+.85f);
             const float x=player.position.x<480 ? 650.f : 285.f;
