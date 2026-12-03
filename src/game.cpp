@@ -422,6 +422,7 @@ Battle::Battle(int site, const Expedition& expedition)
 }
 
 void Battle::deployWave() {
+    waveStartedAt=time;
     const auto& site=sites[node];
     if (drakeIntercepted && wave==1) {
         deploy({E::Drake,none},1);

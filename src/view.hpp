@@ -29,15 +29,18 @@ public:
     bool ready() const;
     void draw(Screen screen, const Expedition& expedition, int selected, int menu,
               bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
-              float time, float pulse, std::string_view message, SaveIssue saveIssue);
+              float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0);
 
 private:
     SDL_Renderer* renderer;
     std::array<SDL_Texture*, firstChartTexture + regionCount> backdrops{};
+    int drakeMarkerSite = -1;
+    Vec drakeMarkerFrom{};
+    float drakeMarkerSince = 0, lastChartDraw = 0;
     void title(int menu, bool hasExpedition, Character character, float time);
     void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time);
-    void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse);
+    void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls);
     void banner(Screen overlay, const Battle& battle, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu);
     void chapter(int region);

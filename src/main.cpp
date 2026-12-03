@@ -94,7 +94,7 @@ private:
     Confirmation confirmation = Confirmation::None;
     SaveIssue saveIssue = SaveIssue::None;
     int selected = 1, menu = 0, lesson = -1;
-    float time = 0, pulse = 0, noticeTime = 0;
+    float time = 0, pulse = 0, noticeTime = 0, curtain = 0;
     std::string notice;
     Input actions;
 
@@ -115,6 +115,8 @@ private:
 
 void Game::setScreen(Screen next) {
     clearConfirmation();
+    if ((screen==Screen::Chart && next==Screen::Field) || (next==Screen::Chart && screen!=Screen::Chart)
+        || next==Screen::Victory || next==Screen::Defeat) curtain=.24f;
     screen=next;
     menu=0;
     actions={};
@@ -563,6 +565,7 @@ void Game::click(Vec p) {
 
 void Game::update(Input input) {
     time+=tick;
+    curtain=std::max(0.f,curtain-tick);
     noticeTime=std::max(0.f,noticeTime-tick);
     if (noticeTime==0) confirmation=Confirmation::None;
     if (screen!=Screen::Field || !battle) return;
@@ -603,7 +606,7 @@ void Game::update(Input input) {
 
 void Game::draw() {
     view.draw(screen,expedition,selected,menu,hasExpedition,battle.get(),options,lesson,replay,time,pulse,
-              noticeTime>0 ? notice : "",saveIssue);
+              noticeTime>0 ? notice : "",saveIssue,window ? curtain/.24f : 0);
 }
 
 void keyboard(Game& game, SDL_Keycode key) {

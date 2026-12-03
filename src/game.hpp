@@ -230,7 +230,7 @@ struct Battle {
     int wave = 1, totalWaves = 1;
     bool drakeIntercepted = false;
     float nextWave = 0;
-    float stamina = 100, time = 0;
+    float stamina = 100, time = 0, waveStartedAt = 0;
     float aftermath = 0, shake = 0;
     float riposte = 0, damageTaken = 0;
     float followTime = 0;

@@ -161,7 +161,12 @@ Color landscapePixel(int px, int py, int theme) {
             if (grain > .95f) color = blend(color, dusk[theme], .22f);
         }
     }
-    return blend(color, ink, std::pow(std::abs(x-width*.51f)/(width*.62f), 3)*.26f + grain*.045f);
+    const Color grading=forge ? Color{115,66,50,255} : deep ? Color{44,87,104,255}
+        : ivory ? Color{104,112,77,255} : Color{53,72,76,255};
+    if (!title) color=blend(color,grading,.07f);
+    const float horizontal=(x-width*.51f)/(width*.62f), vertical=(y-height*.55f)/(height*.9f);
+    const float vignette=horizontal*horizontal+vertical*vertical;
+    return blend(color, ink, vignette*vignette*.27f+grain*.045f);
 }
 
 SDL_Texture* backdrop(SDL_Renderer* r, int slot) {
@@ -187,6 +192,7 @@ SDL_Texture* backdrop(SDL_Renderer* r, int slot) {
 void lighthouse(const Canvas& cv, float x, float y, float scale, bool lit) {
     const auto v = [=](float a, float b) { return Vec{x+a*scale, y+b*scale}; };
     if (lit) {
+        for (int i=9;i>0;--i) cv.disk(v(0,4),(22+i*12.f)*scale,(4+i*3.f)*scale,alpha(amber,4));
         cv.polygon({v(0,-153),v(-400,-207),v(-400,-118)}, alpha(amber, 13));
         cv.polygon({v(0,-153),v(241,-208),v(241,-109)}, alpha(amber, 10));
         for (int i = 11; i > 0; --i) cv.disk(v(0,-153), (3+i*5.f)*scale, (3+i*5.f)*scale, alpha(amber, 5));
@@ -410,7 +416,8 @@ void scenery(const Canvas& cv, int theme) {
 void atmosphere(const Canvas& cv, float time, int theme) {
     const bool embers=theme==5 || theme==6;
     const bool spray=theme==7 || theme==8;
-    const Color tint=embers ? amber : spray ? teal : muted;
+    const bool ivory=theme>=9;
+    const Color tint=embers ? amber : spray ? teal : ivory ? cream : muted;
     const float lightX=theme%2==0 ? 315.f : 640.f;
     for (int i=0;i<24;++i) {
         const float phase=time*(.7f+random(i,443))+i*3.1f;
@@ -422,9 +429,27 @@ void atmosphere(const Canvas& cv, float time, int theme) {
     for (int i=0;i<38;i++) {
         const float u=random(i,431+theme);
         const float x=std::fmod(random(i,435)*width+time*(7+u*19),static_cast<float>(width));
-        const float y=339-std::fmod(random(i,439)*231+time*((embers || spray) ? 18+18*u : 3+u*5),231.f);
+        const float fall=std::fmod(random(i,439)*231+time*((embers || spray) ? 18+18*u : 3+u*5),231.f);
+        const float y=ivory ? 108+fall : 339-fall;
         if (embers || spray) cv.diamond({x,y},1+u*1.4f,alpha(tint,static_cast<Uint8>(40+u*60)));
+        else if (ivory) cv.rect(x,y,1+u,1+u,alpha(tint,static_cast<Uint8>(32+u*45)));
         else cv.line({x,y},{x+2+u*15,y},alpha(tint,static_cast<Uint8>(17+u*31)));
+    }
+    if (spray) {
+        for (int i=0;i<13;++i) {
+            const float p=std::fmod(random(i,465)+time*(.21f+random(i,466)*.13f),1.f);
+            const Vec bubble{106+748*random(i,467)+5*std::sin(p*3*pi),310-120*p};
+            const float radius=1.3f+2.6f*random(i,468);
+            cv.disk(bubble,radius,radius,alpha(teal,static_cast<Uint8>(105*std::sin(pi*p))),false);
+        }
+        for (int i=0;i<18;++i) {
+            const float x=58+848*random(i,471), y=263+170*random(i,472);
+            const float breath=.5f+.5f*std::sin(time*2.7f+i*1.4f);
+            const Vec a{x,y}, b{x+6+24*breath,y+3}, c{x-8*breath,y+7};
+            const Color rim=alpha(currentBlue,static_cast<Uint8>(41*breath));
+            cv.line(a,b,rim);
+            cv.line(b,c,rim);
+        }
     }
 }
 

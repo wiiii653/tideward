@@ -47,7 +47,7 @@ static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& bo
     }
 }
 
-static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss) {
+static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss, bool showControls) {
     constexpr float x=220, span=520;
     const bool medusa=boss.type==EnemyType::Medusa;
     center(cv,480,486,battle.node==mirrorWarden && boss.type==EnemyType::Regent
@@ -64,14 +64,15 @@ static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss
     }
 
     text(cv,{24,488},"F / B FLARE  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
+    text(cv,{779,522},"ESC / START PAUSE",1,muted);
+    if (!showControls) return;
     text(cv,{24,505},"L / RB GUARD",1,cream);
     text(cv,{24,522},"SPACE / A DODGE",1,cream);
     text(cv,{779,488},"J / X LIGHT",1,cream);
     text(cv,{779,505},"K / Y HEAVY",1,cream);
-    text(cv,{779,522},"ESC / START PAUSE",1,muted);
 }
 
-void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse) {
+void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
     const Canvas cv{renderer};
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
@@ -250,7 +251,13 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     cv.line({0,476},{960,476},rule);
     if (boss) {
         bossWarnings(cv,battle,*boss);
-        bossHealth(cv,battle,*boss);
+        bossHealth(cv,battle,*boss,showControls);
+        const float entrance=battle.time-battle.waveStartedAt;
+        if (entrance<1.15f) {
+            const auto opacity=static_cast<Uint8>(255*std::min(ease(entrance/.18f),ease((1.15f-entrance)/.32f)));
+            cv.rect(327,103,306,25,alpha(ink,opacity));
+            center(cv,480,112,boss->type==EnemyType::Drake ? "THE DRAKE INTERCEPTS" : "BOSS ENCOUNTER",1,alpha(cream,opacity));
+        }
         return;
     }
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();i++) {
@@ -258,6 +265,13 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const float row=static_cast<float>(i-battle.waveStart)*35;
         text(cv,{733,15+row},enemyName(enemy.type),1,cream);
         bar(cv,{733,29+row},203,enemy.body.health/enemy.body.maxHealth,coral,6);
+    }
+    if (!showControls) {
+        text(cv,{24,503},"F / B FLARES  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
+        center(cv,480,503,battle.canLink() ? "FOLLOW WITH LIGHT OR HEAVY"
+            : battle.riposte>0 ? "COUNTER WITH LIGHT OR HEAVY" : "",1,cream);
+        text(cv,{779,503},"ESC / START PAUSE",1,muted);
+        return;
     }
     text(cv,{24,493},"WASD MOVE",1,cream);
     text(cv,{133,493},"J LIGHT",1,cream);
@@ -277,7 +291,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,
                 bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
-                float time, float pulse, std::string_view message, SaveIssue saveIssue) {
+                float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain) {
     const Canvas cv{renderer};
     cv.color(ink);
     SDL_RenderClear(renderer);
@@ -293,11 +307,12 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     case Screen::Victory:
     case Screen::Defeat:
         if (battle) {
-            field(*battle,options,lesson,replay,pulse);
+            field(*battle,options,lesson,replay,pulse,lesson>=0 || expedition.crossings<3);
             if (screen!=Screen::Field) banner(screen,*battle,menu,lesson>=0,replay);
         }
         break;
     }
+    if (curtain>0) cv.rect(0,0,width,height,alpha(ink,static_cast<Uint8>(ease(curtain)*166)));
     if (!message.empty()) {
         const float w=textWidth(message,1)+20;
         cv.rect(480-w/2,451,w,20,pane);

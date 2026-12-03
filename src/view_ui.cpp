@@ -218,19 +218,23 @@ void View::chart(const Expedition& run, int selected, float time) {
 
     for (int x=29;x<713;x+=38) cv.line({static_cast<float>(x),78},{static_cast<float>(x),481},alpha(moss,31));
     for (int y=103;y<481;y+=38) cv.line({0,static_cast<float>(y)},{712,static_cast<float>(y)},alpha(moss,31));
-    const auto drawRoute=[&](int from, int to, Color color) {
+    const auto drawRoute=[&](int from, int to, Color color, bool open) {
         const auto a=sites[from].chart, b=sites[to].chart;
         const float distance=length(b-a);
         for (float traveled=15;traveled<distance-17;traveled+=9)
             cv.segment(a+(b-a)*(traveled/distance),a+(b-a)*((traveled+4)/distance),2,color);
+        if (open && distance>35) {
+            const float spot=15+std::fmod(time*30,distance-34);
+            cv.diamond(a+(b-a)*(spot/distance),2,cream);
+        }
     };
     for (const auto& pair : routes) {
         if (sites[pair[0]].region!=region || sites[pair[1]].region!=region) continue;
         const bool active=run.done(pair[0]) && (run.reachable(pair[1]) || run.done(pair[1]));
-        drawRoute(pair[0],pair[1],active ? alpha(teal,142) : alpha(moss,110));
+        drawRoute(pair[0],pair[1],active ? alpha(teal,142) : alpha(moss,110),active && !run.done(pair[1]));
     }
     if (region==sites[lanternNode].region)
-        drawRoute(floodgate,lanternNode,carrying ? warpstoneColor : alpha(run.warpstoneDelivered ? teal : moss,142));
+        drawRoute(floodgate,lanternNode,carrying ? warpstoneColor : alpha(run.warpstoneDelivered ? teal : moss,142),carrying);
     for (int i=0;i<regionCount;i++) {
         const float x=layout::chart.tabX+layout::chart.tabWidth*i;
         const bool available=i<=run.activeRegion();
@@ -251,6 +255,10 @@ void View::chart(const Expedition& run, int selected, float time) {
             cv.disk(point,22+std::sin(time*4)*2,22+std::sin(time*4)*2,alpha(cream,181),false);
             cv.disk(point,24,24,alpha(ink,115),false);
         }
+        if (available && !cleared) {
+            const float pulse=.5f+.5f*std::sin(time*4-i*.38f);
+            cv.disk(point,15+pulse*5,15+pulse*5,alpha(c,static_cast<Uint8>(122-pulse*82)),false);
+        }
         cv.disk(point,14,14,alpha(ink,230));
         cv.disk(point,13,13,available || cleared ? c : rule,false);
         if (lantern) {
@@ -270,14 +278,30 @@ void View::chart(const Expedition& run, int selected, float time) {
             cv.diamond(point,4,c);
         }
         else cv.disk(point,4,4,c);
+        if (cleared && !lantern) {
+            const Vec badge=point+Vec{11,-10};
+            cv.disk(badge,6,6,ink);
+            cv.segment(badge+Vec{-3,0},badge+Vec{-1,2.5f},1.6f,teal);
+            cv.segment(badge+Vec{-1,2.5f},badge+Vec{3.5f,-3},1.6f,teal);
+        }
         const float w=textWidth(site.name,1)+12;
         cv.rect(point.x-w/2,point.y+23,w,14,alpha(ink,214));
         center(cv,point.x,point.y+27,site.name,1,i==selected ? cream : c);
     }
+    if (trail.site!=drakeMarkerSite || time<lastChartDraw) {
+        const bool sameRegion=drakeMarkerSite>=0 && trail.site>=0 && time>=lastChartDraw
+            && sites[drakeMarkerSite].region==sites[trail.site].region;
+        drakeMarkerFrom=sameRegion ? sites[drakeMarkerSite].chart : trail.site>=0 ? sites[trail.site].chart : Vec{};
+        drakeMarkerSince=time;
+        drakeMarkerSite=trail.site;
+    }
+    lastChartDraw=time;
     if (trail.site>=chapter.first && trail.site<=chapter.mapEnd()) {
-        const Vec p=sites[trail.site].chart+Vec{31,-26+std::sin(time*5)*3};
+        const float glide=ease((time-drakeMarkerSince)/.72f);
+        const Vec p=interpolate(drakeMarkerFrom,sites[trail.site].chart,glide)+Vec{31,-26+std::sin(time*5)*3};
+        const float wing=-8+std::sin(time*9)*5;
         const auto color=trail.hunting ? coral : teal;
-        cv.polygon({p,p+Vec{-19,-8},p+Vec{-13,4},p+Vec{0,8},p+Vec{13,4},p+Vec{19,-8}},color);
+        cv.polygon({p,p+Vec{-19,wing},p+Vec{-13,4},p+Vec{0,8},p+Vec{13,4},p+Vec{19,wing}},color);
         cv.diamond(p,4,cream);
     }
     const Vec compass{660,419};
@@ -369,8 +393,8 @@ void View::banner(Screen overlay, const Battle& battle, int menu, bool practice,
     cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
     const bool won=overlay==Screen::Victory;
-    cv.rect(274,147,412,paused ? 271 : 247,pane);
-    cv.frame(274,147,412,paused ? 271 : 247,rule);
+    cv.rect(274,147,412,paused ? 322 : 247,pane);
+    cv.frame(274,147,412,paused ? 322 : 247,rule);
     cv.line({293,164},{667,164},moss);
     const bool recovered=won && !replay && battle.node==finalNode;
     const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED"
@@ -393,7 +417,14 @@ void View::banner(Screen overlay, const Battle& battle, int menu, bool practice,
         center(cv,480,311,summary,1,teal);
         center(cv,480,335,"BEST CHAIN  "+std::to_string(battle.bestChain),1,amber);
     }
-    center(cv,480,paused ? 400 : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
+    if (paused) {
+        center(cv,480,398,"J / X LIGHT   K / Y HEAVY   L / RB GUARD",1,cream);
+        center(cv,480,414,"SPACE / A DODGE   F / B FLARE",1,cream);
+        const char* moves= battle.character==Character::Wizard ? "FROST BOLT   /   LIGHTNING LANCE"
+            : battle.character==Character::Sorceress ? "FLAME FAN   /   FIRE RING" : "FORWARD + HEAVY TO LUNGE";
+        center(cv,480,430,moves,1,teal);
+    }
+    center(cv,480,paused ? 450 : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
 }
 
 void View::settings(const Options& options, int menu) {
