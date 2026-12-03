@@ -136,6 +136,7 @@ void scenery(const Canvas& cv, int theme);
 void atmosphere(const Canvas& cv, float time, int theme);
 const char* enemyName(EnemyType value);
 int playerStyle(Character character);
+int enemyStyle(EnemyType type);
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
 void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth);
 void slash(const Canvas& cv, const Fighter& fighter, bool player);

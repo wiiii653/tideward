@@ -58,6 +58,8 @@ After three crossings, a winged marker appears over an open route on the regiona
 
 Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Weapon trails and spell effects show where an attack lands. Each attack damages an enemy at most once.
 
+Shell chargers commit to longer rushes, reef stalkers circle and retreat, and brine callers summon flood rings. Check the chart for site conditions such as mist, swift patrols, and currents that drift during the warning before locking in place.
+
 The Drake has 240 health. Its frontal scales absorb 55% of ordinary attack damage while it advances or attacks. Heavy blows alone cannot stagger it. Strike its flank, parry for a riposte, or punish its recovery for full damage. Blocking its claws drains stamina quickly. Below half health it moves faster and can follow a pounce with a wide swipe if you stay close.
 
 The Drake can take flight at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the inner circle closes. Land a hit as its claws touch down, then watch for fire as it bounds away.

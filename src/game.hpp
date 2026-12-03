@@ -30,8 +30,9 @@ constexpr std::array medusaPhaseThresholds{.65f,.30f};
 // Lantern is a chart destination with no battle or cleared bit.
 constexpr int lanternNode = nodeCount;
 enum class Kind { Harbor, Skirmish, Relay, Cache, Boss, Gauntlet, Lantern };
-enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake };
+enum class EnemyType { Raker, Bulwark, Wisp, Drowned, Regent, Tideheart, Medusa, Drake, Charger, Stalker, Caller };
 enum class TerrainHazard { None, Flood, Cinders, Current, Gaze, Fire };
+enum class SiteModifier { None, Mist, Swift, DriftingCurrent };
 enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat, Vitality };
 constexpr int baseVitality = 100;
@@ -74,6 +75,7 @@ struct Site {
     std::array<EnemyType, 2> reinforcements{};
     int reinforcementCount = 0;
     TerrainHazard hazard = TerrainHazard::None;
+    SiteModifier modifier = SiteModifier::None;
 };
 
 struct Region {
@@ -175,6 +177,7 @@ struct Enemy {
     float phase = 0;
     int lunges = 0;
     bool pouncing = false;
+    float nextCast = 0;
     DrakeDive dive;
 };
 
@@ -188,6 +191,7 @@ struct Surge {
     TerrainHazard kind = TerrainHazard::Flood;
     bool vertical = false;
     Vec aim{};
+    Vec drift{};
     float gap(Vec point) const;
     bool beam() const { return kind==TerrainHazard::Gaze || kind==TerrainHazard::Fire; }
     float warning() const {

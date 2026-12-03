@@ -1019,11 +1019,27 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedWindup=false, capturedDive=false, capturedLanding=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     bool capturedOverlappingHazards=false;
+    std::array<bool,3> capturedVariants{};
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
             if (!captures.empty()) {
+                constexpr std::array variants{EnemyType::Charger,EnemyType::Stalker,EnemyType::Caller};
+                constexpr std::array variantFrames{"shell-charger.bmp","reef-stalker.bmp","brine-caller.bmp"};
+                for (std::size_t i=0;i<variants.size();++i) {
+                    if (capturedVariants[i]) continue;
+                    const auto ready=std::any_of(battle.enemies.begin(),battle.enemies.end(),[&](const Enemy& enemy) {
+                        return enemy.type==variants[i] && enemy.body.health>0
+                            && (enemy.type==EnemyType::Stalker
+                                || enemy.body.action==Action::Breathe || enemy.body.windup>.4f);
+                    });
+                    if (ready) {
+                        crossing.draw();
+                        if (!frame(variantFrames[i])) return false;
+                        capturedVariants[i]=true;
+                    }
+                }
                 if (battle.node==finalNode && !capturedOverlappingHazards) {
                     const auto incoming=[&](TerrainHazard kind) {
                         return std::any_of(battle.surges.begin(),battle.surges.end(),[&](const Surge& surge) {

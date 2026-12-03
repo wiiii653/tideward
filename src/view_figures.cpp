@@ -3,8 +3,9 @@
 namespace tideward::drawing {
 
 const char* enemyName(EnemyType value) {
-    constexpr std::array<const char*,8> names{
-        "RIFT RAKER", "SHELL BULWARK", "SALT WISP", "DROWNED KEEPER", "IRON REGENT", "THE TIDEHEART", "MEDUSA", "STORM DRAKE"
+    constexpr std::array names{
+        "RIFT RAKER", "SHELL BULWARK", "SALT WISP", "DROWNED KEEPER", "IRON REGENT", "THE TIDEHEART", "MEDUSA", "STORM DRAKE",
+        "SHELL CHARGER", "REEF STALKER", "BRINE CALLER"
     };
     return names[static_cast<int>(value)];
 }
@@ -27,6 +28,9 @@ constexpr std::array<Costume,8> costumes{{
 constexpr int princessStyle=drakeStyle+1;
 constexpr int wizardStyle=wardenStyle+1;
 constexpr int sorceressStyle=wizardStyle+1;
+constexpr int chargerStyle=sorceressStyle+1;
+constexpr int stalkerStyle=chargerStyle+1;
+constexpr int callerStyle=stalkerStyle+1;
 constexpr Costume princessCostume{
     {166,51,85,255}, {65,34,65,255}, {181,147,177,255}, {244,218,217,255}, {255,199,105,255}, 1.10f
 };
@@ -40,9 +44,25 @@ constexpr Costume wizardCostume{
 constexpr Costume sorceressCostume{
     {145,47,63,255}, {65,26,47,255}, {196,117,91,255}, {246,180,140,255}, flameAccent, 1.08f
 };
+constexpr Costume chargerCostume{
+    {111,66,50,255},{57,33,40,255},{163,122,89,255},{229,191,131,255},coral,1.22f
+};
+constexpr Costume stalkerCostume{
+    {68,102,79,255},{34,53,54,255},{111,158,96,255},{187,216,141,255},amber,1.03f
+};
+constexpr Costume callerCostume{
+    {65,80,129,255},{40,37,77,255},{134,135,203,255},{191,208,250,255},warpstoneColor,1.05f
+};
 constexpr std::array playerStyles{0,princessStyle,wizardStyle,sorceressStyle};
 
 int playerStyle(Character character) { return playerStyles[static_cast<std::size_t>(character)]; }
+
+int enemyStyle(EnemyType type) {
+    if (type==EnemyType::Charger) return chargerStyle;
+    if (type==EnemyType::Stalker) return stalkerStyle;
+    if (type==EnemyType::Caller) return callerStyle;
+    return 1+static_cast<int>(type);
+}
 
 struct Pose {
     Vec hand{20,-39};
@@ -409,20 +429,22 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         return;
     }
     const bool princess=style==princessStyle;
-    const bool knight=style==0, raker=style==1, bulwark=style==2, wisp=style==3;
+    const bool charger=style==chargerStyle, stalker=style==stalkerStyle, caller=style==callerStyle;
+    const bool knight=style==0, raker=style==1 || stalker, bulwark=style==2 || charger, wisp=style==3 || caller;
     const bool drowned=style==4, regent=style==5, tideheart=style==6, warden=style==wardenStyle;
     const bool keeper=drowned || tideheart, shell=bulwark || regent || warden, player=knight || princess;
     const bool gorgon=style==7;
     const bool dead=actor.health<=0;
     const bool warning=actor.action==Action::Windup && !dead;
     const float collapse=dead ? ease(actor.fall/.43f) : 0;
-    const auto& c=princess ? princessCostume : warden ? wardenCostume : costumes[style];
+    const auto& c=princess ? princessCostume : warden ? wardenCostume : charger ? chargerCostume
+        : stalker ? stalkerCostume : caller ? callerCostume : costumes[style];
     const float scale=c.scale*size;
     const float front=actor.facing.x<0 ? -1.f : 1.f;
     const float pace=actor.pace*(1-collapse);
     const float stride=pace*std::cos(actor.gait);
     const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
-    const auto p=pose(actor,stride*25,style);
+    const auto p=pose(actor,stride*25,stalker ? 1 : charger ? 2 : caller ? 3 : style);
     const float bounce=-pace*std::abs(std::sin(actor.gait))*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
     const bool rolling=!dead && actor.action==Action::Dodge;
@@ -954,6 +976,12 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
             cv.disk(shield(13*side,1),1.22f*scale,1.22f*scale,rim);
             cv.disk(shield(6*side,11),1.12f*scale,1.12f*scale,rim);
         }
+    }
+    if (!dead && caller && actor.action==Action::Breathe) {
+        const Vec focus=top(p.hand.x,p.hand.y-12);
+        const float pulse=.5f+.5f*std::sin(actor.timer*34);
+        cv.disk(focus,11+pulse*5,11+pulse*5,alpha(c.accent,155),false);
+        cv.diamond(focus,5+pulse*3,c.edge);
     }
     if (!dead) slash(cv,actor,player);
     if (warning) attackCrest(cv,top(0,keeper || shell || gorgon ? -116.f : -101.f),actor.windup);

@@ -340,6 +340,10 @@ void View::chart(const Expedition& run, int selected, float time) {
         text(cv,{756,248},std::string(key->name)+(run.done(selected) ? " FOUND" : " HERE"),1,color);
     }
     if (hunted) text(cv,{730,266},"DRAKE BOUNTY +3 SALVAGE",1,coral);
+    else if (site.modifier!=SiteModifier::None) {
+        constexpr std::array modifiers{"","LOW VISIBILITY","SWIFT PATROL","DRIFTING CURRENT"};
+        text(cv,{730,266},modifiers[static_cast<std::size_t>(site.modifier)],1,teal);
+    }
     paragraph(cv,{730,280},lantern && run.warpstoneDelivered ? "QUEST COMPLETE" : site.reward,34,amber,1);
     cv.line({730,298},{941,298},rule);
     text(cv,{730,310},"VITALITY",1,cream);

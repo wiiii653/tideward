@@ -39,7 +39,7 @@ struct Traits {
     float health, speed, reach, damage, windup, recovery;
 };
 
-constexpr std::array<Traits, 8> traits{{
+constexpr std::array<Traits, 11> traits{{
     {42, 128, 62, 12, .43f, .52f},
     {72, 81, 93, 21, .68f, .69f},
     {38, 110, 82, 13, .52f, .53f},
@@ -48,6 +48,9 @@ constexpr std::array<Traits, 8> traits{{
     {202, 124, 101, 28, .58f, .58f},
     {420, 131, 118, 37, .57f, .53f},
     {240, 125, 102, 27, .62f, .64f},
+    {67, 87, 81, 19, .62f, .82f},
+    {40, 137, 64, 13, .43f, .57f},
+    {40, 99, 69, 12, .53f, .60f},
 }};
 
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
@@ -68,8 +71,8 @@ const std::array<Site, nodeCount+1> sites{{
     {"COPPER STORE", "A pair of rakers guard the coast's sealed storehouse.", "+4 SALVAGE / +2 FLARES", Kind::Cache, {571, 413}, {E::Raker, E::Raker}, 2, 1},
     {"THE FLOODGATE", "The Drowned Keeper waits at the foot of the beacon.", "OPEN THE ASHEN REACH", Kind::Boss,
      {626, 223}, {E::Drowned, none}, 1, 3, 0, {}, 0, TerrainHazard::Flood},
-    {"KILN ROAD", "The beacon reveals the old forge road. Its sentries still patrol.", "+2 SALVAGE", Kind::Skirmish,
-     {145,166}, {E::Raker,E::Bulwark}, 2, 5, 1},
+    {"KILN ROAD", "A shield charger commits to a long rush. Dodge across its path.", "+2 SALVAGE", Kind::Skirmish,
+     {145,166}, {E::Raker,E::Charger}, 2, 5, 1},
     {"ASH JETTY", "Follow the mooring bells through the ash. The jetty takes you inland.", "+2 SALVAGE", Kind::Skirmish,
      {111,287}, {E::Raker,E::Wisp}, 2, 5, 1},
     {"QUENCHWORKS", "A sentinel stands over the drainage gate. The glass road lies beyond.", "+2 SALVAGE", Kind::Skirmish,
@@ -80,8 +83,8 @@ const std::array<Site, nodeCount+1> sites{{
      {319,271}, {E::Raker,E::Wisp}, 2, 5, 1, {}, 0, TerrainHazard::Cinders},
     {"GLASS FOUNDRY", "A forge seal survives in the casting hall. The heat throws off embers.", "FORGE SEAL / +2 SALVAGE", Kind::Relay,
      {373,367}, {E::Bulwark,E::Raker}, 2, 6, 1, {}, 0, TerrainHazard::Cinders},
-    {"COAL BUNKER", "The forge workers left supplies in the coal bunker.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
-     {252,436}, {E::Raker,E::Raker}, 2, 6, 1},
+    {"COAL BUNKER", "A swift patrol guards the forge workers' supplies.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
+     {252,436}, {E::Stalker,E::Raker}, 2, 6, 1, {}, 0, TerrainHazard::None, SiteModifier::Swift},
     {"CRACKED SLUICE", "Two seals unbar the sluice. Hold it against both shifts of the watch.", "OPEN THE REGENT'S FORGE", Kind::Gauntlet,
      {503,259}, {E::Bulwark,none}, 1, 5, 1, {E::Raker,E::Wisp}, 2, TerrainHazard::Cinders},
     {"IRON REGENT", "The forgemaster braces during its swing. Watch for the embers.", "OPEN THE DEEP", Kind::Boss,
@@ -90,12 +93,12 @@ const std::array<Site, nodeCount+1> sites{{
      {137,158}, {E::Wisp,E::Raker}, 2, 7, 2},
     {"BLACKWATER LOCKS", "The lock keepers still stand where the river fell silent.", "+2 SALVAGE", Kind::Skirmish,
      {110,276}, {E::Bulwark,E::Raker}, 2, 7, 2},
-    {"ROOT CATHEDRAL", "Roots hold the drowned cathedral together. Wisps move through the nave.", "+2 SALVAGE", Kind::Skirmish,
-     {151,390}, {E::Wisp,E::Wisp}, 2, 7, 2},
+    {"ROOT CATHEDRAL", "A brine caller raises flood rings from the water beneath the nave.", "+2 SALVAGE", Kind::Skirmish,
+     {151,390}, {E::Caller,E::Wisp}, 2, 7, 2, {}, 0, TerrainHazard::None, SiteModifier::Mist},
     {"LAST BELL", "The bell still answers a recovered anchor. Clear both guards to take it.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
      {336,151}, {E::Raker,E::Bulwark}, 2, 7, 2, {E::Wisp,none}, 1},
-    {"SUNKEN COURT", "Take an anchor from the empty throne. Currents sweep across the court.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
-     {334,273}, {E::Bulwark,E::Wisp}, 2, 8, 2, {}, 0, TerrainHazard::Current},
+    {"SUNKEN COURT", "The current lanes drift as they charge, then lock before impact.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
+     {334,273}, {E::Bulwark,E::Caller}, 2, 8, 2, {}, 0, TerrainHazard::Current, SiteModifier::DriftingCurrent},
     {"DROWNED WARD", "An anchor hangs from the ward gate. Watch for the current across the floor.", "TIDE ANCHOR / +2 SALVAGE", Kind::Relay,
      {372,370}, {E::Raker,E::Bulwark}, 2, 7, 2, {}, 0, TerrainHazard::Current},
     {"PILGRIM HOLD", "A patrol guards the pilgrims' sunken supplies.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
@@ -106,14 +109,14 @@ const std::array<Site, nodeCount+1> sites{{
      {643,186}, {E::Tideheart,none}, 1, 8, 2, {}, 0, TerrainHazard::Current},
     {"MARBLE QUAY", "Armored sentries guard the landing where sailors turned to stone.", "+2 SALVAGE", Kind::Skirmish,
      {138,158}, {E::Bulwark,E::Raker}, 2, 9, 3},
-    {"SERPENT TERRACE", "Follow the lower stair past the wisps to reach a mirror shard.", "+2 SALVAGE", Kind::Skirmish,
-     {104,276}, {E::Wisp,E::Raker}, 2, 9, 3},
+    {"SERPENT TERRACE", "A reef stalker circles the lower stair and retreats after it strikes.", "+2 SALVAGE", Kind::Skirmish,
+     {104,276}, {E::Wisp,E::Stalker}, 2, 9, 3},
     {"OSSUARY ROAD", "A patrol waits below the stairs between the empty plinths.", "+2 SALVAGE", Kind::Skirmish,
      {158,389}, {E::Raker,E::Bulwark}, 2, 9, 3},
     {"SUN MIRROR", "A shard catches the light on the upper stair. Clear both guards.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
-     {338,145}, {E::Bulwark,E::Wisp}, 2, 9, 3, {E::Raker,none}, 1},
+     {338,145}, {E::Charger,E::Wisp}, 2, 9, 3, {E::Stalker,none}, 1},
     {"VENOM GARDEN", "A shard lies among the statues. Keep clear of the marked floor.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
-     {332,267}, {E::Raker,E::Wisp}, 2, 9, 3, {},0,TerrainHazard::Current},
+     {332,267}, {E::Stalker,E::Caller}, 2, 9, 3, {},0,TerrainHazard::Current},
     {"SHARD GALLERY", "Carry a shard out of the hall before the patrol closes in.", "MIRROR SHARD / +2 SALVAGE", Kind::Relay,
      {366,371}, {E::Raker,E::Bulwark}, 2, 9, 3, {},0,TerrainHazard::Cinders},
     {"VOTIVE STORE", "A patrol guards the offerings left by the city's people.", "+4 SALVAGE / +2 FLARES", Kind::Cache,
@@ -452,6 +455,7 @@ void Battle::deploy(const std::array<EnemyType,2>& lineup, int count) {
         enemy.body.health = enemy.body.maxHealth = rules(enemy.type).health;
         if (node==mirrorWarden && enemy.type==E::Regent) enemy.body.health=enemy.body.maxHealth=221;
         enemy.phase = i * 2.1f;
+        enemy.nextCast=time+1.1f+i*.65f;
         enemies.push_back(enemy);
     }
 }
@@ -564,7 +568,7 @@ void Battle::strike(const Attack& attack) {
             if (distance>attack.reach || (attack.cone>-1 && distance>.01f && dot(offset,player.aim)<attack.cone*distance))
                 continue;
         }
-        const bool armored = enemy.type==E::Bulwark || enemy.type==E::Regent;
+        const bool armored = enemy.type==E::Bulwark || enemy.type==E::Regent || enemy.type==E::Charger;
         const bool shell = armored && (target.action == Action::Idle || target.action == Action::Windup)
             && dot(unit(player.position-target.position),target.facing)>.05f;
         const bool drake=enemy.type==E::Drake;
@@ -577,14 +581,15 @@ void Battle::strike(const Attack& attack) {
         target.health = std::max(0.f, target.health - (deflected ? damage * .45f : damage));
         target.flash = .16f;
         const Debris kind = character==Character::Sorceress ? Debris::Spark
-            : character==Character::Wizard || enemy.type==E::Wisp ? Debris::Brine
+            : character==Character::Wizard || enemy.type==E::Wisp || enemy.type==E::Caller ? Debris::Brine
             : scales || (shell && !heavy) ? Debris::Shell : Debris::Blood;
         if (kind == Debris::Blood) player.stainedBlade = true;
         impact(target, unit(offset), heavy || charged, kind);
         if (shell && heavy) spray(Debris::Shell, target.position, unit(offset), 48, 9);
         const bool braced = (enemy.type == E::Regent && target.action == Action::Windup)
             || (enemy.type==E::Medusa && target.action!=Action::Recover);
-        const bool interrupt = player.action==Action::Crosscut && (enemy.type==E::Raker || enemy.type==E::Wisp);
+        const bool interrupt = player.action==Action::Crosscut
+            && (enemy.type==E::Raker || enemy.type==E::Stalker || enemy.type==E::Wisp || enemy.type==E::Caller);
         const bool stagger=charged || (!drake && ((heavy && !braced) || interrupt || target.action==Action::Recover));
         if (target.health<=0 || (target.action!=Action::Landed && stagger)) {
             action(target, Action::Stagger);
@@ -770,7 +775,8 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     const Vec forward = unit(offset);
     const bool boss = enemy.type == E::Drowned || enemy.type == E::Regent || enemy.type == E::Tideheart
         || enemy.type==E::Medusa;
-    const bool raker=enemy.type==E::Raker, bulwark=enemy.type==E::Bulwark, wisp=enemy.type==E::Wisp;
+    const bool charger=enemy.type==E::Charger, stalker=enemy.type==E::Stalker, caller=enemy.type==E::Caller;
+    const bool raker=enemy.type==E::Raker, bulwark=enemy.type==E::Bulwark, wisp=enemy.type==E::Wisp || caller;
     const bool drake=enemy.type==E::Drake;
     const bool enraged = (boss || drake) && body.health < body.maxHealth * (drake ? .5f : .48f);
     if (drake && !airborne(body.action) && body.action!=Action::Landed && enemy.dive.count<2
@@ -812,6 +818,14 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         if (body.timer>=DrakeDive::recovery) action(body,Action::Idle);
         break;
     case Action::Idle: {
+        if (caller && range>=84 && range<315 && time>=enemy.nextCast) {
+            body.facing=forward;
+            action(body,Action::Breathe);
+            enemy.nextCast=time+3.4f;
+            surges.push_back({player.position,0,45.f,TerrainHazard::Flood});
+            events.push_back(Event::FloodWarning);
+            break;
+        }
         if (drake && time>=nextSurge) {
             body.aim=range>.1f ? forward : length(body.facing)>.1f ? body.facing : Vec{-1,0};
             body.facing=body.aim;
@@ -822,18 +836,21 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             break;
         }
         body.facing = forward;
-        const bool pounce=(raker || drake) && enemy.lunges%2==0;
-        if (range <= stats.reach*.84f+(pounce ? 43 : 0) && body.timer > .21f+enemy.phase*.065f) {
+        const bool pounce=(raker || drake || charger) && enemy.lunges%2==0;
+        const float rush=charger ? 84.f : 53.f;
+        if (range <= stats.reach*.84f+(pounce ? rush-10 : 0) && body.timer > .21f+enemy.phase*.065f) {
             enemy.pouncing=pounce;
             body.aim = forward;
             body.windup = 0;
-            body.warningReach=stats.reach+(pounce ? 53.f : boss ? 25.f : 17.f);
+            body.warningReach=stats.reach+(pounce ? rush : boss ? 25.f : 17.f);
             body.warningCone=bulwark ? -.15f : boss ? .1f : pounce ? .68f : .38f;
             action(body, Action::Windup);
             events.push_back(Event::Warning);
         } else if (range > stats.reach * .61f) {
-            const float sidestep=std::sin(time*(raker ? 3.8f : 2.f)+enemy.phase)*(wisp ? .85f : bulwark ? .10f : .42f);
-            body.position = arena(body.position + rotate(forward, sidestep) * (stats.speed * (enraged ? 1.25f : 1.f) * dt));
+            const float sidestep=std::sin(time*(raker || stalker ? 3.8f : 2.f)+enemy.phase)
+                *(stalker ? 1.02f : wisp ? .85f : bulwark ? .10f : .42f);
+            const float pace=sites[node].modifier==SiteModifier::Swift && fightingSite() ? 1.18f : 1.f;
+            body.position = arena(body.position + rotate(forward, sidestep) * (stats.speed * pace * (enraged ? 1.25f : 1.f) * dt));
         }
         break;
     }
@@ -843,7 +860,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         body.windup=std::min(1.f,body.timer/windup);
         if (body.windup >= 1.f) {
             action(body, Action::Strike);
-            const float advance=enemy.pouncing ? 53.f : boss ? 25.f : 17.f;
+            const float advance=enemy.pouncing ? (charger ? 84.f : 53.f) : boss ? 25.f : 17.f;
             const float room=std::max(0.f,dot(offset,body.aim)-24.f);
             body.position=arena(body.position+body.aim*std::min(advance,room));
             ++enemy.lunges;
@@ -867,11 +884,11 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         } else action(body,Action::Recover);
         break;
     case Action::Breathe:
-        if (body.timer>=Surge::fireWarning+Surge::afterglow) action(body,Action::Recover);
+        if (body.timer>=(caller ? .54f : Surge::fireWarning+Surge::afterglow)) action(body,Action::Recover);
         break;
     case Action::Recover:
-        if (wisp && range<147)
-            body.position=arena(body.position-forward*(dt*63.f));
+        if ((wisp || stalker) && range<147)
+            body.position=arena(body.position-forward*(dt*(stalker ? 102.f : 63.f)));
         if (body.timer >= stats.recovery) action(body, Action::Idle);
         break;
     case Action::Stagger:
@@ -922,6 +939,9 @@ void Battle::updateSurges(float dt) {
             }
         } else if (kind == TerrainHazard::Current) {
             surges.push_back({player.position, 0, 42.f, kind, alternateHazard});
+            if (site.modifier==SiteModifier::DriftingCurrent)
+                surges.back().drift=alternateHazard ? Vec{player.position.x<480 ? 108.f : -108.f,0}
+                    : Vec{0,player.position.y<348 ? 81.f : -81.f};
             if (node == tideheart && enemies.back().body.health < enemies.back().body.maxHealth * .48f) {
                 surges.push_back({player.position, -.40f, 31.f, kind, !alternateHazard});
             }
@@ -937,6 +957,11 @@ void Battle::updateSurges(float dt) {
     for (auto& surge : surges) {
         if (surge.kind==TerrainHazard::Fire && !breathing) continue;
         surge.age += dt;
+        if (surge.kind==TerrainHazard::Current && site.modifier==SiteModifier::DriftingCurrent) {
+            const float lock=surge.warning()-.32f;
+            const float travel=std::clamp(surge.age,0.f,lock)-std::clamp(surge.age-dt,0.f,lock);
+            surge.position+=surge.drift*travel;
+        }
         const float warning = surge.warning();
         if (surge.age<warning || surge.age-dt>=warning) continue;
         if (surge.kind==TerrainHazard::Fire) events.push_back(Event::DrakeFire);
@@ -1250,7 +1275,44 @@ static bool testCasters(const std::filesystem::path& path) {
     return true;
 }
 
+static bool testVariants() {
+    constexpr float step=1.f/120;
+    Battle kiln(9,{});
+    auto& charger=kiln.enemies[1].body;
+    charger.position=kiln.player.position+Vec{132,0};
+    charger.timer=1;
+    kiln.update(step,{});
+    if (charger.action!=Action::Windup || charger.warningReach<155) return false;
+
+    Battle cathedral(20,{});
+    auto& caller=cathedral.enemies.front();
+    caller.body.position=cathedral.player.position+Vec{190,0};
+    caller.nextCast=0;
+    cathedral.update(step,{});
+    if (caller.body.action!=Action::Breathe || cathedral.surges.size()!=1
+        || cathedral.surges.front().kind!=TerrainHazard::Flood) return false;
+
+    Battle terrace(28,{});
+    auto& stalker=terrace.enemies[1].body;
+    stalker.position=terrace.player.position+Vec{100,0};
+    stalker.action=Action::Recover;
+    terrace.update(step,{});
+    if (stalker.position.x<375.7f) return false;
+
+    Battle court(22,{});
+    for (auto& enemy : court.enemies) enemy.body.action=Action::Dodge;
+    court.time=5.2f;
+    court.update(step,{});
+    if (court.surges.size()!=1 || court.surges.front().drift.y==0) return false;
+    const float start=court.surges.front().position.y;
+    for (int i=0;i<80;i++) court.update(step,{});
+    const float locked=court.surges.front().position.y;
+    for (int i=0;i<22;i++) court.update(step,{});
+    return std::abs(locked-start)>40 && std::abs(court.surges.front().position.y-locked)<.01f;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
+    if (!testVariants()) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

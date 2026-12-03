@@ -82,6 +82,15 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     const int theme=sites[battle.node].theme;
     scenery(cv,theme);
     atmosphere(cv,battle.time,theme);
+    if (sites[battle.node].modifier==SiteModifier::Mist && battle.fightingSite()) {
+        for (int i=0;i<7;++i) {
+            const float x=-180+std::fmod(i*173.f+battle.time*(11+i),1320.f);
+            const float y=242+i*19.f;
+            const Vec near{x,y}, far{x+210,y+3}, crest{x+86,y-12};
+            cv.facet(near,far,crest,alpha(currentBlue,0),alpha(currentBlue,0),alpha(currentBlue,56));
+            cv.facet(near,far,crest+Vec{8,28},alpha(currentBlue,0),alpha(currentBlue,0),alpha(currentBlue,37));
+        }
+    }
     for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
@@ -137,7 +146,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     layers.reserve(1 + battle.enemies.size());
     for (const auto& enemy : battle.enemies) {
         const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
-            ? wardenStyle : 1+static_cast<int>(enemy.type);
+            ? wardenStyle : enemyStyle(enemy.type);
         layers.push_back({&enemy.body,style});
     }
     std::sort(layers.begin(),layers.end(),[](const Layer& a,const Layer& b) {
