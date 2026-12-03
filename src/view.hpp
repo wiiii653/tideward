@@ -12,13 +12,13 @@ namespace tideward {
 constexpr int width = 960;
 constexpr int height = 540;
 
-enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings };
+enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings, Bindings };
 enum class SaveIssue { None, Unreadable, BackupFailed, WriteFailed };
 constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 constexpr int firstChartTexture = 11;
-enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, Back, Count };
+enum class Setting { Music, Effects, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, Bindings, Back, Count };
 
 class View {
 public:
@@ -32,7 +32,7 @@ public:
     bool vsyncEnabled() const;
     void draw(Screen screen, const Expedition& expedition, int selected, int menu,
               bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
-              float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0);
+              float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain=0, bool awaitingBinding=false);
 
 private:
     SDL_Renderer* renderer;
@@ -44,8 +44,9 @@ private:
     void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time);
     void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls);
-    void banner(Screen overlay, const Battle& battle, int menu, bool practice, bool replay);
+    void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu);
+    void bindings(const Options& options, int menu, bool awaitingBinding);
     void chapter(int region);
     void ending(const Expedition& expedition);
 };

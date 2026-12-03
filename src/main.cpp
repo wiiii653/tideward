@@ -1,4 +1,5 @@
 #include "game.hpp"
+#include "input_bindings.hpp"
 #include "sound.hpp"
 #include "view.hpp"
 
@@ -15,6 +16,7 @@
 #include <limits>
 #include <memory>
 #include <string>
+#include <utility>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -81,6 +83,9 @@ public:
     void draw();
     void toggleFullscreen();
     void requestQuit();
+    bool bindKey(SDL_Scancode scan);
+    bool bindButton(SDL_GameControllerButton button);
+    const Options& preferences() const { return options; }
     const Battle* encounter() const { return battle.get(); }
     bool running = true;
     Screen screen = Screen::Title;
@@ -95,7 +100,7 @@ private:
     Screen settingsReturn = Screen::Title;
     Expedition expedition;
     std::unique_ptr<Battle> battle;
-    bool hasExpedition = false, choosingTraining = false, replay = false;
+    bool hasExpedition = false, choosingTraining = false, replay = false, awaitingBinding = false;
     Confirmation confirmation = Confirmation::None;
     SaveIssue saveIssue = SaveIssue::None;
     int selected = 1, menu = 0, lesson = -1;
@@ -124,6 +129,7 @@ void Game::setScreen(Screen next) {
         || next==Screen::Victory || next==Screen::Defeat) curtain=.24f;
     screen=next;
     menu=0;
+    awaitingBinding=false;
     actions={};
     sound.intensity(next==Screen::Field,battle ? sites[battle->node].region : 0,
                     battle && battle->medusaPhase==3);
@@ -189,6 +195,9 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::AccessibleColors:
         options.accessibleColors=amount>0;
         break;
+    case Setting::Bindings:
+        setScreen(Screen::Bindings);
+        return;
     case Setting::Back:
         setScreen(settingsReturn);
         return;
@@ -326,6 +335,7 @@ void Game::changeMenu(int offset) {
     const int size=screen==Screen::Title ? (hasExpedition ? 5 : 4)
         : screen==Screen::CharacterSelect ? static_cast<int>(playableCharacters.size())
         : screen==Screen::Settings ? static_cast<int>(Setting::Count)
+        : screen==Screen::Bindings ? static_cast<int>(bindingCount)+2
         : screen==Screen::Paused ? 3 : screen==Screen::Victory ? 1 : 2;
     if (size>1) {
         menu=(menu+offset+size)%size;
@@ -437,6 +447,16 @@ void Game::advance() {
         else if (menu==static_cast<int>(Setting::AccessibleColors)) changeSetting(Setting::AccessibleColors,options.accessibleColors ? -1 : 1);
         else changeSetting(static_cast<Setting>(menu),1);
         break;
+    case Screen::Bindings:
+        if (menu==static_cast<int>(bindingCount)+1) {
+            setScreen(Screen::Settings);
+            menu=static_cast<int>(Setting::Bindings);
+        } else if (menu==static_cast<int>(bindingCount)) {
+            options.keys={};
+            options.buttons={};
+            persistOptions();
+        } else awaitingBinding=true;
+        break;
     case Screen::Field:
         break;
     }
@@ -457,7 +477,13 @@ void Game::key(Key key) {
         return;
     }
     if (key==Key::Back) {
-        if (screen==Screen::Settings) setScreen(settingsReturn);
+        if (screen==Screen::Bindings) {
+            if (awaitingBinding) awaitingBinding=false;
+            else {
+                setScreen(Screen::Settings);
+                menu=static_cast<int>(Setting::Bindings);
+            }
+        } else if (screen==Screen::Settings) setScreen(settingsReturn);
         else if (screen==Screen::Field) setScreen(Screen::Paused);
         else if (screen==Screen::Paused) setScreen(Screen::Field);
         else if (screen==Screen::Chart || screen==Screen::Ending || screen==Screen::CharacterSelect) setScreen(Screen::Title);
@@ -477,7 +503,7 @@ void Game::key(Key key) {
         return;
     }
     if (screen==Screen::Settings && (key==Key::Left || key==Key::Right)) {
-        if (menu!=static_cast<int>(Setting::Back))
+        if (menu<static_cast<int>(Setting::Bindings))
             changeSetting(static_cast<Setting>(menu),key==Key::Left ? -1 : 1);
         return;
     }
@@ -555,6 +581,13 @@ void Game::click(Vec p) {
             if (i==static_cast<int>(Setting::Music) || i==static_cast<int>(Setting::Effects))
                 changeSetting(static_cast<Setting>(i),p.x<627 ? -1 : 1);
             else advance();
+            return;
+        }
+    } else if (screen==Screen::Bindings && !awaitingBinding) {
+        for (int i=0;i<static_cast<int>(bindingCount)+2;i++) {
+            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,layout::settings.rowHeight)) continue;
+            menu=i;
+            advance();
             return;
         }
     } else if (screen==Screen::Chart) {
@@ -644,10 +677,72 @@ void Game::update(Input input) {
 
 void Game::draw() {
     view.draw(screen,expedition,selected,menu,hasExpedition,battle.get(),options,lesson,replay,time,pulse,
-              noticeTime>0 ? notice : "",saveIssue,window ? curtain/.24f : 0);
+              noticeTime>0 ? notice : "",saveIssue,window ? curtain/.24f : 0,awaitingBinding);
 }
 
-void keyboard(Game& game, SDL_Keycode key) {
+bool Game::bindKey(SDL_Scancode scan) {
+    if (!awaitingBinding) return false;
+    if (scan==SDL_SCANCODE_ESCAPE) {
+        awaitingBinding=false;
+        return true;
+    }
+    const bool usable=(scan>=SDL_SCANCODE_A && scan<=SDL_SCANCODE_0)
+        || (scan>=SDL_SCANCODE_F1 && scan<=SDL_SCANCODE_F12 && scan!=SDL_SCANCODE_F5 && scan!=SDL_SCANCODE_F11)
+        || scan==SDL_SCANCODE_SPACE || scan==SDL_SCANCODE_LSHIFT || scan==SDL_SCANCODE_RSHIFT;
+    if (!usable) {
+        say("CHOOSE A LETTER, NUMBER, SHIFT, SPACE OR FUNCTION KEY");
+        return true;
+    }
+    const auto selected=static_cast<std::size_t>(menu);
+    const auto old=boundKey(options,static_cast<Binding>(menu));
+    for (std::size_t i=0;i<bindingCount;i++)
+        if (i!=selected && boundKey(options,static_cast<Binding>(i))==scan) options.keys[i]=old;
+    options.keys[selected]=scan;
+    awaitingBinding=false;
+    sound.play(Event::Select);
+    persistOptions();
+    return true;
+}
+
+bool Game::bindButton(SDL_GameControllerButton button) {
+    if (!awaitingBinding) return false;
+    if (button==SDL_CONTROLLER_BUTTON_START) {
+        awaitingBinding=false;
+        return true;
+    }
+    const bool actionButton=button==SDL_CONTROLLER_BUTTON_A || button==SDL_CONTROLLER_BUTTON_B
+        || button==SDL_CONTROLLER_BUTTON_X || button==SDL_CONTROLLER_BUTTON_Y
+        || button==SDL_CONTROLLER_BUTTON_LEFTSHOULDER || button==SDL_CONTROLLER_BUTTON_RIGHTSHOULDER
+        || button==SDL_CONTROLLER_BUTTON_LEFTSTICK || button==SDL_CONTROLLER_BUTTON_RIGHTSTICK
+        || button==SDL_CONTROLLER_BUTTON_BACK;
+    const auto selected=static_cast<std::size_t>(menu);
+    if (!actionButton || selected>=padBindingCount) {
+        say(selected>=padBindingCount ? "MOVEMENT USES THE STICK AND D-PAD" : "CHOOSE A FACE, SHOULDER OR STICK BUTTON");
+        return true;
+    }
+    const auto old=boundButton(options,static_cast<Binding>(menu));
+    for (std::size_t i=0;i<padBindingCount;i++)
+        if (i!=selected && boundButton(options,static_cast<Binding>(i))==button) options.buttons[i]=old+1;
+    options.buttons[selected]=button+1;
+    awaitingBinding=false;
+    sound.play(Event::Select);
+    persistOptions();
+    return true;
+}
+
+constexpr std::array combatKeys{
+    std::pair{Binding::Light,Key::Light},std::pair{Binding::Heavy,Key::Heavy},
+    std::pair{Binding::Dodge,Key::Dodge},std::pair{Binding::Flare,Key::Flare}
+};
+
+void keyboard(Game& game, SDL_Keycode key, SDL_Scancode scan=SDL_SCANCODE_UNKNOWN) {
+    if (scan==SDL_SCANCODE_UNKNOWN) scan=SDL_GetScancodeFromKey(key);
+    if (game.bindKey(scan)) return;
+    if (game.screen==Screen::Field && key!=SDLK_ESCAPE && key!=SDLK_F5) {
+        for (const auto& [binding,action] : combatKeys)
+            if (scan==boundKey(game.preferences(),binding)) game.key(action);
+        return;
+    }
     switch (key) {
     case SDLK_UP: case SDLK_w: game.key(Key::Up); break;
     case SDLK_DOWN: case SDLK_s: game.key(Key::Down); break;
@@ -662,16 +757,24 @@ void keyboard(Game& game, SDL_Keycode key) {
     case SDLK_i: game.key(Key::Coat); break;
     case SDLK_v: game.key(Key::Fortify); break;
     case SDLK_t: game.key(Key::Technique); break;
-    case SDLK_j: game.key(Key::Light); break;
-    case SDLK_k: game.key(Key::Heavy); break;
-    case SDLK_SPACE: game.key(Key::Dodge); break;
-    case SDLK_f: game.key(Key::Flare); break;
     case SDLK_F5: game.key(Key::RetrySave); break;
     default: break;
     }
 }
 
 void controller(Game& game, Uint8 button) {
+    const auto pressed=static_cast<SDL_GameControllerButton>(button);
+    if (game.bindButton(pressed)) return;
+    if (game.screen==Screen::Field && pressed!=SDL_CONTROLLER_BUTTON_START) {
+        for (const auto& [binding,action] : combatKeys) {
+            if (pressed!=boundButton(game.preferences(),binding)) continue;
+            game.key(action);
+            return;
+        }
+        if (pressed==SDL_CONTROLLER_BUTTON_LEFTSTICK && pressed!=boundButton(game.preferences(),Binding::Guard))
+            game.key(Key::RetrySave);
+        return;
+    }
     switch (button) {
     case SDL_CONTROLLER_BUTTON_DPAD_UP: game.key(Key::Up); break;
     case SDL_CONTROLLER_BUTTON_DPAD_DOWN: game.key(Key::Down); break;
@@ -693,12 +796,14 @@ void controller(Game& game, Uint8 button) {
     }
 }
 
-Input pollInput(SDL_GameController* pad) {
+Input pollInput(const Options& options, SDL_GameController* pad) {
     const auto* keys=SDL_GetKeyboardState(nullptr);
     Input input;
-    input.move={static_cast<float>((keys[SDL_SCANCODE_D] || keys[SDL_SCANCODE_RIGHT])-(keys[SDL_SCANCODE_A] || keys[SDL_SCANCODE_LEFT])),
-                static_cast<float>((keys[SDL_SCANCODE_S] || keys[SDL_SCANCODE_DOWN])-(keys[SDL_SCANCODE_W] || keys[SDL_SCANCODE_UP]))};
-    input.guard=keys[SDL_SCANCODE_L];
+    input.move={static_cast<float>((keys[boundKey(options,Binding::Right)] || keys[SDL_SCANCODE_RIGHT])
+                                  -(keys[boundKey(options,Binding::Left)] || keys[SDL_SCANCODE_LEFT])),
+                static_cast<float>((keys[boundKey(options,Binding::Down)] || keys[SDL_SCANCODE_DOWN])
+                                  -(keys[boundKey(options,Binding::Up)] || keys[SDL_SCANCODE_UP]))};
+    input.guard=keys[boundKey(options,Binding::Guard)];
     if (!pad) return input;
     Vec stick{SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_LEFTX)/32768.f,
               SDL_GameControllerGetAxis(pad,SDL_CONTROLLER_AXIS_LEFTY)/32768.f};
@@ -706,7 +811,7 @@ Input pollInput(SDL_GameController* pad) {
     const auto held=[pad](SDL_GameControllerButton button) { return SDL_GameControllerGetButton(pad,button)!=0; };
     input.move+={static_cast<float>(held(SDL_CONTROLLER_BUTTON_DPAD_RIGHT)-held(SDL_CONTROLLER_BUTTON_DPAD_LEFT)),
                  static_cast<float>(held(SDL_CONTROLLER_BUTTON_DPAD_DOWN)-held(SDL_CONTROLLER_BUTTON_DPAD_UP))};
-    input.guard=input.guard || held(SDL_CONTROLLER_BUTTON_RIGHTSHOULDER);
+    input.guard=input.guard || held(boundButton(options,Binding::Guard));
     return input;
 }
 
@@ -958,11 +1063,34 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.draw();
     if (!frame("options.bmp")) return false;
     game.key(Key::Confirm);
+    game.click({270,layout::settings.rowY+static_cast<int>(Setting::Bindings)*layout::settings.rowPitch+13});
+    if (game.screen!=Screen::Bindings) return false;
+    game.key(Key::Confirm);
+    keyboard(game,SDLK_z,SDL_SCANCODE_Z);
+    game.key(Key::Confirm);
+    controller(game,SDL_CONTROLLER_BUTTON_Y);
+    if (!load(folder.path/"settings.dat",persisted) || boundKey(persisted,Binding::Light)!=SDL_SCANCODE_Z
+        || boundButton(persisted,Binding::Light)!=SDL_CONTROLLER_BUTTON_Y
+        || boundButton(persisted,Binding::Heavy)!=SDL_CONTROLLER_BUTTON_X) return false;
+    game.draw();
+    if (!frame("control-remap.bmp")) return false;
+    game.key(Key::Back);
     game.key(Key::Back);
     game.click({65,layout::title.menuY+layout::title.menuPitch+16});
     if (game.screen!=Screen::CharacterSelect) return false;
     keyboard(game,SDLK_RETURN);
     if (game.screen!=Screen::Field || game.encounter()->character!=Character::Knight) return false;
+    keyboard(game,SDLK_j,SDL_SCANCODE_J);
+    game.update({});
+    if (game.encounter()->player.action!=Action::Idle) return false;
+    keyboard(game,SDLK_z,SDL_SCANCODE_Z);
+    game.update({});
+    if (game.encounter()->player.action!=Action::Light) return false;
+    for (int i=0;i<60 && game.encounter()->player.action!=Action::Idle;++i) game.update({});
+    controller(game,SDL_CONTROLLER_BUTTON_Y);
+    game.update({});
+    if (game.encounter()->player.action!=Action::Light) return false;
+    for (int i=0;i<60 && game.encounter()->player.action!=Action::Idle;++i) game.update({});
     game.draw();
     if (!frame("training.bmp")) return false;
     Input guard;
@@ -1469,7 +1597,7 @@ static int runApp(int argc, char** argv) {
                 if (event.key.repeat) break;
                 if (event.key.keysym.sym==SDLK_F11 || (event.key.keysym.sym==SDLK_RETURN && (event.key.keysym.mod & KMOD_ALT))) {
                     game.toggleFullscreen();
-                } else keyboard(game,event.key.keysym.sym);
+                } else keyboard(game,event.key.keysym.sym,event.key.keysym.scancode);
                 break;
             case SDL_MOUSEBUTTONDOWN:
                 if (event.button.button==SDL_BUTTON_LEFT) {
@@ -1506,7 +1634,7 @@ static int runApp(int argc, char** argv) {
         const auto now=SDL_GetPerformanceCounter();
         accumulated+=std::min(.15f,static_cast<float>((now-last)/frequency));
         last=now;
-        const Input input=pollInput(pad.get());
+        const Input input=pollInput(game.preferences(),pad.get());
         while (accumulated>=tick) {
             game.update(input);
             accumulated-=tick;

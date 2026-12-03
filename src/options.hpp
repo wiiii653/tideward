@@ -4,6 +4,12 @@
 
 namespace tideward {
 
+enum class Binding { Light, Heavy, Guard, Dodge, Flare, Up, Down, Left, Right, Count };
+constexpr auto bindingCount=static_cast<std::size_t>(Binding::Count);
+constexpr auto padBindingCount=static_cast<std::size_t>(Binding::Up);
+constexpr std::array bindingNames{"LIGHT ATTACK","HEAVY ATTACK","GUARD","DODGE","FLARE",
+                                   "MOVE UP","MOVE DOWN","MOVE LEFT","MOVE RIGHT"};
+
 struct Options {
     int music = 8;
     int effects = 10;
@@ -14,6 +20,8 @@ struct Options {
     bool integerScale = false;
     bool vsync = true;
     bool accessibleColors = false;
+    std::array<int,bindingCount> keys{};
+    std::array<int,padBindingCount> buttons{};
 };
 
 bool load(const std::filesystem::path& path, Options& options);

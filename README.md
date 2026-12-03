@@ -87,6 +87,8 @@ Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to
 
 ## Controls
 
+These are the defaults. Open **Options → Remap Controls** to change keyboard movement or keyboard and controller combat actions. If the chosen key or button is already assigned, the two bindings swap. Arrow keys and the controller stick and D-pad always move.
+
 | Action | Keyboard | Gamepad |
 | --- | --- | --- |
 | Move or select a chart location | WASD or arrows | Left stick in combat, D-pad in menus and combat |

@@ -1,4 +1,5 @@
 #include "view_draw.hpp"
+#include "input_bindings.hpp"
 
 namespace tideward::drawing {
 
@@ -395,7 +396,7 @@ void View::chart(const Expedition& run, int selected, float time) {
         1,nearby ? (trail.hunting ? coral : teal) : run.highTide() ? coral : muted);
 }
 
-void View::banner(Screen overlay, const Battle& battle, int menu, bool practice, bool replay) {
+void View::banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay) {
     const Canvas cv{renderer};
     cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
@@ -425,8 +426,9 @@ void View::banner(Screen overlay, const Battle& battle, int menu, bool practice,
         center(cv,480,335,"BEST CHAIN  "+std::to_string(battle.bestChain),1,amber);
     }
     if (paused) {
-        center(cv,480,398,"J / X LIGHT   K / Y HEAVY   L / RB GUARD",1,cream);
-        center(cv,480,414,"SPACE / A DODGE   F / B FLARE",1,cream);
+        center(cv,480,398,controlName(options,Binding::Light)+" LIGHT   "+controlName(options,Binding::Heavy)
+            +" HEAVY   "+controlName(options,Binding::Guard)+" GUARD",1,cream);
+        center(cv,480,414,controlName(options,Binding::Dodge)+" DODGE   "+controlName(options,Binding::Flare)+" FLARE",1,cream);
         const char* moves= battle.character==Character::Wizard ? "FROST BOLT   /   LIGHTNING LANCE"
             : battle.character==Character::Sorceress ? "FLAME FAN   /   FIRE RING" : "FORWARD + HEAVY TO LUNGE";
         center(cv,480,430,moves,1,teal);
@@ -438,17 +440,17 @@ void View::settings(const Options& options, int menu) {
     const Canvas cv{renderer};
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     cv.rect(0,0,width,height,alpha(ink,125));
-    cv.rect(208,63,544,416,pane);
-    cv.frame(208,63,544,416,rule);
+    cv.rect(208,57,544,460,pane);
+    cv.frame(208,57,544,460,rule);
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
-        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","BACK"};
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
         std::to_string(options.effects*10)+"%",options.fullscreen ? "ON" : "OFF",
         options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
         options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
-        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",""};
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD","",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
@@ -462,7 +464,32 @@ void View::settings(const Options& options, int menu) {
         }
         if (!values[i].empty()) text(cv,{679-textWidth(values[i],2),y+6},values[i],2,cream);
     }
-    text(cv,{235,450},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
+    text(cv,{235,491},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
+}
+
+void View::bindings(const Options& options, int menu, bool awaitingBinding) {
+    const Canvas cv{renderer};
+    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
+    cv.rect(0,0,width,height,alpha(ink,125));
+    cv.rect(208,57,544,460,pane);
+    cv.frame(208,57,544,460,rule);
+    text(cv,{235,87},"CONTROLS",4,cream);
+    text(cv,{474,126},"KEYBOARD",1,muted);
+    text(cv,{624,126},"CONTROLLER",1,muted);
+    for (int i=0;i<static_cast<int>(bindingCount)+2;++i) {
+        const float y=layout::settings.rowY+i*layout::settings.rowPitch;
+        const bool active=i==menu;
+        cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
+        cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
+        const bool binding=i<static_cast<int>(bindingCount);
+        text(cv,{249,y+6},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
+             2,active ? teal : cream);
+        if (!binding) continue;
+        text(cv,{474,y+9},keyName(options,static_cast<Binding>(i)),1,cream);
+        text(cv,{624,y+9},i<static_cast<int>(padBindingCount) ? padName(options,static_cast<Binding>(i)) : "STICK / D-PAD",1,cream);
+    }
+    text(cv,{235,490},awaitingBinding ? "PRESS A NEW KEY OR BUTTON   /   ESC OR START CANCEL"
+        : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);
 }
 
 void View::chapter(int region) {
