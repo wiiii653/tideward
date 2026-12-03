@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.15.0
 
 - Added the Wizard and Sorceress, with ranged frost and lightning spells and close-range flame attacks.
 - Added shell chargers, reef stalkers, brine callers, and crossings with mist, swift patrols, or drifting currents.
