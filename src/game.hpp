@@ -35,10 +35,11 @@ enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat, Vitality };
 constexpr int baseVitality = 100;
 constexpr int vitalityPerRank = 20;
+constexpr int fortifyWaveSize = 2;
 constexpr int maxUpgradeRank = 2;
 enum class Character { Knight = 0, WarPrincess = 1 };
 constexpr std::array playableCharacters{Character::Knight, Character::WarPrincess};
-enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe };
+enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe, Takeoff, Dive, Landed };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
     HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Count
@@ -149,12 +150,23 @@ struct Fighter {
     Death death = Death::Fall;
 };
 
+struct DrakeDive {
+    static constexpr float tracking = .65f, warning = .75f, radius = 54.f;
+    static constexpr float recovery = 1.f;
+    Vec launch;
+    int count = 0;
+    float readyAt = 0;
+};
+
+inline bool airborne(Action action) { return action==Action::Takeoff || action==Action::Dive; }
+
 struct Enemy {
     Fighter body;
     EnemyType type{};
     float phase = 0;
     int lunges = 0;
     bool pouncing = false;
+    DrakeDive dive;
 };
 
 struct Surge {
@@ -242,7 +254,7 @@ private:
     float guardTime = 0, nextSurge = 0, staminaDelay = 0;
     float hitStop = 0;
     int blade = 0, coat = 0;
-    int extraOpponents = 0, firstSiteWave = 1;
+    int firstSiteWave = 1;
     bool alternateHazard = false;
     bool waveDrop = false;
     bool fieldCleared = false;

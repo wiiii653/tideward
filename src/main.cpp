@@ -804,6 +804,11 @@ Input spar(Game& game) {
         }
     }
     if (!closest || player.action!=Action::Idle) return input;
+    if (airborne(closest->body.action)) {
+        if (closest->body.action==Action::Dive && distance<DrakeDive::radius+10)
+            input.move={closest->body.position.x<480 ? 1.f : -1.f,0};
+        return input;
+    }
     if (closest->body.action==Action::Windup || closest->body.action==Action::Strike) {
         input.guard=closest->type!=EnemyType::Medusa || closest->body.windup>.77f;
         return input;
@@ -927,13 +932,19 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedMedusaPhase=false;
     bool capturedKey=false;
     bool capturedWarpstone=false;
-    bool capturedWindup=false;
+    bool capturedWindup=false, capturedDive=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     const auto finish=[&](Game& crossing) {
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
             if (!captures.empty()) {
+                if (!capturedDive && battle.drakeIntercepted && battle.enemies.front().body.action==Action::Dive
+                    && battle.enemies.front().body.timer>.27f) {
+                    crossing.draw();
+                    if (!frame("drake-dive.bmp")) return false;
+                    capturedDive=true;
+                }
                 if (!capturedWindup && std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
                     return enemy.body.action==Action::Windup && enemy.body.windup>.72f && enemy.body.health>0;
                 })) {
@@ -1131,9 +1142,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     fortifiedReplay.click({chartButtonX+18,chartCrossY+15});
     if (fortifiedReplay.screen!=Screen::Field || fortifiedReplay.encounter()->node!=1
         || fortifiedReplay.encounter()->player.health!=140 || fortifiedReplay.encounter()->player.maxHealth!=140
-        || fortifiedReplay.encounter()->enemies.size()!=2 || fortifiedReplay.encounter()->totalWaves!=2) return false;
+        || fortifiedReplay.encounter()->enemies.size()!=2 || fortifiedReplay.encounter()->totalWaves!=3) return false;
     fortifiedReplay.draw();
-    if (!frame("fortify-field.bmp") || !finish(fortifiedReplay) || fortifiedReplay.encounter()->enemies.size()!=3
+    if (!frame("fortify-field.bmp") || !finish(fortifiedReplay) || fortifiedReplay.encounter()->enemies.size()!=5
         || !load(checkpoint,afterReplay) || afterReplay.vitalityRank!=fortified.vitalityRank
         || afterReplay.health!=fortified.health || afterReplay.salvage!=fortified.salvage) return false;
 
@@ -1167,7 +1178,8 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
 
     const auto drakeCheckpoint=folder.path/"drake-expedition.dat";
     Expedition scout;
-    for (const int node : {1,4,2}) scout.complete(node,100,2);
+    scout.flares=0;
+    for (const int node : {1,4,2}) scout.complete(node,100,0);
     const auto trail=scout.drake();
     if (!trail.hunting || trail.site!=3 || !scout.upgrade(Gear::Blade) || !save(drakeCheckpoint,scout)) return false;
     Game hunt(view,sound,drakeCheckpoint);

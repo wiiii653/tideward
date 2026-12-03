@@ -47,7 +47,7 @@ constexpr std::array<Traits, 8> traits{{
     {188, 92, 113, 27, .73f, .65f},
     {202, 124, 101, 28, .58f, .58f},
     {420, 131, 118, 37, .57f, .53f},
-    {98, 102, 102, 23, .62f, .64f},
+    {150, 102, 102, 23, .62f, .64f},
 }};
 
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
@@ -393,7 +393,7 @@ bool save(const std::filesystem::path& path, const Options& options) {
 
 Battle::Battle(int site, const Expedition& expedition)
     : character(expedition.character), node(site), flares(expedition.flares), rising(expedition.highTide()),
-      blade(expedition.blade), coat(expedition.coat), extraOpponents(expedition.vitalityRank) {
+      blade(expedition.blade), coat(expedition.coat) {
     player.position = {275, 348};
     player.maxHealth = static_cast<float>(expedition.maxHealth());
     player.health = static_cast<float>(std::max(40, expedition.health));
@@ -401,9 +401,9 @@ Battle::Battle(int site, const Expedition& expedition)
     const auto& location = sites[node];
     const auto trail=expedition.drake();
     drakeIntercepted=trail.hunting && trail.site==node;
-    firstSiteWave=1+drakeIntercepted+(extraOpponents>0);
+    firstSiteWave=1+drakeIntercepted+expedition.vitalityRank;
     totalWaves=firstSiteWave+(location.reinforcementCount>0);
-    enemies.reserve(location.count + location.reinforcementCount + drakeIntercepted + extraOpponents);
+    enemies.reserve(location.count + location.reinforcementCount + drakeIntercepted + expedition.vitalityRank*fortifyWaveSize);
     deployWave();
     nextSurge = drakeIntercepted ? 1.7f : location.kind != Kind::Boss ? 5.2f : node == floodgate ? 3.9f : 2.4f;
     effectsSeed += static_cast<std::uint32_t>(site) * 3779;
@@ -417,7 +417,11 @@ void Battle::deployWave() {
     if (drakeIntercepted && wave==1) {
         deploy({E::Drake,none},1);
     } else if (!fightingSite()) {
-        deploy({E::Raker,E::Wisp},extraOpponents);
+        constexpr std::array<std::array<E,fortifyWaveSize>,regionCount> patrols{{
+            {E::Raker,E::Wisp}, {E::Bulwark,E::Raker}, {E::Wisp,E::Wisp}, {E::Wisp,E::Bulwark}
+        }};
+        const int patrol=(site.region+wave-1-drakeIntercepted)%regionCount;
+        deploy(patrols[patrol],fortifyWaveSize);
     } else if (wave==firstSiteWave) {
         deploy(site.enemies,site.count);
         if (node==finalNode) pickups.push_back({{435,263},Power::Ward});
@@ -527,7 +531,7 @@ void Battle::strike(const Attack& attack) {
         auto& enemy=enemies[i];
         Fighter& target = enemy.body;
         const Vec offset = target.position - player.position;
-        if (target.health <= 0 || length(offset) > attack.reach
+        if (target.health <= 0 || airborne(target.action) || length(offset) > attack.reach
             || (length(offset) > .01f && dot(unit(offset), player.aim) < attack.cone)) continue;
         const bool armored = enemy.type==E::Bulwark || enemy.type==E::Regent;
         const bool shell = armored && (target.action == Action::Idle || target.action == Action::Windup)
@@ -543,7 +547,7 @@ void Battle::strike(const Attack& attack) {
         const bool braced = (enemy.type == E::Regent && target.action == Action::Windup)
             || (enemy.type==E::Medusa && target.action!=Action::Recover);
         const bool interrupt = player.action==Action::Crosscut && (enemy.type==E::Raker || enemy.type==E::Wisp);
-        if (charged || (heavy && !braced) || interrupt || target.action == Action::Recover || target.health <= 0) {
+        if (target.health<=0 || (target.action!=Action::Landed && (charged || (heavy && !braced) || interrupt || target.action==Action::Recover))) {
             action(target, Action::Stagger);
             const float knockback = player.action==Action::Finisher ? 53.f : heavy ? 37.f : 14.f;
             target.position = arena(target.position + unit(offset) * knockback);
@@ -651,7 +655,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
             flares--;
             events.push_back(Event::Flare);
             for (auto& enemy : enemies) {
-                if (enemy.body.health <= 0 || length(enemy.body.position - player.position) > 180) continue;
+                if (enemy.body.health <= 0 || airborne(enemy.body.action) || length(enemy.body.position - player.position) > 180) continue;
                 enemy.body.health = std::max(0.f, enemy.body.health - 17.f);
                 enemy.body.flash = .25f;
                 enemy.body.recoil = unit(enemy.body.position - player.position);
@@ -725,7 +729,37 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     const bool raker=enemy.type==E::Raker, bulwark=enemy.type==E::Bulwark, wisp=enemy.type==E::Wisp;
     const bool drake=enemy.type==E::Drake;
     const bool enraged = boss && body.health < body.maxHealth * .48f;
+    if (drake && !airborne(body.action) && body.action!=Action::Landed && enemy.dive.count<2
+        && time>=enemy.dive.readyAt && body.health<=body.maxHealth*(2-enemy.dive.count)/3.f) {
+        enemy.dive.launch=body.position;
+        ++enemy.dive.count;
+        action(body,Action::Takeoff);
+        events.push_back(Event::Warning);
+    }
     switch (body.action) {
+    case Action::Takeoff: {
+        const float t=std::min(1.f,body.timer/DrakeDive::tracking);
+        body.position=enemy.dive.launch+(player.position-enemy.dive.launch)*(t*t);
+        if (t>=1) {
+            action(body,Action::Dive);
+            events.push_back(Event::Warning);
+        }
+        break;
+    }
+    case Action::Dive:
+        if (body.timer>=DrakeDive::warning) {
+            action(body,Action::Landed);
+            if (range<DrakeDive::radius) hurt(31,body.position,nullptr);
+            spray(Debris::Brine,body.position,{0,1},10,26);
+            shake=std::max(shake,.21f);
+            events.push_back(Event::BodyFall);
+            enemy.dive.readyAt=time+DrakeDive::recovery+1.25f;
+            nextSurge=time+2.9f;
+        }
+        break;
+    case Action::Landed:
+        if (body.timer>=DrakeDive::recovery) action(body,Action::Idle);
+        break;
     case Action::Idle: {
         if (drake && time>=nextSurge) {
             body.aim=range>.1f ? forward : length(body.facing)>.1f ? body.facing : Vec{-1,0};
@@ -945,7 +979,7 @@ void Battle::update(float dt, const Input& input) {
         const Vec previous = enemy.body.position;
         updateEnemy(enemy, dt);
         animate(enemy.body, previous);
-        if (enemy.body.health > 0 && enemy.body.action!=Action::Breathe) {
+        if (enemy.body.health > 0 && enemy.body.action!=Action::Breathe && !airborne(enemy.body.action)) {
             const Vec gap = enemy.body.position - player.position;
             if (length(gap) < 27.f)
                 enemy.body.position = arena(enemy.body.position + (length(gap) > .01f ? unit(gap) : Vec{1, 0}) * 7.f);
@@ -1020,10 +1054,10 @@ static bool testFortification(const std::filesystem::path& path) {
     if (!interception.drakeIntercepted || interception.totalWaves!=3
         || interception.enemies.front().type!=E::Drake) return false;
     finishWave(interception);
-    if (interception.wave!=2 || interception.fightingSite() || interception.enemies.size()!=2
-        || interception.enemies.back().type!=E::Raker || interception.won) return false;
+    if (interception.wave!=2 || interception.fightingSite() || interception.enemies.size()!=3
+        || interception.enemies.back().type!=E::Wisp || interception.won) return false;
     finishWave(interception);
-    if (interception.wave!=3 || !interception.fightingSite() || interception.enemies.size()!=3
+    if (interception.wave!=3 || !interception.fightingSite() || interception.enemies.size()!=4
         || interception.enemies.back().type!=E::Bulwark || interception.won) return false;
 
     run.complete(5,100,2);
@@ -1038,14 +1072,16 @@ static bool testFortification(const std::filesystem::path& path) {
         || reload.health!=140 || reload.salvage!=1) return false;
 
     Battle relay(12,reload);
-    if (relay.totalWaves!=3 || relay.player.health!=140 || relay.enemies.size()!=2
-        || relay.enemies[0].type!=E::Raker || relay.enemies[1].type!=E::Wisp || relay.fightingSite()) return false;
+    if (relay.totalWaves!=4 || relay.player.health!=140 || relay.enemies.size()!=2
+        || relay.enemies[0].type!=E::Bulwark || relay.enemies[1].type!=E::Raker || relay.fightingSite()) return false;
     relay.player.health=132;
     finishWave(relay);
     if (relay.player.health!=140 || relay.wave!=2 || relay.enemies.size()!=4 || !relay.pickups.empty()
-        || !relay.fightingSite() || relay.won) return false;
+        || relay.fightingSite() || relay.won) return false;
     finishWave(relay);
-    if (relay.wave!=3 || relay.enemies.size()!=5 || relay.won || relay.pickups.size()!=1
+    if (!relay.fightingSite() || relay.wave!=3 || relay.enemies.size()!=6) return false;
+    finishWave(relay);
+    if (relay.wave!=4 || relay.enemies.size()!=7 || relay.won || relay.pickups.size()!=1
         || relay.pickups.front().kind!=Power::Vitality) return false;
     relay.player.health=115;
     relay.player.position=relay.pickups.front().position;
@@ -1055,12 +1091,14 @@ static bool testFortification(const std::filesystem::path& path) {
     if (!relay.won) return false;
 
     Battle medusa(finalNode,reload);
-    if (medusa.totalWaves!=2 || !medusa.pickups.empty()) return false;
+    if (medusa.totalWaves!=3 || !medusa.pickups.empty()) return false;
     medusa.time=6;
     medusa.update(step,{});
     if (!medusa.surges.empty() || medusa.medusaPhase!=1) return false;
     finishWave(medusa);
-    if (medusa.warpstonePickup || medusa.won || medusa.enemies.size()!=3 || medusa.medusaPhase!=1
+    if (medusa.fightingSite() || !medusa.pickups.empty()) return false;
+    finishWave(medusa);
+    if (medusa.warpstonePickup || medusa.won || medusa.enemies.size()!=5 || medusa.medusaPhase!=1
         || medusa.enemies.back().type!=E::Medusa || medusa.pickups.size()!=1) return false;
     auto& gorgon=medusa.enemies.back().body;
     gorgon.health=250;
@@ -1212,6 +1250,29 @@ bool selfTest(const std::filesystem::path& directory) {
     if (!interception.drakeIntercepted || interception.totalWaves<2
         || interception.enemies.front().type!=E::Drake) return false;
     constexpr float step=1.f/120;
+    Battle diveTest=interception;
+    auto& dragon=diveTest.enemies.front();
+    if (dragon.body.maxHealth!=150) return false;
+    diveTest.flares=0;
+    dragon.body.health=100;
+    Input move;
+    move.move={1,0};
+    for (int i=0;i<100 && dragon.body.action!=Action::Dive;++i) diveTest.update(step,move);
+    if (dragon.body.action!=Action::Dive || dragon.dive.count!=1
+        || length(dragon.body.position-diveTest.player.position)>.01f) return false;
+    const Vec landing=dragon.body.position;
+    Battle exposed=diveTest;
+    for (int i=0;i<100;++i) {
+        diveTest.update(step,move);
+        exposed.update(step,{});
+    }
+    if (diveTest.damageTaken!=0 || exposed.damageTaken!=31 || dragon.body.action!=Action::Landed
+        || length(dragon.body.position-landing)>.01f) return false;
+    dragon.body.health=50;
+    for (int i=0;i<100;++i) diveTest.update(step,{});
+    if (dragon.body.action!=Action::Landed || dragon.dive.count!=1) return false;
+    for (int i=0;i<240 && dragon.dive.count==1;++i) diveTest.update(step,{});
+    if (dragon.dive.count!=2 || dragon.body.action!=Action::Takeoff) return false;
     for (int i=0;i<480 && interception.surges.empty();i++) interception.update(step,{});
     if (interception.surges.size()!=1 || interception.surges.front().kind!=TerrainHazard::Fire
         || interception.enemies.front().body.action!=Action::Breathe) return false;

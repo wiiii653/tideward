@@ -1092,9 +1092,21 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const float pulse=std::sin(actor.gait*.74f)*(1-fall);
     const float stride=actor.pace*std::cos(actor.gait)*(1-fall);
     const float charge=fire ? ease(fire->age/fire->warning()) : 0;
-    const float flap=(1-fall)*(pulse*(5+14*actor.pace)+13*charge);
+    const bool flying=airborne(actor.action);
+    const float liftOff=actor.action==Action::Takeoff ? ease(actor.timer/DrakeDive::tracking) : 0;
+    const float descent=actor.action==Action::Dive ? ease((actor.timer/DrakeDive::warning-.55f)/.45f) : 0;
+    const float altitude=62*(actor.action==Action::Dive ? 1-descent : liftOff);
+    const float wingbeat=flying ? 29*std::sin(actor.timer*15)*altitude/62 : 0;
+    const float flap=wingbeat+(1-fall)*(pulse*(5+14*actor.pace)+13*charge);
     float lean=0, lift=0, jaw=2;
-    if (fire) {
+    if (flying) {
+        lean=descent*17;
+        lift=-8*liftOff+13*descent;
+        jaw=4+6*descent;
+    } else if (actor.action==Action::Landed) {
+        lift=9*(1-ease(actor.timer/DrakeDive::recovery));
+        lean=12;
+    } else if (fire) {
         const float shot=ease((fire->age-fire->warning()+.035f)/.075f);
         const float falloff=ease((fire->age-fire->warning()-.18f)/.27f);
         lean=(-11*charge+27*shot)*(1-falloff);
@@ -1115,15 +1127,16 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const float bob=-3.7f*std::abs(std::sin(actor.gait))*actor.pace+1.6f*pulse;
     const auto joint=[&](float x,float y) {
         const float weight=std::clamp((-y-8)/55,0.f,1.f);
-        return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)+bob*weight};
+        return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)+bob*weight-altitude};
     };
     const auto head=[&](float x,float y) { return joint(x+lean,y+lift); };
     const auto lit=[&](Color color) { return blend(color,cream,std::min(.28f,actor.flash)); };
     const Color hide=lit({45,83,98,255}), scale=lit({68,117,131,255}), edge{141,187,172,255};
     const Color shadow{27,49,65,255}, bone{177,180,143,255};
 
-    cv.disk(joint(-11,3),88,17,alpha(outline,89));
-    cv.disk(joint(-11,3),73,10,alpha(outline,170));
+    const Vec groundShadow=joint(-11,3)+Vec{0,altitude};
+    cv.disk(groundShadow,88-altitude*.53f,17,alpha(outline,89));
+    cv.disk(groundShadow,73-altitude*.53f,10,alpha(outline,170));
     Vec tail=joint(-29,-40);
     for (int i=1;i<=7;++i) {
         const float t=i/7.f;
@@ -2023,7 +2036,7 @@ void View::chart(const Expedition& run, int selected, float time) {
     cv.line({730,298},{941,298},rule);
     text(cv,{730,310},"VITALITY",1,cream);
     if (run.vitalityRank>0)
-        text(cv,{792,310},"+"+std::to_string(run.vitalityRank)+(run.vitalityRank==1 ? " FOE" : " FOES"),1,coral);
+        text(cv,{792,310},"+"+std::to_string(run.vitalityRank*fortifyWaveSize)+" FOES",1,coral);
     const auto vitality=std::to_string(run.health)+" / "+std::to_string(run.maxHealth());
     text(cv,{940-textWidth(vitality,1),310},vitality,1,cream);
     bar(cv,{730,324},210,static_cast<float>(run.health)/run.maxHealth(),teal,7);
@@ -2040,8 +2053,8 @@ void View::chart(const Expedition& run, int selected, float time) {
         const auto cost=maxed ? std::string("MAX") : std::to_string(run.price(item))+" SALVAGE";
         text(cv,{933-textWidth(cost,1),y+7},cost,1,enabled ? amber : muted);
         if (item==Gear::Vitality) {
-            const auto effect=maxed ? std::to_string(rank)+" EXTRA FOES PER BATTLE"
-                : "+"+std::to_string(vitalityPerRank)+" VITALITY / +1 FOE PER BATTLE";
+            const auto effect=maxed ? std::to_string(rank*fortifyWaveSize)+" EXTRA FOES PER BATTLE"
+                : "+"+std::to_string(vitalityPerRank)+" VITALITY / +2 FOES PER BATTLE";
             text(cv,{738,y+18},effect,1,coral);
         }
     };
@@ -2107,7 +2120,18 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         else if (surge.kind==TerrainHazard::Current) currentLane(world,surge);
         else surgeRing(world,surge);
     }
-    for (const auto& enemy : battle.enemies) warningArc(world,enemy.body);
+    for (const auto& enemy : battle.enemies) {
+        const auto& body=enemy.body;
+        warningArc(world,body);
+        if (!airborne(body.action)) continue;
+        const bool locked=body.action==Action::Dive;
+        const float r=DrakeDive::radius;
+        const Color edge=locked ? fireGold : coral;
+        world.disk(body.position,r,r,alpha(edge,32));
+        world.disk(body.position,r,r,edge,false);
+        const float clock=locked ? std::max(2.f,r*(1-body.timer/DrakeDive::warning)) : r-4;
+        world.disk(body.position,clock,clock,alpha(cream,200),false);
+    }
     if (!collecting) drawPickups();
     struct Layer { const Fighter* fighter; int style; };
     std::vector<Layer> layers{{&battle.player,playerStyle(battle.character)}};
@@ -2176,6 +2200,8 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const bool chain=battle.chainHits>1;
         center(cv,480,53,chain ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",2,amber);
         bar(cv,{403,74},154,battle.followTime/.47f,amber,3);
+    } else if (battle.drakeIntercepted && airborne(battle.enemies.front().body.action)) {
+        center(cv,480,53,battle.enemies.front().body.action==Action::Dive ? "DIVE / MOVE CLEAR" : "DRAKE TAKES FLIGHT",2,amber);
     } else if (fire) {
         center(cv,480,53,"FIRE BREATH",2,fire->age<fire->warning() ? coral : amber);
     } else if (lesson<0) {

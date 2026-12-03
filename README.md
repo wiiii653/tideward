@@ -10,7 +10,7 @@ After the final enemy falls, the arena stays open until you collect every remain
 
 Salvage buys field kits, blade tempering for more damage, and coat reinforcement for reduced damage. Each gear upgrade costs five salvage for the first rank and eight for the second. The chart checkpoint preserves progress and gear. A save from an earlier version that cleared the Floodgate opens in the Ashen Reach when you select Continue.
 
-Choose **Fortify Vitality** on the chart to raise your maximum and current vitality by 20. The first rank costs five salvage and raises the cap to 120. The second costs eight and raises it to 140. Each rank adds one opponent to a wave before the site's regular defenders, including on boss crossings and replays. If the Storm Drake intercepts you, it attacks first. Your fortification rank is saved with the expedition.
+Choose **Fortify Vitality** on the chart to raise your maximum and current vitality by 20. The first rank costs five salvage and raises the cap to 120. The second costs eight and raises it to 140. Each rank adds a two-opponent patrol (two extra enemies at 120 vitality, four at 140). These regional patrols fight in pairs before the site's regular defenders, including on boss crossings and replays. If the Storm Drake intercepts you, it attacks first. Your fortification rank is saved with the expedition.
 
 ## The four court keys
 
@@ -51,6 +51,10 @@ Select **Training** to try either character without affecting your expedition. U
 After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. When the drake plants its feet and its jaws start to glow, sidestep the marked lane before it breathes fire. A flare can interrupt the wind-up if you're close enough.
 
 Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Swing trails stay bright during the active part of an attack, when enemies can still step into the blade. A swing damages each enemy at most once.
+
+The Drake has 150 health and can take flight twice, at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the inner circle closes, then strike while the Drake recovers on the ground.
+
+[![The Storm Drake locks its landing ring as the War Princess moves clear at Ash Jetty](docs/screenshots/drake-dive.png)](docs/screenshots/drake-dive.png)
 
 ### Training and rematches
 
