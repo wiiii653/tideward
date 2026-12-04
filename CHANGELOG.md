@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.17.1
+
+- Fixed an MSVC build error in the checkpoint tests so Windows packages can be built.
+
 ## 1.17.0
 
 - Added Reduce Flashes, clearer boss warnings and pickup labels, and shorter, contextual chart hints.
