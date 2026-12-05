@@ -64,7 +64,13 @@ float textWidth(std::string_view text, int scale) {
     return static_cast<float>(text.size() * 6 * scale) - scale;
 }
 
+std::vector<DeferredText>* deferredText=nullptr;
+
 void text(const Canvas& cv, Vec position, std::string_view value, int scale, Color c) {
+    if (deferredText) {
+        deferredText->push_back({position+cv.shift,std::string(value),scale,cv.paint(c)});
+        return;
+    }
     std::vector<SDL_Rect> pixels;
     int x = static_cast<int>(position.x+cv.shift.x), y = static_cast<int>(position.y+cv.shift.y);
     for (char ch : value) {
@@ -122,6 +128,7 @@ using namespace drawing;
 
 void View::title(int menu, bool hasExpedition, Character character, float time) {
     const Canvas cv{renderer};
+    auto* stage=beginStage();
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     lighthouse(cv,764,374,1.26f,true);
     atmosphere(cv,time,4);
@@ -138,6 +145,7 @@ void View::title(int menu, bool hasExpedition, Character character, float time) 
     keeper.facing={-1,0};
     figure(cv,keeper,playerStyle(character),false);
     cv.line({492,477},{930,477},alpha(muted,59));
+    endStage(stage);
     cv.frame(22,22,916,496,alpha(moss,100));
     cv.line({52,95},{270,95},moss);
     text(cv,{52,77},"THE DROWNED COAST",2,teal);
@@ -153,6 +161,7 @@ void View::title(int menu, bool hasExpedition, Character character, float time) 
 
 void View::characterSelect(int menu, float time) {
     const Canvas cv{renderer};
+    auto* stage=beginStage();
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     atmosphere(cv,time,4);
     cv.rect(0,0,width,height,alpha(ink,172));
@@ -187,6 +196,7 @@ void View::characterSelect(int menu, float time) {
         center(cv,middle,391,std::string("HEAVY / ")+heavyAttacks[i],1,muted);
         cv.frame(x,layout::characters.y,layout::characters.width,layout::characters.height,active ? accent : rule);
     }
+    endStage(stage);
     button(cv,layout::characters.x,layout::characters.backY,layout::characters.backWidth,"BACK",false);
     text(cv,{414,495},"ARROWS / D-PAD MOVE   ENTER / A SELECT   ESC / B BACK",1,muted);
 }
@@ -459,25 +469,25 @@ void View::settings(const Options& options, int menu) {
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
-        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","REMAP CONTROLS","BACK"};
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
         std::to_string(options.effects*10)+"%",std::to_string(options.warnings*10)+"%",options.fullscreen ? "ON" : "OFF",
         options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
         options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
-        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF","",""};
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF",options.pixelArt ? "ON" : "OFF","",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
         cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
         cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
-        text(cv,{249,y+6},labels[i],2,active ? teal : cream);
+        text(cv,{249,y+4},labels[i],2,active ? teal : cream);
         if (i<3) {
             const std::array volumes{options.music,options.effects,options.warnings};
-            bar(cv,{480,y+10},103,volumes[i]/10.f,teal,7);
-            text(cv,{596,y+6},"-",2,muted);
-            text(cv,{691,y+6},"+",2,muted);
+            bar(cv,{480,y+8},103,volumes[i]/10.f,teal,7);
+            text(cv,{596,y+4},"-",2,muted);
+            text(cv,{691,y+4},"+",2,muted);
         }
-        if (!values[i].empty()) text(cv,{679-textWidth(values[i],2),y+6},values[i],2,cream);
+        if (!values[i].empty()) text(cv,{679-textWidth(values[i],2),y+4},values[i],2,cream);
     }
     text(cv,{235,491},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
 }
@@ -497,11 +507,11 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding) {
         cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
         cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
         const bool binding=i<static_cast<int>(bindingCount);
-        text(cv,{249,y+6},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
+        text(cv,{249,y+4},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
              2,active ? teal : cream);
         if (!binding) continue;
-        text(cv,{474,y+9},keyName(options,static_cast<Binding>(i)),1,cream);
-        text(cv,{624,y+9},i<static_cast<int>(padBindingCount) ? padName(options,static_cast<Binding>(i)) : "STICK / D-PAD",1,cream);
+        text(cv,{474,y+7},keyName(options,static_cast<Binding>(i)),1,cream);
+        text(cv,{624,y+7},i<static_cast<int>(padBindingCount) ? padName(options,static_cast<Binding>(i)) : "STICK / D-PAD",1,cream);
     }
     text(cv,{235,490},awaitingBinding ? "PRESS A NEW KEY OR BUTTON   /   ESC OR START CANCEL"
         : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);

@@ -81,7 +81,7 @@ Select a cleared battle site and choose **Replay** to fight again with full vita
 
 On the chart, press T or the right trigger to cycle combat styles. Balanced uses the standard finisher. Flow trades damage and knockback for a cheaper finisher. Breaker spends extra stamina to push enemies farther and interrupt braced foes.
 
-Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, high-contrast hazard colors, and Reduce Flashes. Warning Volume adjusts attack cues separately from other effects. Story gives more time to parry, reduces incoming damage, and simplifies Medusa’s final phase. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off.
+Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, high-contrast hazard colors, Reduce Flashes, and Pixel Art. Pixel Art, on by default, draws the arena on a half-resolution pixel grid with faint scanlines while keeping text sharp. Warning Volume adjusts attack cues separately from other effects. Story gives more time to parry, reduces incoming damage, and simplifies Medusa’s final phase. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off, and finishers skip their camera punch-in.
 
 Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to the battle music.
 

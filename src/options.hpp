@@ -22,6 +22,7 @@ struct Options {
     bool vsync = true;
     bool accessibleColors = false;
     bool reduceFlashes = false;
+    bool pixelArt = true;
     std::array<int,bindingCount> keys{};
     std::array<int,padBindingCount> buttons{};
 };

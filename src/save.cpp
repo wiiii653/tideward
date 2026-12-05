@@ -117,7 +117,7 @@ bool load(const std::filesystem::path& path, Options& options) {
     Options entry;
     int fullscreen, shake, gore;
     if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
-        || (magic!="TIDEWARD-OPTIONS-1" && magic!="TIDEWARD-OPTIONS-2" && magic!="TIDEWARD-OPTIONS-3" && magic!="TIDEWARD-OPTIONS-4")
+        || (magic!="TIDEWARD-OPTIONS-1" && magic!="TIDEWARD-OPTIONS-2" && magic!="TIDEWARD-OPTIONS-3" && magic!="TIDEWARD-OPTIONS-4" && magic!="TIDEWARD-OPTIONS-5")
         || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
         || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
     entry.fullscreen = fullscreen != 0;
@@ -134,13 +134,18 @@ bool load(const std::filesystem::path& path, Options& options) {
         entry.vsync=vsync!=0;
         entry.accessibleColors=accessibleColors!=0;
     }
-    if (magic=="TIDEWARD-OPTIONS-4") {
+    if (magic=="TIDEWARD-OPTIONS-4" || magic=="TIDEWARD-OPTIONS-5") {
         int reduceFlashes;
         if (!(file >> reduceFlashes >> entry.warnings) || reduceFlashes<0 || reduceFlashes>1
             || entry.warnings<0 || entry.warnings>10) return false;
         entry.reduceFlashes=reduceFlashes!=0;
     }
-    if (magic=="TIDEWARD-OPTIONS-3" || magic=="TIDEWARD-OPTIONS-4") {
+    if (magic=="TIDEWARD-OPTIONS-5") {
+        int pixelArt;
+        if (!(file >> pixelArt) || pixelArt<0 || pixelArt>1) return false;
+        entry.pixelArt=pixelArt!=0;
+    }
+    if (magic=="TIDEWARD-OPTIONS-3" || magic=="TIDEWARD-OPTIONS-4" || magic=="TIDEWARD-OPTIONS-5") {
         for (auto& key : entry.keys) if (!(file >> key) || key<0 || key>=512) return false;
         for (auto& button : entry.buttons) if (!(file >> button) || button<0 || button>32) return false;
     }
@@ -150,10 +155,10 @@ bool load(const std::filesystem::path& path, Options& options) {
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-4\n" << options.music << ' ' << options.effects << ' '
+    contents << "TIDEWARD-OPTIONS-5\n" << options.music << ' ' << options.effects << ' '
              << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
              << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
-             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings;
+             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' ' << options.pixelArt;
     for (const int key : options.keys) contents << ' ' << key;
     for (const int button : options.buttons) contents << ' ' << button;
     contents << '\n';

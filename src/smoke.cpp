@@ -421,7 +421,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
     if (game.screen!=Screen::Settings) return false;
     game.key(Key::Left);
-    game.click({270,layout::settings.rowY+static_cast<int>(Setting::Gore)*layout::settings.rowPitch+15});
+    game.click({270,layout::settings.rowY+static_cast<int>(Setting::Gore)*layout::settings.rowPitch+11});
     Options persisted;
     if (!load(folder.path/"settings.dat",persisted) || persisted.music!=7 || persisted.gore) return false;
     game.draw();

@@ -7,9 +7,20 @@ using namespace drawing;
 View::View(SDL_Renderer* r) : renderer(r) {
     SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
     for (int i=0;i<static_cast<int>(backdrops.size());i++) backdrops[i]=backdrop(r,i);
+    const auto canvas=[r](int w,int h) {
+        auto* texture=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h);
+        if (texture) SDL_SetTextureScaleMode(texture,SDL_ScaleModeNearest);
+        return texture;
+    };
+    pixelCanvas=canvas(width/2,height/2);
+    sharpCanvas=canvas(width,height);
 }
 
-View::~View() { for (auto* texture : backdrops) if (texture) SDL_DestroyTexture(texture); }
+View::~View() {
+    for (auto* texture : backdrops) if (texture) SDL_DestroyTexture(texture);
+    if (pixelCanvas) SDL_DestroyTexture(pixelCanvas);
+    if (sharpCanvas) SDL_DestroyTexture(sharpCanvas);
+}
 
 bool View::ready() const {
     return std::all_of(backdrops.begin(),backdrops.end(),[](auto* value) { return value != nullptr; });
@@ -26,6 +37,48 @@ bool View::setVSync(bool enabled) {
 bool View::vsyncEnabled() const {
     SDL_RendererInfo info{};
     return SDL_GetRendererInfo(renderer,&info)==0 && (info.flags&SDL_RENDERER_PRESENTVSYNC)!=0;
+}
+
+namespace {
+std::vector<DeferredText> stagedText;
+}
+
+// Scenes are drawn to an offscreen stage: half resolution for pixel art, so polygons share
+// the backdrop's pixel grid. Text is deferred and drawn sharp once the stage is scaled up.
+SDL_Texture* View::beginStage() {
+    SDL_Texture* stage=pixelArt ? pixelCanvas : sharpCanvas;
+    if (!stage || SDL_SetRenderTarget(renderer,stage)!=0) return nullptr;
+    if (pixelArt) SDL_RenderSetScale(renderer,.5f,.5f);
+    SDL_SetRenderDrawColor(renderer,ink.r,ink.g,ink.b,ink.a);
+    SDL_RenderClear(renderer);
+    stagedText.clear();
+    deferredText=&stagedText;
+    return stage;
+}
+
+void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
+    if (!stage) return;
+    deferredText=nullptr;
+    SDL_SetRenderTarget(renderer,nullptr);
+    int stageWidth=width, stageHeight=height;
+    SDL_QueryTexture(stage,nullptr,nullptr,&stageWidth,&stageHeight);
+    const float k=static_cast<float>(stageWidth)/width;
+    const int w=static_cast<int>(std::round(stageWidth/std::max(1.f,zoom)));
+    const int h=static_cast<int>(std::round(stageHeight/std::max(1.f,zoom)));
+    const SDL_Rect source{
+        std::clamp(static_cast<int>(std::round(focus.x*k-w*.5f)),0,stageWidth-w),
+        std::clamp(static_cast<int>(std::round(focus.y*k-h*.5f)),0,stageHeight-h),w,h};
+    SDL_RenderCopy(renderer,stage,&source,nullptr);
+    const Canvas cv{renderer};
+    if (pixelArt) {
+        // Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail.
+        cv.color({0,0,0,26});
+        for (int y=1;y<height;y+=2) SDL_RenderDrawLine(renderer,0,y,width,y);
+    }
+    const float sx=static_cast<float>(stageWidth)/w, sy=static_cast<float>(stageHeight)/h;
+    for (const auto& label : stagedText)
+        text(cv,{(label.position.x-source.x/k)*sx,(label.position.y-source.y/k)*sy},label.value,label.scale,label.color);
+    stagedText.clear();
 }
 
 static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
@@ -87,6 +140,8 @@ static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss
 
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
+    const FinisherCue cue=finisherCue(battle);
+    SDL_Texture* stage=beginStage();
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
     const Canvas world{renderer,shake,options.accessibleColors,options.reduceFlashes};
@@ -194,10 +249,25 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     struct Layer { const Fighter* fighter; int style; };
     std::vector<Layer> layers;
     layers.reserve(1 + battle.enemies.size());
+    const Fighter* victim=finalVictim(battle);
+    Fighter slowed{};
+    std::array<const Fighter*,8> struck{};
+    std::array<int,8> struckStyles{};
+    std::size_t struckCount=0;
     for (const auto& enemy : battle.enemies) {
         const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
             ? wardenStyle : enemyStyle(enemy.type);
-        layers.push_back({&enemy.body,style});
+        const Fighter* body=&enemy.body;
+        if (body==victim) {
+            slowed=enemy.body;
+            slowed.fall=finalBlowFall(slowed.fall);
+            body=&slowed;
+        }
+        layers.push_back({body,style});
+        if (cue.connected && enemy.body.impactFlash>0 && struckCount<struck.size()) {
+            struck[struckCount]=body;
+            struckStyles[struckCount++]=style;
+        }
     }
     std::sort(layers.begin(),layers.end(),[](const Layer& a,const Layer& b) {
         return a.fighter->position.y < b.fighter->position.y;
@@ -211,7 +281,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,showHealth);
         else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
     }
+    finisherWindup(world,battle,cue,playerStyle(battle.character));
     figure(world,battle.player,playerStyle(battle.character),options.gore);
+    finisherImpact(world,battle,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
     if (battle.petrified>0) {
         world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
         center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
@@ -241,6 +313,17 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
         if (!options.reduceFlashes) cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
     }
+
+    if (battle.bossDefeat>0) {
+        const auto& fallen=battle.enemies.back().body;
+        const float age=1.2f-battle.bossDefeat;
+        const float opacity=1-ease(age/1.2f);
+        const auto color=courtKeyColors[sites[battle.node].region];
+        world.glow(fallen.position,76+62*age,25+14*age,alpha(color,static_cast<Uint8>(102*opacity)));
+        world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
+    }
+    endStage(stage,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
+    if (victim && lesson<0) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
 
     cv.rect(0,0,960,91,alpha(ink,221));
     cv.line({0,91},{960,91},rule);
@@ -324,14 +407,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             center(cv,480,134,regionRules[site.region],1,teal);
         }
     }
-    if (battle.bossDefeat>0) {
-        const auto& fallen=battle.enemies.back().body;
-        const float age=1.2f-battle.bossDefeat;
-        const float opacity=1-ease(age/1.2f);
-        const auto color=courtKeyColors[sites[battle.node].region];
-        world.glow(fallen.position,76+62*age,25+14*age,alpha(color,static_cast<Uint8>(102*opacity)));
-        world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
-    }
     if (battle.challenge!=Challenge::None) {
         auto label=std::string(challengeNames[static_cast<std::size_t>(battle.challenge)]);
         if (battle.challenge==Challenge::Timed) {
@@ -386,6 +461,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
                 bool hasExpedition, const Battle* battle, const Options& options, int lesson, bool replay,
                 float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain, bool awaitingBinding, Challenge challenge) {
     const Canvas cv{renderer};
+    pixelArt=options.pixelArt;
     cv.color(ink);
     SDL_RenderClear(renderer);
     switch (screen) {

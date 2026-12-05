@@ -127,6 +127,9 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::ReduceFlashes:
         options.reduceFlashes=amount>0;
         break;
+    case Setting::PixelArt:
+        options.pixelArt=amount>0;
+        break;
     case Setting::Bindings:
         setScreen(Screen::Bindings);
         return;
@@ -380,6 +383,7 @@ void Game::advance() {
         else if (menu==static_cast<int>(Setting::VSync)) changeSetting(Setting::VSync,options.vsync ? -1 : 1);
         else if (menu==static_cast<int>(Setting::AccessibleColors)) changeSetting(Setting::AccessibleColors,options.accessibleColors ? -1 : 1);
         else if (menu==static_cast<int>(Setting::ReduceFlashes)) changeSetting(Setting::ReduceFlashes,options.reduceFlashes ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::PixelArt)) changeSetting(Setting::PixelArt,options.pixelArt ? -1 : 1);
         else changeSetting(static_cast<Setting>(menu),1);
         break;
     case Screen::Bindings:

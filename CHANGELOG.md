@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.18.0
+
+- Added Pixel Art, on by default: arenas, the title scene, and character select are drawn on a 480 × 270 pixel grid and scaled up with faint scanlines, while text stays sharp.
+- Combo finishers now show a blade glint during the wind-up, trailing afterimages, an impact frame with bright silhouettes against a darkened arena, speed lines, a shock ring, and a camera punch-in. Reduce Flashes replaces the impact frame with a softer tint, and turning off Camera Shake removes the punch-in.
+- The last enemy of a battle falls in slow motion under a FINAL BLOW banner.
+- Options now use the `TIDEWARD-OPTIONS-5` format. Earlier option files still load, with Pixel Art turned on.
+
 ## 1.17.1
 
 - Fixed an MSVC build error in the checkpoint tests so Windows packages can be built.

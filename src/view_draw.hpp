@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string>
+#include <vector>
 
 namespace tideward::drawing {
 
@@ -29,8 +30,16 @@ struct Canvas {
     Vec shift{};
     bool accessible = false;
     bool reduceFlashes = false;
+    // A silhouette canvas paints every shape in one color, scaled by the shape's own opacity.
+    bool silhouette = false;
+    Color silhouetteColor{255,255,255,255};
 
-    void color(Color c) const { SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
+    Color paint(Color c) const {
+        if (!silhouette) return c;
+        return {silhouetteColor.r,silhouetteColor.g,silhouetteColor.b,static_cast<Uint8>(c.a*silhouetteColor.a/255)};
+    }
+
+    void color(Color c) const { c=paint(c); SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
 
     void rect(float x, float y, float w, float h, Color c) const {
         color(c);
@@ -53,9 +62,9 @@ struct Canvas {
 
     void facet(Vec a, Vec b, Vec c, Color light, Color mid, Color dark) const {
         const SDL_Vertex vertices[]{
-            {{a.x+shift.x,a.y+shift.y},light,{}},
-            {{b.x+shift.x,b.y+shift.y},mid,{}},
-            {{c.x+shift.x,c.y+shift.y},dark,{}}
+            {{a.x+shift.x,a.y+shift.y},paint(light),{}},
+            {{b.x+shift.x,b.y+shift.y},paint(mid),{}},
+            {{c.x+shift.x,c.y+shift.y},paint(dark),{}}
         };
         SDL_RenderGeometry(r,nullptr,vertices,3,nullptr,0);
     }
@@ -63,6 +72,7 @@ struct Canvas {
     void polygon(std::initializer_list<Vec> points, Color c) const {
         const auto start=points.begin();
         if (points.size()<3) return;
+        c=paint(c);
         const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},c,{}}; };
         // Most shapes are triangles or quads. Larger fans still fit on the stack.
         std::array<SDL_Vertex,24> vertices;
@@ -114,6 +124,7 @@ struct Canvas {
             return points;
         }();
         center+=shift;
+        tint=paint(tint);
         std::array<SDL_Vertex,edges+1> vertices{};
         vertices[0]={{center.x,center.y},tint,{}};
         std::array<int,edges*3> indices{};
@@ -154,6 +165,16 @@ inline float ease(float progress) {
 inline constexpr int drakeStyle=1+static_cast<int>(EnemyType::Drake);
 inline constexpr int wardenStyle=drakeStyle+2;
 
+// While the world is drawn on the low-resolution pixel canvas, text is collected here
+// and drawn afterwards at full resolution so the pixel font stays legible.
+struct DeferredText {
+    Vec position;
+    std::string value;
+    int scale;
+    Color color;
+};
+extern std::vector<DeferredText>* deferredText;
+
 float random(int x, int y);
 void text(const Canvas& cv, Vec position, std::string_view value, int scale, Color c);
 float textWidth(std::string_view text, int scale);
@@ -185,5 +206,20 @@ void surgeRing(const Canvas& cv, const Surge& surge);
 void spell(const Canvas& cv, const Battle& battle);
 void stains(const Canvas& cv, const Battle& battle);
 void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued);
+
+struct FinisherCue {
+    bool swinging = false, connected = false;
+    float timer = 0, impact = 0, activeEnd = 0, advance = 0, since = 0;
+    Vec focus{};
+    Color hue{};
+};
+FinisherCue finisherCue(const Battle& battle);
+float finisherZoom(const FinisherCue& cue);
+void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& cue, int style);
+void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& cue, const Fighter* const* struck,
+                    std::size_t struckCount, int playerStyle, const int* styles, bool gore);
+const Fighter* finalVictim(const Battle& battle);
+float finalBlowFall(float fall);
+void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue);
 
 } // namespace tideward::drawing
