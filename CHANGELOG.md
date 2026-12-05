@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Each hero has two gory executions for finisher kills, and consecutive kills alternate between them. Knight: Headsman and Waist Cleave. War Princess: Royal Verdict and Crowned Severance. Wizard: Arc Rend and Frost Shatter. Sorceress: Ash Pillar and Pyre Burst. Executions cut the real figure into pieces and add blood fountains, splatter, pools, and tumbling gore.
+- Bosses keep their death pose. The hero's element strikes them, the Regent and Warden lose their armor, Medusa's snakes burst, the Tideheart erupts in brine, and the Drake loses a wing.
+- With gore off, executed bodies stay whole and blood becomes sparks or brine. Reduce Flashes softens the lightning, ice, and fire flashes.
+
 ## 1.18.0
 
 - Added Pixel Art, on by default: arenas, the title scene, and character select are drawn on a 480 × 270 pixel grid and scaled up with faint scanlines, while text stays sharp.

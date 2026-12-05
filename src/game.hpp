@@ -168,6 +168,9 @@ struct Fighter {
     bool stainedBlade = false;
     bool charged = false;
     Death death = Death::Fall;
+    // A combo finisher kill records which of the hero's two executions to play; 0 is none.
+    // It is cosmetic: the renderer stages the execution from the fall clock.
+    std::uint8_t execution = 0;
 };
 
 struct DrakeDive {
@@ -292,6 +295,7 @@ private:
     bool dropsWarpstone = false;
     std::uint32_t effectsSeed = 41737;
     bool wasGuarding = false;
+    bool executionTurn = false;
     void updatePlayer(float dt, const Input& input);
     void updateEnemy(Enemy& enemy, float dt);
     void updateSurges(float dt);

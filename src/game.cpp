@@ -87,6 +87,8 @@ Battle::Battle(int site, const Expedition& expedition, Difficulty mode, Challeng
       node(site), flares(challenge==Challenge::NoFlares ? 0 : expedition.flares), rising(expedition.highTide()),
       difficulty(mode),
       blade(expedition.blade), coat(expedition.coat) {
+    // Alternate the hero's two executions, starting from a different one per site and hero.
+    executionTurn=(site+static_cast<int>(character))%2==1;
     player.position = {275, 348};
     player.maxHealth = static_cast<float>(expedition.maxHealth());
     player.health = static_cast<float>(std::max(40, expedition.health));
@@ -183,8 +185,11 @@ void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
         target.death = &target!=&player && (kind==Debris::Brine || kind==Debris::Spark) ? Death::Burn : Death::Fall;
         if (heavy && kind == Debris::Blood && &target != &player) {
             target.death = Death::Cleave;
-            spray(Debris::Head, target.position, direction, 71, 1);
-            spray(Debris::Gore, target.position, direction, 54, 7);
+            // Executions stage their own severed parts.
+            if (!target.execution) {
+                spray(Debris::Head, target.position, direction, 71, 1);
+                spray(Debris::Gore, target.position, direction, 54, 7);
+            }
         }
     }
     if (kind==Debris::Blood || kind==Debris::Shell)
@@ -264,6 +269,10 @@ void Battle::strike(const Attack& attack) {
         swingTargets|=targetBit;
         const bool deflected=scales || (shell && !heavy && !charged);
         target.health = std::max(0.f, target.health - (deflected ? damage * .45f : damage));
+        if (finisher && target.health<=0 && target.execution==0) {
+            target.execution=static_cast<std::uint8_t>(1+2*static_cast<int>(character)+(executionTurn ? 1 : 0));
+            executionTurn=!executionTurn;
+        }
         target.flash = .16f;
         const Debris kind = character==Character::Sorceress ? Debris::Spark
             : character==Character::Wizard || enemy.type==E::Wisp || enemy.type==E::Caller ? Debris::Brine

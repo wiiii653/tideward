@@ -74,6 +74,7 @@ Select **Training** from the title screen to practice movement, parries, riposte
 
 - **Three-hit chain** — Land `J`, then `J`, then `K` (`X`, `X`, `Y` on a controller). Queue each follow-up as the previous hit connects. The second light covers a wider area and can interrupt rakers and wisps. The heavy finisher hits harder and knocks enemies farther back.
 - **Quick finisher** — Land a light hit, then press heavy to skip the second light. A miss or taking damage breaks the chain.
+- **Executions** — A finisher that kills plays one of the hero's two executions, alternating between them. The Knight beheads (Headsman) or cuts enemies in half at the waist (Waist Cleave). The War Princess impales and flings foes (Royal Verdict) or takes their head under a golden cross (Crowned Severance). The Wizard splits a body with lightning (Arc Rend) or freezes and shatters it (Frost Shatter). The Sorceress burns enemies to ash in a pillar of flame (Ash Pillar) or makes them burst into burning pieces (Pyre Burst). Bosses keep their own death but are hit by the hero's element and burst apart in their own way. With gore off, bodies stay whole and blood turns to sparks or brine.
 - **Lunging thrust** — As the Knight or War Princess, move toward an enemy and press heavy to deliver a long, narrow thrust.
 - **Dodge cancel** — Dodge during recovery after a confirmed hit to disengage early. The move still costs stamina.
 

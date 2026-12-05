@@ -32,6 +32,8 @@ struct Canvas {
     bool reduceFlashes = false;
     // A silhouette canvas paints every shape in one color, scaled by the shape's own opacity.
     bool silhouette = false;
+    // A posing canvas draws a figure for an execution to cut apart, without its ground shadow.
+    bool posing = false;
     Color silhouetteColor{255,255,255,255};
 
     Color paint(Color c) const {
@@ -218,6 +220,18 @@ float finisherZoom(const FinisherCue& cue);
 void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& cue, int style);
 void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& cue, const Fighter* const* struck,
                     std::size_t struckCount, int playerStyle, const int* styles, bool gore);
+// The stage the arena is drawn on, and a scratch target where a dying figure is drawn
+// whole so an execution can cut it apart.
+struct Stage {
+    SDL_Texture* target = nullptr;
+    SDL_Texture* scratch = nullptr;
+    float scale = 1;
+};
+extern Stage stage;
+float figureScale(int style);
+bool bleeds(int style);
+bool execution(const Canvas& cv, const Fighter& actor, int style, bool gore, float size);
+void executionAftermath(const Canvas& cv, const Fighter& actor, int style, bool gore);
 const Fighter* finalVictim(const Battle& battle);
 float finalBlowFall(float fall);
 void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue);

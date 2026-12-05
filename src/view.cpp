@@ -14,12 +14,17 @@ View::View(SDL_Renderer* r) : renderer(r) {
     };
     pixelCanvas=canvas(width/2,height/2);
     sharpCanvas=canvas(width,height);
+    pixelScratch=canvas(128,128);
+    sharpScratch=canvas(256,256);
+    for (auto* scratch : {pixelScratch,sharpScratch}) if (scratch) SDL_SetTextureBlendMode(scratch,SDL_BLENDMODE_BLEND);
 }
 
 View::~View() {
     for (auto* texture : backdrops) if (texture) SDL_DestroyTexture(texture);
     if (pixelCanvas) SDL_DestroyTexture(pixelCanvas);
     if (sharpCanvas) SDL_DestroyTexture(sharpCanvas);
+    if (pixelScratch) SDL_DestroyTexture(pixelScratch);
+    if (sharpScratch) SDL_DestroyTexture(sharpScratch);
 }
 
 bool View::ready() const {
@@ -53,12 +58,14 @@ SDL_Texture* View::beginStage() {
     SDL_RenderClear(renderer);
     stagedText.clear();
     deferredText=&stagedText;
+    drawing::stage={stage,pixelArt ? pixelScratch : sharpScratch,pixelArt ? .5f : 1.f};
     return stage;
 }
 
 void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     if (!stage) return;
     deferredText=nullptr;
+    drawing::stage={};
     SDL_SetRenderTarget(renderer,nullptr);
     int stageWidth=width, stageHeight=height;
     SDL_QueryTexture(stage,nullptr,nullptr,&stageWidth,&stageHeight);
@@ -278,7 +285,10 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     }
     for (const auto& layer : layers) {
         const bool showHealth=!boss || layer.fighter!=&boss->body;
-        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,showHealth);
+        if (layer.style==drakeStyle) {
+            drake(world,*layer.fighter,fire,showHealth);
+            if (layer.fighter->health<=0 && layer.fighter->execution) executionAftermath(world,*layer.fighter,drakeStyle,options.gore);
+        }
         else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
     }
     finisherWindup(world,battle,cue,playerStyle(battle.character));

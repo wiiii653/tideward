@@ -460,7 +460,21 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         cv.disk(focus,10+charge*8,10+charge*8,alpha(c.accent,static_cast<Uint8>(80+charge*100)),false);
 }
 
+float figureScale(int style) {
+    if (style==princessStyle) return princessCostume.scale;
+    if (style==wardenStyle) return wardenCostume.scale;
+    if (style==wizardStyle) return wizardCostume.scale;
+    if (style==sorceressStyle) return sorceressCostume.scale;
+    if (style==chargerStyle) return chargerCostume.scale;
+    if (style==stalkerStyle) return stalkerCostume.scale;
+    if (style==callerStyle) return callerCostume.scale;
+    return style>=0 && style<static_cast<int>(costumes.size()) ? costumes[style].scale : 1.f;
+}
+
+bool bleeds(int style) { return style!=3 && style!=callerStyle; }
+
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size, bool showHealth) {
+    if (actor.health<=0 && actor.execution && !cv.silhouette && execution(cv,actor,style,gore,size)) return;
     if (style==wizardStyle || style==sorceressStyle) {
         caster(cv,actor,style==wizardStyle ? Character::Wizard : Character::Sorceress,size);
         return;
@@ -517,9 +531,11 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         for (int i=3;i>0;i--)
             cv.disk(actor.position-actor.aim*(i*16.f)+Vec{0,3},27-i*4.f,5,alpha(moss,27-i*4));
     }
-    const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
-    cv.disk(shadow,35*scale+14*collapse,10*scale,alpha(outline,68));
-    cv.disk(shadow,27*scale+14*collapse,6*scale,alpha(outline,wisp ? 112 : 174));
+    if (!cv.posing) {
+        const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
+        cv.disk(shadow,35*scale+14*collapse,10*scale,alpha(outline,68));
+        cv.disk(shadow,27*scale+14*collapse,6*scale,alpha(outline,wisp ? 112 : 174));
+    }
     if (dead && wisp && collapse>.78f) {
         cv.disk(actor.position,20,6,alpha(c.accent,65),false);
         return;
