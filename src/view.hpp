@@ -43,6 +43,8 @@ private:
     // The arena is drawn into one of these and then scaled onto the screen.
     SDL_Texture* pixelCanvas = nullptr;
     SDL_Texture* sharpCanvas = nullptr;
+    SDL_Texture* pixelScratch = nullptr;
+    SDL_Texture* sharpScratch = nullptr;
     bool pixelArt = true;
     SDL_Texture* beginStage();
     void endStage(SDL_Texture* stage, float zoom=1, Vec focus={width*.5f,height*.5f});

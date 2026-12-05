@@ -270,6 +270,49 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     return run.technique==Technique::Balanced;
 }
 
+// A finisher kill records one of the hero's two executions, and consecutive kills alternate.
+static bool testExecutions() {
+    constexpr float step=1.f/120;
+    for (const auto character : playableCharacters) {
+        Expedition hero;
+        hero.character=character;
+        Battle battle(1,hero);
+        battle.enemies.resize(1);
+        battle.enemies.push_back(battle.enemies.front());
+        const int first=1+2*static_cast<int>(character);
+        std::array<int,2> moves{};
+        for (std::size_t k=0;k<moves.size();++k) {
+            for (std::size_t i=k;i<battle.enemies.size();++i) {
+                auto& body=battle.enemies[i].body;
+                body.position=battle.player.position+(i==k ? Vec{60,0} : Vec{-170,0});
+                body.health=body.maxHealth=200;
+                body.action=Action::Breathe;
+                body.timer=-10;
+            }
+            auto& target=battle.enemies[k].body;
+            battle.stamina=100;
+            Input input;
+            input.light=true;
+            battle.update(step,input);
+            for (int i=0;i<60 && !battle.canLink();++i) battle.update(step,{});
+            const float follow=attackProfile(Action::Light,character)->follow;
+            for (int i=0;i<60 && battle.player.timer<follow;++i) battle.update(step,{});
+            if (!battle.canLink() || target.execution!=0) return false;
+            target.health=1;
+            input={};
+            input.heavy=true;
+            battle.update(step,input);
+            if (battle.player.action!=Action::Finisher) return false;
+            for (int i=0;i<60;++i) battle.update(step,{});
+            moves[k]=target.execution;
+            if (target.health>0 || moves[k]<first || moves[k]>first+1) return false;
+            for (int i=0;i<90;++i) battle.update(step,{});
+        }
+        if (moves[0]==moves[1]) return false;
+    }
+    return true;
+}
+
 static bool testCorruptCheckpoints(const std::filesystem::path& directory) {
     constexpr std::array fields{
         "1 100 0 2 0", "1 100 0 2 0 0 0", "1 100 0 2 0 0 0 0 0",
@@ -318,7 +361,8 @@ static bool testChallenges() {
 }
 
 bool selfTest(const std::filesystem::path& directory) {
-    if (!testVariants() || !testCombatOptions(directory) || !testCorruptCheckpoints(directory) || !testChallenges()) return false;
+    if (!testVariants() || !testCombatOptions(directory) || !testCorruptCheckpoints(directory) || !testChallenges()
+        || !testExecutions()) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

@@ -343,6 +343,39 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         reduced.reduceFlashes=true;
         view.draw(Screen::Field,expedition,1,0,true,&storm,reduced,-1,true,storm.time,.75f,"",SaveIssue::None);
         if (!frame("reduced-flashes.bmp")) return false;
+
+        // Each hero's two executions at three points on the death clock, plus bloodless and boss variants.
+        const auto execute=[&](int site, int move, float fall, bool gore, const std::string& name) {
+            Expedition hero;
+            hero.character=playableCharacters[static_cast<std::size_t>((move-1)/2)];
+            Battle staged(site,hero);
+            staged.time=3.2f;
+            staged.player.position={420,350};
+            auto& victim=staged.enemies.front().body;
+            victim.position={540,352};
+            victim.health=0;
+            victim.fall=fall;
+            victim.recoil={1,0};
+            victim.wounds=2;
+            victim.execution=static_cast<std::uint8_t>(move);
+            victim.death=castsSpells(hero.character) ? Death::Burn : Death::Cleave;
+            if (staged.enemies.size()<2) staged.enemies.push_back(staged.enemies.front());
+            auto& bystander=staged.enemies.back().body;
+            bystander=Fighter{};
+            bystander.position={820,430};
+            bystander.facing={-1,0};
+            Options look;
+            look.gore=gore;
+            view.draw(Screen::Field,hero,site,0,true,&staged,look,-1,false,staged.time,0,"",SaveIssue::None);
+            return frame(name.c_str());
+        };
+        for (int move=1;move<=8;++move) {
+            const auto id=std::to_string(move);
+            if (!execute(1,move,.3f,true,"execution-"+id+".bmp")) return false;
+            if (move%2==0 && !execute(1,move,.7f,true,"execution-"+id+"-rest.bmp")) return false;
+            if ((move==1 || move==4) && !execute(1,move,.3f,false,"execution-"+id+"-clean.bmp")) return false;
+        }
+        if (!execute(finalNode,7,.2f,true,"execution-medusa.bmp")) return false;
     }
     for (const auto character : {Character::Wizard,Character::Sorceress}) {
         const bool wizard=character==Character::Wizard;

@@ -153,8 +153,8 @@ const Fighter* finalVictim(const Battle& battle) {
 }
 
 float finalBlowFall(float fall) {
-    // The last body falls at half speed for 0.4 s, then catches up before the clock stops at 0.7 s.
-    return fall<.4f ? fall*.5f : std::min(.43f,.2f+(fall-.4f)*.77f);
+    // The last body falls at half speed for 0.4 s, then catches up as the clock stops at 0.7 s.
+    return fall<.4f ? fall*.5f : std::min(.7f,.2f+(fall-.4f)*(.5f/.3f));
 }
 
 void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue) {
