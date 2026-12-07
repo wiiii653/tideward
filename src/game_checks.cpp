@@ -360,9 +360,32 @@ static bool testChallenges() {
     return timed.lost && !timed.won && timed.player.health>0;
 }
 
+static bool testWalking() {
+    constexpr float step=1.f/120;
+    for (float direction : {-1.f,1.f}) {
+        Battle battle(1,{});
+        auto& player=battle.player;
+        player.position={480,348};
+        for (auto& enemy : battle.enemies) enemy.body.position=player.position+Vec{300*direction,0};
+
+        battle.update(step,Input{{direction,0}});
+        if (direction*player.facing.x<=0 || player.walkPhase<=0) return false;
+        const float forwardPhase=player.walkPhase;
+        Input retreat{{-direction,0}};
+        retreat.guard=true;
+        battle.update(step,retreat);
+        if (direction*player.facing.x<=0 || player.walkPhase>=forwardPhase) return false;
+
+        const float stoppedPhase=player.walkPhase, idleMotion=player.gait;
+        battle.update(step,{});
+        if (player.walkPhase!=stoppedPhase || player.gait<=idleMotion) return false;
+    }
+    return true;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
     if (!testVariants() || !testCombatOptions(directory) || !testCorruptCheckpoints(directory) || !testChallenges()
-        || !testExecutions()) return false;
+        || !testExecutions() || !testWalking()) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

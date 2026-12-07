@@ -64,6 +64,15 @@ int enemyStyle(EnemyType type) {
     return 1+static_cast<int>(type);
 }
 
+struct WalkCycle {
+    WalkCycle(float phase, float pace) : stride(pace*std::cos(phase)), swing(-pace*std::sin(phase)) {}
+
+    // Lift on the forward swing of the cosine stride. Playing the cycle in reverse backpedals.
+    float lift(float leg) const { return std::max(0.f,swing*leg); }
+
+    float stride, swing;
+};
+
 struct Pose {
     Vec hand{20,-39};
     float bend=0, drop=0, blade=-.83f;
@@ -146,7 +155,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
     const float fall=dead ? ease(actor.fall/.43f) : 0;
     const float face=actor.facing.x<0 ? -1.f : 1.f;
     const float pulse=std::sin(actor.gait*.74f)*(1-fall);
-    const float stride=actor.pace*std::cos(actor.gait)*(1-fall);
+    const WalkCycle walk(actor.walkPhase,actor.pace*(1-fall));
     const float charge=fire ? ease(fire->age/fire->warning()) : 0;
     const bool flying=airborne(actor.action);
     const float liftOff=actor.action==Action::Takeoff ? ease(actor.timer/DrakeDive::tracking) : 0;
@@ -182,7 +191,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
         lean=16*remaining;
         jaw=2+10*remaining;
     }
-    const float bob=-3.7f*std::abs(std::sin(actor.gait))*actor.pace+1.6f*pulse;
+    const float bob=-3.7f*std::abs(walk.swing)+1.6f*pulse;
     const auto joint=[&](float x,float y) {
         const float weight=std::clamp((-y-8)/55,0.f,1.f);
         return actor.position+Vec{(x+17*fall)*face,y*(1-fall*.77f)+bob*weight-altitude};
@@ -248,10 +257,11 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
          {joint(39,-142+flap*.55f),joint(14,-119+flap*.45f),joint(-11,-102+flap*.28f),joint(-21,-77)},
          {43,57,79,255},{82,111,126,255});
 
-    const auto leg=[&](float x,float weight,bool far) {
+    const auto leg=[&](float x,float side,float reach,bool far) {
+        const float step=walk.stride*side*reach, lift=walk.lift(side)*9;
         const float z=far ? -7.f : 0.f;
-        const Vec shoulder=joint(x,-42+z), knee=joint(x-13+weight*.4f,-20+z);
-        const Vec foot=joint(x+9+weight,-3+z-std::max(0.f,weight*.35f));
+        const Vec shoulder=joint(x,-42+z), knee=joint(x-13+step*.4f,-20+z-lift*.4f);
+        const Vec foot=joint(x+9+step,-3+z-lift);
         cv.segment(shoulder,knee,19,outline);
         cv.segment(knee,foot,14,outline);
         cv.segment(shoulder,knee,14,far ? shadow : hide);
@@ -261,8 +271,8 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
             cv.polygon({toe+Vec{0,-2},toe+Vec{(16-i*3.f)*face,2},toe+Vec{2*face,5}},far ? scale : bone);
         }
     };
-    leg(-31,stride*16,true);
-    leg(16,-stride*18,true);
+    leg(-31,1,16,true);
+    leg(16,-1,18,true);
     cv.polygon({joint(-55,-43),joint(-40,-63),joint(-10,-72),joint(25,-63),head(53,-51),
                 joint(26,-28),joint(-7,-22),joint(-46,-27)},outline);
     cv.polygon({joint(-50,-43),joint(-35,-60),joint(-10,-67),joint(23,-59),head(47,-49),
@@ -278,8 +288,8 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
         cv.polygon({joint(x-5,y-5),joint(x+1,y-7),joint(x+5,y-2),joint(x+1,y+1)},hide);
         cv.line(joint(x-4,y-5),joint(x+1,y-7),edge);
     }
-    leg(-35,-stride*18,false);
-    leg(20,stride*21,false);
+    leg(-35,-1,18,false);
+    leg(20,1,21,false);
     wing(joint(17,-60),joint(-23,-109-flap),
          {joint(-101,-130-flap),joint(-105,-83-flap*.76f),joint(-70,-55-flap*.40f),joint(-27,-50)},
          {87,71,109,255},scale);
@@ -318,8 +328,8 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const float roll=actor.action==Action::Dodge ? ease(actor.timer/.25f) : 0;
     const float turn=side*(roll*2*pi-collapse*1.52f);
     const float cs=std::cos(turn), sn=std::sin(turn);
-    const float stride=actor.pace*std::cos(actor.gait);
-    const float bob=2*std::sin(actor.gait*.63f)-2*std::abs(stride);
+    const WalkCycle walk(actor.walkPhase,actor.pace*(1-collapse));
+    const float bob=2*std::sin(actor.gait*.63f)-2*std::abs(walk.swing);
     const auto* attack=attackProfile(actor.action,character);
     const float charge=attack ? ease(actor.timer/attack->impact) : 0;
     const float release=attack && actor.timer>=attack->impact
@@ -329,15 +339,15 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse)};
     const auto at=[&](float x,float y) {
         const float u=side*(x+bend*std::clamp(-y/85.f,0.f,1.f))*scale;
-        const float v=(y+29+bob)*scale;
+        const float v=(y+29+bob*std::clamp((-y-12)/17,0.f,1.f))*scale;
         return base+Vec{u*cs-v*sn,u*sn+v*cs};
     };
     const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*(cv.reduceFlashes ? .35f : 1.55f)),actor,cv.reduceFlashes); };
     const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
-    const float hem=std::sin(actor.gait*.83f)*3+stride*7;
+    const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7;
     cv.disk(actor.position+Vec{0,3},33*scale,8*scale,alpha(outline,153));
     for (float foot : {-1.f,1.f}) {
-        const Vec ankle=at(foot*(10+stride*12),-3);
+        const Vec ankle=at(foot*(10+walk.stride*19),-3-walk.lift(foot)*8);
         cv.segment(at(foot*8,-29),ankle,9*scale,outline);
         cv.segment(ankle,ankle+Vec{side*7*scale,0},7*scale,lit(c.shade));
     }
@@ -493,10 +503,11 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     const float scale=c.scale*size;
     const float front=actor.facing.x<0 ? -1.f : 1.f;
     const float pace=actor.pace*(1-collapse);
-    const float stride=pace*std::cos(actor.gait);
+    const WalkCycle walk(actor.walkPhase,pace);
+    const float stride=walk.stride;
     const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
     const auto p=pose(actor,stride*25,stalker ? 1 : charger ? 2 : caller ? 3 : style);
-    const float bounce=-pace*std::abs(std::sin(actor.gait))*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
+    const float bounce=-std::abs(walk.swing)*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
     const bool rolling=!dead && actor.action==Action::Dodge;
     const float roll=rolling ? ease(actor.timer/.25f) : 0;
@@ -637,7 +648,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         for (int i : {-1,1}) {
             const float open=std::abs(p.bend)*.29f;
             const float step=stride*(raker ? 24.f : shell ? 14.f : 20.f)*i;
-            const float footLift=std::max(0.f,std::sin(actor.gait)*i)*(raker ? 13.f : 10.f)*pace;
+            const float footLift=walk.lift(i)*(raker ? 13.f : 10.f);
             const float footX=i*(9+open)+step;
             const float footY=-footLift-std::max(0.f,p.drop-12)*.48f+i*1.5f-1.5f;
             const Vec foot=joint(footX,footY);

@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.19.1
+
+- Fixed backward-looking walk cycles. Feet lift in the direction of travel, and fighters backpedal when retreating with their guard raised.
+
 ## 1.19.0
 
 - Each hero has two gory executions for finisher kills, and consecutive kills alternate between them. Knight: Headsman and Waist Cleave. War Princess: Royal Verdict and Crowned Severance. Wizard: Arc Rend and Frost Shatter. Sorceress: Ash Pillar and Pyre Burst. Executions cut the real figure into pieces and add blood fountains, splatter, pools, and tumbling gore.
