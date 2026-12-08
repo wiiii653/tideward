@@ -1,0 +1,16 @@
+scripts:
+  # Runs inside each new Orca worktree (cwd = the new checkout).
+  # Configures and builds Tideward so agents can run ctest and --smoke right away.
+  setup: |
+    set -e
+    for tool in cmake git; do
+      command -v "$tool" >/dev/null 2>&1 || { echo "Tideward setup: $tool is required (CMake 3.20+)." >&2; exit 1; }
+    done
+    if command -v pkg-config >/dev/null 2>&1 && ! pkg-config --atleast-version=2.0.18 sdl2; then
+      echo "Tideward setup: SDL2 2.0.18 or newer was not found by pkg-config; CMake may fail." >&2
+    fi
+    jobs="$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)"
+    cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+    cmake --build build --config Release -j"$jobs"
+    mkdir -p /tmp/tideward-captures
+    echo "Tideward setup done. Test with: ctest --test-dir build -C Release --output-on-failure"

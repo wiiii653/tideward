@@ -10,6 +10,8 @@ constexpr auto padBindingCount=static_cast<std::size_t>(Binding::Up);
 constexpr std::array bindingNames{"LIGHT ATTACK","HEAVY ATTACK","GUARD","DODGE","FLARE",
                                    "MOVE UP","MOVE DOWN","MOVE LEFT","MOVE RIGHT"};
 
+enum class HudText { Normal, Large };
+
 struct Options {
     int music = 8;
     int effects = 10;
@@ -23,6 +25,8 @@ struct Options {
     bool accessibleColors = false;
     bool reduceFlashes = false;
     bool pixelArt = true;
+    HudText hudText = HudText::Normal;
+    bool crt = false;
     std::array<int,bindingCount> keys{};
     std::array<int,padBindingCount> buttons{};
 };

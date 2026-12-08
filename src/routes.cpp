@@ -134,8 +134,54 @@ int Expedition::activeRegion() const {
     return regionCount - 1;
 }
 
-bool Expedition::regionalBossesDefeated() const {
-    return std::all_of(regions.begin(),regions.end(),[this](const Region& region) { return done(region.last); });
+int Expedition::ownedBoons() const {
+    int count=0;
+    for (std::size_t i=0;i<boons.size();++i) count+=hasBoon(static_cast<Boon>(i));
+    return count;
+}
+
+int Expedition::clearedBosses() const {
+    return static_cast<int>(std::count_if(regions.begin(),regions.end(),[this](const Region& region) {
+        return done(region.last);
+    }));
+}
+
+bool Expedition::regionalBossesDefeated() const { return clearedBosses()==regionCount; }
+
+int Expedition::pendingBoonRegion() const {
+    const int owned=ownedBoons();
+    return owned<clearedBosses() ? owned : -1;
+}
+
+std::array<Boon,boonOfferCount> Expedition::boonOffers() const {
+    std::array<Boon,boonOfferCount> offers{};
+    offers.fill(Boon::Count);
+    const int region=pendingBoonRegion();
+    if (region<0) return offers;
+
+    std::array<Boon,boons.size()> pool{};
+    std::size_t count=0;
+    for (std::size_t i=0;i<boons.size();++i) {
+        const auto boon=static_cast<Boon>(i);
+        if (!hasBoon(boon)) pool[count++]=boon;
+    }
+    // Mix the expedition seed and boss index before making three draws without replacement.
+    std::uint32_t state=boonSeed+0x9e3779b9u*static_cast<std::uint32_t>(region+1);
+    for (auto& offer : offers) {
+        state=1664525u*state+1013904223u;
+        const auto index=(state>>8)%count;
+        offer=pool[index];
+        pool[index]=pool[--count];
+    }
+    return offers;
+}
+
+bool Expedition::chooseBoon(Boon boon) {
+    if (boon==Boon::Count || pendingBoonRegion()<0) return false;
+    const auto offers=boonOffers();
+    if (std::find(offers.begin(),offers.end(),boon)==offers.end()) return false;
+    boonMask|=boonBit(boon);
+    return true;
 }
 
 int Expedition::courtKeyCount() const {
@@ -206,6 +252,10 @@ void Expedition::complete(int node, int remainingHealth, int remainingFlares, bo
     const auto kind = sites[node].kind;
     if (kind == Kind::Boss && node != finalNode) health = maxHealth();
     flares = std::clamp(remainingFlares + (kind == Kind::Cache ? 2 : kind == Kind::Boss ? 1 : 0), 0, maxFlares);
+    if (hasBoon(Boon::Tidecaller) && ++tidecallerWins==3) {
+        tidecallerWins=0;
+        flares=std::min(maxFlares,flares+1);
+    }
     salvage += salvageReward(kind);
 }
 

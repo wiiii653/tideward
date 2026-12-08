@@ -2,12 +2,18 @@
 #include "input_bindings.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <utility>
 
 namespace tideward {
 namespace {
+void addStat(std::uint64_t& total, std::uint64_t count=1) {
+    total+=std::min(count,std::numeric_limits<std::uint64_t>::max()-total);
+}
+
 bool checkpointPresent(const std::filesystem::path& path) {
     if (path.empty()) return false;
     std::error_code error;
@@ -32,8 +38,9 @@ bool backupCheckpoint(const std::filesystem::path& path) {
 
 } // namespace
 
-Game::Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window* window)
-        : view(view), sound(sound), saveFile(std::move(saveFile)), window(window) {
+Game::Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window* window,
+           std::optional<std::uint32_t> fixedBoonSeed)
+        : view(view), sound(sound), saveFile(std::move(saveFile)), window(window), fixedBoonSeed(fixedBoonSeed) {
         if (!this->saveFile.empty()) optionsFile=this->saveFile.parent_path()/"settings.dat";
         load(optionsFile,options);
         sound.volume(options.music,options.effects,options.warnings);
@@ -50,7 +57,14 @@ Game::Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window*
     }
 
 void Game::setScreen(Screen next) {
+    if (statsDirty && ((next==Screen::Title && screen==Screen::ChartPaused)
+        || (next==Screen::Chart && screen==Screen::Paused))) checkpoint();
     clearConfirmation();
+    if ((next==Screen::Chart || next==Screen::Chapter || next==Screen::Ending)
+        && expedition.pendingBoonRegion()>=0) {
+        boonReturn=next;
+        next=Screen::Boons;
+    }
     if ((screen==Screen::Chart && next==Screen::Field) || (next==Screen::Chart && screen!=Screen::Chart)
         || next==Screen::Victory || next==Screen::Defeat) curtain=.24f;
     screen=next;
@@ -130,6 +144,12 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::PixelArt:
         options.pixelArt=amount>0;
         break;
+    case Setting::HudTextSize:
+        options.hudText=amount>0 ? HudText::Large : HudText::Normal;
+        break;
+    case Setting::CRT:
+        options.crt=amount>0;
+        break;
     case Setting::Bindings:
         setScreen(Screen::Bindings);
         return;
@@ -184,9 +204,11 @@ void Game::checkpoint() {
         return;
     }
     saveIssue=!saveFile.empty() && save(saveFile,expedition) ? SaveIssue::None : SaveIssue::WriteFailed;
+    if (saveIssue==SaveIssue::None) statsDirty=false;
 }
 
 void Game::requestQuit() {
+    if (statsDirty && !canRetry(saveIssue)) checkpoint();
     if (canRetry(saveIssue) && confirmation!=Confirmation::Quit) {
         say("QUIT AGAIN TO DISCARD UNSAVED PROGRESS",Confirmation::Quit);
     } else {
@@ -219,13 +241,17 @@ void Game::start() {
     }
     lesson=-1;
     replay=practiceCrossing;
+    enterSite(selected,options.difficulty,replay && expedition.warpstoneDelivered ? challenge : Challenge::None);
+}
+
+void Game::enterSite(int site, Difficulty difficulty, Challenge replayChallenge) {
     Expedition supplies=expedition;
     if (replay) {
         supplies.health=supplies.maxHealth();
         supplies.flares=2;
     }
-    const auto replayChallenge=replay && expedition.warpstoneDelivered ? challenge : Challenge::None;
-    battle=std::make_unique<Battle>(selected,supplies,options.difficulty,replayChallenge);
+    battleDifficulty=difficulty;
+    battle=std::make_unique<Battle>(site,supplies,difficulty,replayChallenge);
     pulse=0;
     setScreen(Screen::Field);
 }
@@ -273,7 +299,8 @@ void Game::changeMenu(int offset) {
         : screen==Screen::CharacterSelect ? static_cast<int>(playableCharacters.size())
         : screen==Screen::Settings ? static_cast<int>(Setting::Count)
         : screen==Screen::Bindings ? static_cast<int>(bindingCount)+2
-        : screen==Screen::Paused ? 3 : screen==Screen::Victory ? 1 : 2;
+        : screen==Screen::Boons ? boonOfferCount
+        : (screen==Screen::Paused || screen==Screen::ChartPaused) ? 3 : screen==Screen::Victory ? 1 : 2;
     if (size>1) {
         menu=(menu+offset+size)%size;
         clearConfirmation();
@@ -313,6 +340,8 @@ void Game::advance() {
         if ((!hasExpedition && saveIssue!=SaveIssue::Unreadable) || confirmation==Confirmation::NewExpedition) {
             expedition={};
             expedition.character=playableCharacters[menu];
+            const auto now=static_cast<std::uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+            expedition.boonSeed=fixedBoonSeed.value_or(static_cast<std::uint32_t>(now^(now>>32)));
             selected=1;
             setScreen(Screen::Chart);
             checkpoint();
@@ -325,13 +354,18 @@ void Game::advance() {
     case Screen::Chart:
         start();
         break;
+    case Screen::ChartPaused:
+        if (menu==0) setScreen(Screen::Chart);
+        else if (menu==1) setScreen(Screen::Title);
+        else openSettings();
+        break;
     case Screen::Paused:
         if (menu==0) setScreen(Screen::Field);
         else if (menu==2) openSettings();
         else setScreen(lesson>=0 ? Screen::Title : Screen::Chart);
         break;
     case Screen::Defeat:
-        if (menu==0) start();
+        if (menu==0) enterSite(battle->node,battleDifficulty,battle->challenge);
         else setScreen(Screen::Chart);
         break;
     case Screen::Victory:
@@ -369,6 +403,12 @@ void Game::advance() {
         }
         selectRegion(sites[selected].region);
         break;
+    case Screen::Boons:
+        if (expedition.chooseBoon(expedition.boonOffers()[menu])) {
+            checkpoint();
+            setScreen(boonReturn);
+        }
+        break;
     case Screen::Chapter:
         setScreen(Screen::Chart);
         break;
@@ -384,6 +424,8 @@ void Game::advance() {
         else if (menu==static_cast<int>(Setting::AccessibleColors)) changeSetting(Setting::AccessibleColors,options.accessibleColors ? -1 : 1);
         else if (menu==static_cast<int>(Setting::ReduceFlashes)) changeSetting(Setting::ReduceFlashes,options.reduceFlashes ? -1 : 1);
         else if (menu==static_cast<int>(Setting::PixelArt)) changeSetting(Setting::PixelArt,options.pixelArt ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::HudTextSize)) changeSetting(Setting::HudTextSize,options.hudText==HudText::Large ? -1 : 1);
+        else if (menu==static_cast<int>(Setting::CRT)) changeSetting(Setting::CRT,options.crt ? -1 : 1);
         else changeSetting(static_cast<Setting>(menu),1);
         break;
     case Screen::Bindings:
@@ -425,7 +467,10 @@ void Game::key(Key key) {
         } else if (screen==Screen::Settings) setScreen(settingsReturn);
         else if (screen==Screen::Field) setScreen(Screen::Paused);
         else if (screen==Screen::Paused) setScreen(Screen::Field);
-        else if (screen==Screen::Chart || screen==Screen::Ending || screen==Screen::CharacterSelect) setScreen(Screen::Title);
+        else if (screen==Screen::Chart) setScreen(Screen::ChartPaused);
+        else if (screen==Screen::ChartPaused) setScreen(Screen::Chart);
+        else if (screen==Screen::Ending || screen==Screen::CharacterSelect
+                 || screen==Screen::Boons) setScreen(Screen::Title);
         else if (screen==Screen::Victory || screen==Screen::Chapter) advance();
         else if (screen==Screen::Defeat) setScreen(Screen::Chart);
         return;
@@ -528,7 +573,7 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::Bindings && !awaitingBinding) {
         for (int i=0;i<static_cast<int>(bindingCount)+2;i++) {
-            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,layout::settings.rowHeight)) continue;
+            if (!hit(235,layout::bindings.rowY+i*layout::bindings.rowPitch,490,layout::bindings.rowHeight)) continue;
             menu=i;
             advance();
             return;
@@ -561,20 +606,29 @@ void Game::click(Vec p) {
             else if (expedition.salvage>=2 && expedition.health<expedition.maxHealth()) key(Key::Heal);
         }
         else if (hit(25,layout::chart.techniqueY-3,550,16)) key(Key::Technique);
-    } else if (screen==Screen::Paused || screen==Screen::Victory || screen==Screen::Defeat) {
-        if (hit(320,256,320,35)) {
+    } else if (screen==Screen::Paused || screen==Screen::ChartPaused || screen==Screen::Victory || screen==Screen::Defeat) {
+        if (hit(layout::result.x,layout::result.firstY,layout::result.width,layout::result.height)) {
             menu=0;
             advance();
-        } else if (screen!=Screen::Victory && hit(320,301,320,35)) {
+        } else if (screen!=Screen::Victory && hit(layout::result.x,layout::result.secondY,layout::result.width,layout::result.height)) {
             menu=1;
             advance();
-        } else if (screen==Screen::Paused && hit(320,346,320,35)) {
+        } else if ((screen==Screen::Paused || screen==Screen::ChartPaused) && hit(layout::result.x,layout::result.thirdY,layout::result.width,layout::result.height)) {
             menu=2;
             advance();
         }
+    } else if (screen==Screen::Boons) {
+        for (int i=0;i<boonOfferCount;++i) {
+            if (hit(layout::boonChoice.x,layout::boonChoice.y+i*layout::boonChoice.pitch,
+                    layout::boonChoice.width,layout::boonChoice.height)) {
+                menu=i;
+                advance();
+                return;
+            }
+        }
     } else if (screen==Screen::Ending) {
-        if (hit(61,332,200,35)) advance();
-        else if (hit(276,332,250,35)) key(Key::Next);
+        if (hit(layout::ending.titleX,layout::ending.y,layout::ending.titleWidth,35)) advance();
+        else if (hit(layout::ending.chartX,layout::ending.y,layout::ending.chartWidth,35)) key(Key::Next);
     } else if (screen==Screen::Chapter && hit(61,332,260,35)) {
         advance();
     }
@@ -585,6 +639,11 @@ void Game::update(Input input) {
     curtain=std::max(0.f,curtain-tick);
     noticeTime=std::max(0.f,noticeTime-tick);
     if (noticeTime==0) confirmation=Confirmation::None;
+    const bool campaignField=screen==Screen::Field && battle && !battle->won && !battle->lost && lesson<0 && !replay;
+    if (screen==Screen::Chart || campaignField) {
+        addStat(expedition.stats.playTicks);
+        statsDirty=true;
+    }
     if (screen!=Screen::Field || !battle) return;
     input.light=actions.light;
     input.heavy=actions.heavy;
@@ -592,9 +651,23 @@ void Game::update(Input input) {
     input.flare=actions.flare;
     actions={};
     pulse=std::max(0.f,pulse-tick*1.15f);
+    const int priorExecutions=battle->executions;
     battle->update(tick,input);
+    if (campaignField) addStat(expedition.stats.executions,battle->executions-priorExecutions);
     if (lesson==0 && length(battle->player.position-Vec{275,348})>=34) lesson=1;
     for (Event event : battle->events) {
+        if (campaignField) {
+            switch (event) {
+            case Event::Parry: addStat(expedition.stats.parries); break;
+            case Event::Riposte: addStat(expedition.stats.ripostes); break;
+            case Event::Flare: addStat(expedition.stats.flaresUsed); break;
+            case Event::Loss:
+                addStat(expedition.stats.defeats);
+                checkpoint();
+                break;
+            default: break;
+            }
+        }
         sound.play(!options.gore && event==Event::Finish ? Event::HeavyHit : event);
         if (event==Event::BossPhase && battle->medusaPhase==3)
             sound.intensity(true,sites[battle->node].region,true);

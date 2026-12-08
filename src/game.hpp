@@ -20,6 +20,7 @@ struct Vec {
 float length(Vec value);
 Vec unit(Vec value);
 
+constexpr int simulationHz = 120;
 constexpr int nodeCount = 37;
 constexpr int regionCount = 4;
 constexpr int floodgate = 8;
@@ -38,6 +39,18 @@ enum class SiteModifier { None, Mist, Swift, DriftingCurrent };
 enum class Power { Vitality, Stamina, Fury, Ward };
 enum class Gear { Blade, Coat, Vitality };
 enum class Difficulty { Story, Standard, Hard };
+
+struct DifficultyProfile {
+    float enemyHealth, windup, attackCooldown;
+    int simultaneousAttackers;
+    float incomingDamage, parryWindow;
+};
+
+constexpr std::array difficultyProfiles{
+    DifficultyProfile{.88f,1.22f,1.25f,1,.75f,.27f},
+    DifficultyProfile{1.f,1.f,1.f,2,1.f,.18f},
+    DifficultyProfile{1.15f,.84f,.84f,2,1.20f,.13f}
+};
 enum class Technique { Balanced, Flow, Breaker };
 constexpr std::array difficultyNames{"STORY","STANDARD","HARD"};
 constexpr std::array techniqueNames{"BALANCED","FLOW","BREAKER"};
@@ -114,6 +127,29 @@ struct DrakeTrail {
     bool hunting = false;
 };
 
+enum class Boon { Undertow, SecondWind, Bloodtide, Slipstream, EmberEdge, Tidecaller,
+                  BulwarkOath, Riptide, Surefoot, DeepBreath, Count };
+struct BoonInfo { const char* name; const char* effect; };
+constexpr std::array<BoonInfo,static_cast<std::size_t>(Boon::Count)> boons{{
+    {"UNDERTOW","PARRIES PUSH BACK NEARBY ENEMIES."},
+    {"SECOND WIND","SURVIVE ONE LETHAL HIT PER BATTLE WITH 1 VITALITY."},
+    {"BLOODTIDE","EACH KILL RESTORES 3 VITALITY."},
+    {"SLIPSTREAM","DODGES COST 25% LESS STAMINA."},
+    {"EMBER EDGE","FINISHERS IGNITE ENEMIES FOR A SHORT BURN."},
+    {"TIDECALLER","GAIN A FLARE EVERY THREE EXPEDITION WINS."},
+    {"BULWARK OATH","GUARDED HITS COST 25% LESS STAMINA."},
+    {"RIPTIDE","RIPOSTES LAST LONGER AND HIT HARDER."},
+    {"SUREFOOT","MOVE 8% FASTER OUTSIDE OF ATTACKS."},
+    {"DEEP BREATH","REGAIN 8% MORE STAMINA WHILE UNGUARDED."}
+}};
+constexpr std::uint16_t boonBit(Boon boon) { return std::uint16_t{1}<<static_cast<unsigned>(boon); }
+constexpr auto allBoons=boonBit(Boon::Count)-1;
+constexpr int boonOfferCount=3;
+
+struct ExpeditionStats {
+    std::uint64_t defeats = 0, parries = 0, ripostes = 0, executions = 0, flaresUsed = 0, playTicks = 0;
+};
+
 struct Expedition {
     std::uint64_t cleared = 1;
     int health = baseVitality;
@@ -126,6 +162,17 @@ struct Expedition {
     Character character = Character::Knight;
     bool warpstoneDelivered = false;
     Technique technique = Technique::Balanced;
+    std::uint32_t boonSeed = 0;
+    std::uint16_t boonMask = 0;
+    int tidecallerWins = 0;
+    ExpeditionStats stats;
+
+    bool hasBoon(Boon boon) const { return (boonMask & boonBit(boon))!=0; }
+    int ownedBoons() const;
+    int clearedBosses() const;
+    int pendingBoonRegion() const;
+    std::array<Boon,boonOfferCount> boonOffers() const;
+    bool chooseBoon(Boon boon);
 
     bool done(int node) const;
     bool carryingWarpstone() const { return done(finalNode) && !warpstoneDelivered; }
@@ -188,8 +235,8 @@ struct Enemy {
     EnemyType type{};
     float phase = 0;
     int lunges = 0;
-    bool pouncing = false;
-    float nextCast = 0;
+    bool pouncing = false, countering = false;
+    float nextCast = 0, burn = 0;
     DrakeDive dive;
 };
 
@@ -233,6 +280,14 @@ enum class Challenge { None, OneHit, NoFlares, Timed };
 constexpr std::array challengeNames{"NORMAL REPLAY","ONE HIT","NO FLARES","30 SECONDS"};
 constexpr float challengeTime=30.f;
 
+enum class EnemyAttack { Strike, Lunge, Counter, Dive, FireBreath };
+
+struct DamageSource {
+    std::optional<EnemyType> enemy;
+    EnemyAttack attack = EnemyAttack::Strike;
+    TerrainHazard hazard = TerrainHazard::None;
+};
+
 struct Battle {
     Character character;
     Technique technique;
@@ -260,7 +315,8 @@ struct Battle {
     Power lastPower = Power::Vitality;
     int medusaPhase = 1;
     int chainHits = 0, bestChain = 0;
-    int parries = 0;
+    int parries = 0, executions = 0;
+    std::optional<DamageSource> lastDamage;
     bool rising = false, won = false, lost = false, guarding = false;
 
     Battle(int site, const Expedition& expedition, Difficulty difficulty = Difficulty::Standard,
@@ -271,13 +327,20 @@ struct Battle {
     }
     bool collecting() const { return fieldCleared && collectiblesRemaining()>0; }
     bool fightingSite() const { return wave>=firstSiteWave; }
+    bool hasBoon(Boon boon) const { return (boonMask & boonBit(boon))!=0; }
+    float riposteDuration() const { return hasBoon(Boon::Riptide) ? 3.25f : 2.5f; }
     bool canLink() const {
         return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
     }
 
 private:
     Difficulty difficulty;
-    float parryWindow() const;
+    DifficultyProfile profile;
+    float regionTempo;
+    std::uint16_t boonMask;
+    bool secondWindUsed = false;
+    void rewardKill();
+    bool attackSlot(const Enemy& enemy) const;
     enum class Command { None, Light, Heavy, Dodge };
     Command queued = Command::None;
     Vec queuedMove;
@@ -307,7 +370,7 @@ private:
     void impact(Fighter& target, Vec direction, bool heavy, Debris kind);
     float roll();
     void strike(const Attack& attack);
-    void hurt(float damage, Vec origin, Enemy* enemy);
+    void hurt(float damage, Vec origin, DamageSource source, Enemy* guardTarget = nullptr);
 };
 
 bool selfTest(const std::filesystem::path& directory);

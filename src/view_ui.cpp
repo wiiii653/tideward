@@ -82,8 +82,25 @@ void text(const Canvas& cv, Vec position, std::string_view value, int scale, Col
         }
         x += 6 * scale;
     }
+    if (pixels.empty()) return;
+    float sx=1, sy=1;
+    SDL_RenderGetScale(cv.r,&sx,&sy);
+    const bool fractional=std::floor(sx)!=sx || std::floor(sy)!=sy;
+    if (fractional) {
+        // Snap shared glyph edges together so fractional viewports leave no holes in the strokes.
+        for (auto& pixel : pixels) {
+            const int right=static_cast<int>(std::lround((pixel.x+pixel.w)*sx));
+            const int bottom=static_cast<int>(std::lround((pixel.y+pixel.h)*sy));
+            pixel.x=static_cast<int>(std::lround(pixel.x*sx));
+            pixel.y=static_cast<int>(std::lround(pixel.y*sy));
+            pixel.w=right-pixel.x;
+            pixel.h=bottom-pixel.y;
+        }
+        SDL_RenderSetScale(cv.r,1,1);
+    }
     cv.color(c);
-    if (!pixels.empty()) SDL_RenderFillRects(cv.r, pixels.data(), static_cast<int>(pixels.size()));
+    SDL_RenderFillRects(cv.r,pixels.data(),static_cast<int>(pixels.size()));
+    if (fractional) SDL_RenderSetScale(cv.r,sx,sy);
 }
 
 void center(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c) {
@@ -403,10 +420,56 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
     const auto technique=static_cast<std::size_t>(run.technique);
     text(cv,{25,layout::chart.techniqueY},"T / RT STYLE: "+std::string(techniqueNames[technique])+"   /   "
         +techniqueDescriptions[technique],1,teal);
+    if (run.boonMask) {
+        std::string owned="TIDE BOONS  ";
+        bool first=true;
+        for (std::size_t i=0;i<boons.size();++i) {
+            if (!run.hasBoon(static_cast<Boon>(i))) continue;
+            if (!first) owned+=" / ";
+            owned+=boons[i].name;
+            first=false;
+        }
+        text(cv,{25,528},owned,1,amber);
+    }
     const bool nearby=trail.site>=chapter.first && trail.site<=chapter.mapEnd();
     text(cv,{730,500},nearby ? trail.hunting ? "DRAKE HUNTING" : "DRAKE PATROLLING"
         : run.highTide() ? "SURGES IN EXPOSED RUINS" : "TIDE SHIFTS EVERY 2 WINS",
         1,nearby ? (trail.hunting ? coral : teal) : run.highTide() ? coral : muted);
+    text(cv,{730,520},"ESC / START  PAUSE",1,muted);
+}
+
+static void defeatRecap(const Canvas& cv, const Battle& battle) {
+    const bool timedOut=battle.challenge==Challenge::Timed && battle.player.health>0;
+    if (timedOut) {
+        center(cv,480,222,"THE TRIAL CLOCK RAN OUT",1,coral);
+        center(cv,480,238,"CLOSE THE GAP WHILE ENEMIES RECOVER.",1,muted);
+        return;
+    }
+    if (!battle.lastDamage) return;
+    const auto& cause=*battle.lastDamage;
+    std::string source;
+    const char* tip;
+    if (cause.enemy) {
+        const auto i=static_cast<std::size_t>(cause.attack);
+        constexpr std::array attacks{"STRIKE","LUNGE","COUNTER","DIVE","FIRE BREATH"};
+        constexpr std::array tips{"GUARD JUST BEFORE THE SWING LANDS.","DODGE ACROSS THE LUNGE PATH.",
+            "WAIT FOR THE FOLLOW-UP SWING BEFORE ATTACKING.","LEAVE THE LANDING RING WHEN IT LOCKS.",
+            "STEP OUT OF THE MARKED FIRE LANE."};
+        const auto name=battle.node==mirrorWarden && *cause.enemy==EnemyType::Regent
+            ? "MIRROR WARDEN" : enemyName(*cause.enemy);
+        source=std::string(name)+" / "+attacks[i];
+        tip=tips[i];
+    } else {
+        const auto i=static_cast<std::size_t>(cause.hazard);
+        constexpr std::array hazards{"","FLOOD SURGE","CINDERS","CURRENT","MEDUSA'S GAZE","FIRE BREATH"};
+        constexpr std::array tips{"","STEP OUTSIDE THE FLOOD RING.","LEAVE THE RING BEFORE THE CINDERS FALL.",
+            "STEP OUT OF THE CURRENT BEFORE IT BREAKS.","LEAVE THE MARKED LANE BEFORE THE BEAM FIRES.",
+            "STEP OUT OF THE MARKED FIRE LANE."};
+        source=hazards[i];
+        tip=tips[i];
+    }
+    center(cv,480,222,"FELLED BY "+source,1,coral);
+    center(cv,480,238,tip,1,muted);
 }
 
 void View::banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay) {
@@ -414,8 +477,13 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
     cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
     const bool won=overlay==Screen::Victory;
-    cv.rect(274,147,412,paused ? 322 : 247,pane);
-    cv.frame(274,147,412,paused ? 322 : 247,rule);
+    int boonRows=0;
+    if (paused) {
+        for (std::size_t i=0;i<boons.size();++i) boonRows+=battle.hasBoon(static_cast<Boon>(i));
+    }
+    const int extra=boonRows*13+(boonRows ? 6 : 0);
+    cv.rect(274,147,412,paused ? 322+extra : 247,pane);
+    cv.frame(274,147,412,paused ? 322+extra : 247,rule);
     cv.line({293,164},{667,164},moss);
     if (!paused) {
         Fighter pose;
@@ -432,16 +500,17 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
     const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED"
         : recovered ? "WARPSTONE RECOVERED" : "CROSSING SECURED";
     center(cv,480,183,paused ? "EXPEDITION PAUSED" : won ? victory : battle.challenge==Challenge::Timed && battle.player.health>0 ? "TIME EXPIRED" : "LAMP EXTINGUISHED",3,won ? teal : cream);
-    center(cv,480,222,paused ? (practice ? "TRAINING YARD" : sites[battle.node].name)
+    if (!paused && !won) defeatRecap(cv,battle);
+    else center(cv,480,222,paused ? (practice ? "TRAINING YARD" : sites[battle.node].name)
         : recovered ? "TAKE THE WARPSTONE TO LANTERN"
-        : won && !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[battle.node].reward)
+        : !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[battle.node].reward)
         : "THE CHART CHECKPOINT IS INTACT",1,muted);
     if (won && battle.courtKey)
         center(cv,480,238,std::string(battle.courtKey->name)+" RECOVERED",1,courtKeyColors[sites[battle.node].region]);
-    button(cv,320,256,320,paused ? "RESUME" : recovered ? "RETURN TO THE COAST"
-        : won ? "CONTINUE" : "RETRY CROSSING",menu==0);
-    if (!won) button(cv,320,301,320,practice ? "RETURN TO TITLE" : "RETURN TO CHART",menu==1);
-    if (paused) button(cv,320,346,320,"OPTIONS",menu==2);
+    button(cv,layout::result.x,layout::result.firstY,layout::result.width,paused ? "RESUME" : recovered ? "RETURN TO THE COAST"
+        : won ? "CONTINUE" : "RETRY SITE",menu==0);
+    if (!won) button(cv,layout::result.x,layout::result.secondY,layout::result.width,practice ? "RETURN TO TITLE" : "RETURN TO CHART",menu==1);
+    if (paused) button(cv,layout::result.x,layout::result.thirdY,layout::result.width,"OPTIONS",menu==2);
     if (won) {
         const std::string summary=std::to_string(static_cast<int>(std::ceil(battle.time)))+"S   /   PARRIES "
             +std::to_string(battle.parries)+"   /   DAMAGE TAKEN "
@@ -456,8 +525,15 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
         const char* moves= battle.character==Character::Wizard ? "FROST BOLT   /   LIGHTNING LANCE"
             : battle.character==Character::Sorceress ? "FLAME FAN   /   FIRE RING" : "FORWARD + HEAVY TO LUNGE";
         center(cv,480,430,moves,1,teal);
+        int y=450;
+        for (std::size_t i=0;i<boons.size();++i) {
+            if (!battle.hasBoon(static_cast<Boon>(i))) continue;
+            const auto& boon=boons[i];
+            center(cv,480,y,std::string(boon.name)+" / "+boon.effect,1,amber);
+            y+=13;
+        }
     }
-    center(cv,480,paused ? 450 : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
+    center(cv,480,paused ? 450+extra : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
 }
 
 void View::settings(const Options& options, int menu) {
@@ -469,12 +545,13 @@ void View::settings(const Options& options, int menu) {
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
-        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","REMAP CONTROLS","BACK"};
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","HUD TEXT SIZE","CRT FILTER","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
         std::to_string(options.effects*10)+"%",std::to_string(options.warnings*10)+"%",options.fullscreen ? "ON" : "OFF",
         options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
         options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
-        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF",options.pixelArt ? "ON" : "OFF","",""};
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF",options.pixelArt ? "ON" : "OFF",
+        options.hudText==HudText::Large ? "LARGE" : "NORMAL",options.crt ? (options.pixelArt ? "ON" : "ON / NEEDS PIXEL ART") : "OFF","",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
@@ -502,10 +579,10 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding) {
     text(cv,{474,126},"KEYBOARD",1,muted);
     text(cv,{624,126},"CONTROLLER",1,muted);
     for (int i=0;i<static_cast<int>(bindingCount)+2;++i) {
-        const float y=layout::settings.rowY+i*layout::settings.rowPitch;
+        const float y=layout::bindings.rowY+i*layout::bindings.rowPitch;
         const bool active=i==menu;
-        cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
-        cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
+        cv.rect(235,y,490,layout::bindings.rowHeight,active ? Color{27,61,62,255} : pane);
+        cv.frame(235,y,490,layout::bindings.rowHeight,active ? teal : rule);
         const bool binding=i<static_cast<int>(bindingCount);
         text(cv,{249,y+4},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
              2,active ? teal : cream);
@@ -515,6 +592,30 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding) {
     }
     text(cv,{235,490},awaitingBinding ? "PRESS A NEW KEY OR BUTTON   /   ESC OR START CANCEL"
         : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);
+}
+
+void View::boonChoice(const Expedition& expedition, int menu) {
+    const auto region=expedition.pendingBoonRegion();
+    if (region<0) return;
+    const Canvas cv{renderer};
+    const int theme=sites[regions[region].last].theme;
+    SDL_RenderCopy(renderer,backdrops[theme],nullptr,nullptr);
+    scenery(cv,theme);
+    cv.rect(206,90,548,358,pane);
+    cv.frame(206,90,548,358,rule);
+    center(cv,480,120,"CHOOSE A TIDE BOON",3,cream);
+    center(cv,480,153,regions[region].name,1,teal);
+    const auto offers=expedition.boonOffers();
+    for (int i=0;i<boonOfferCount;++i) {
+        const auto& boon=boons[static_cast<std::size_t>(offers[i])];
+        const float y=layout::boonChoice.y+i*layout::boonChoice.pitch;
+        const bool active=i==menu;
+        cv.rect(layout::boonChoice.x,y,layout::boonChoice.width,layout::boonChoice.height,active ? alpha(teal,39) : pane);
+        cv.frame(layout::boonChoice.x,y,layout::boonChoice.width,layout::boonChoice.height,active ? teal : rule);
+        text(cv,{layout::boonChoice.x+20,y+12},boon.name,2,active ? teal : cream);
+        text(cv,{layout::boonChoice.x+20,y+37},boon.effect,1,muted);
+    }
+    center(cv,480,427,"UP / DOWN SELECT   ENTER / A CLAIM",1,muted);
 }
 
 void View::chapter(int region) {
@@ -530,17 +631,46 @@ void View::chapter(int region) {
     button(cv,61,332,260,"OPEN CHART [ENTER]",true);
 }
 
+static void expeditionStats(const Canvas& cv, const ExpeditionStats& stats, float x, float y, float pitch) {
+    const auto seconds=stats.playTicks/simulationHz;
+    const auto twoDigits=[](std::uint64_t value) { return (value<10 ? "0" : "")+std::to_string(value); };
+    const auto elapsed=std::to_string(seconds/3600)+":"+twoDigits(seconds/60%60)+":"+twoDigits(seconds%60);
+    const std::array values{std::to_string(stats.defeats),std::to_string(stats.parries),std::to_string(stats.ripostes),
+        std::to_string(stats.executions),std::to_string(stats.flaresUsed),elapsed};
+    constexpr std::array names{"DEFEATS","PARRIES","RIPOSTES","EXECUTIONS","FLARES USED","PLAY TIME"};
+    for (std::size_t i=0;i<names.size();++i) {
+        const float left=x+i%3*pitch;
+        const float top=y+i/3*33;
+        text(cv,{left,top},names[i],1,muted);
+        text(cv,{left,top+11},values[i],values[i].size()>10 ? 1 : 2,cream);
+    }
+}
+
+void View::chartPause(const Expedition& expedition, int menu) {
+    const Canvas cv{renderer};
+    cv.rect(0,0,width,height,alpha(ink,171));
+    cv.rect(219,109,522,312,pane);
+    cv.frame(219,109,522,312,rule);
+    center(cv,480,131,"EXPEDITION PAUSED",3,cream);
+    expeditionStats(cv,expedition.stats,246,174,157);
+    button(cv,layout::result.x,layout::result.firstY,layout::result.width,"RESUME CHART",menu==0);
+    button(cv,layout::result.x,layout::result.secondY,layout::result.width,"RETURN TO TITLE",menu==1);
+    button(cv,layout::result.x,layout::result.thirdY,layout::result.width,"OPTIONS",menu==2);
+    center(cv,480,397,"ENTER SELECT  /  ARROWS MOVE",1,muted);
+}
+
 void View::ending(const Expedition& expedition) {
     const Canvas cv{renderer};
     SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
     lighthouse(cv,721,369,1.24f,true);
-    cv.rect(35,119,520,291,alpha(ink,221));
-    cv.frame(35,119,520,291,rule);
+    cv.rect(35,119,520,352,alpha(ink,221));
+    cv.frame(35,119,520,352,rule);
     text(cv,{58,153},"THE CURSE BREAKS",4,cream);
     paragraph(cv,{61,219},"The warpstone rekindles the beacon. By dawn, the statues on the quay stir and the first boats find their way home.",35,cream);
     text(cv,{61,304},"CROSSINGS SECURED  "+std::to_string(expedition.crossings)+" / "+std::to_string(nodeCount-1),1,teal);
-    button(cv,61,332,200,"TITLE [ENTER]",true);
-    button(cv,276,332,250,"EXPLORE CHART [E]",false);
+    expeditionStats(cv,expedition.stats,61,329,158);
+    button(cv,layout::ending.titleX,layout::ending.y,layout::ending.titleWidth,"TITLE [ENTER]",true);
+    button(cv,layout::ending.chartX,layout::ending.y,layout::ending.chartWidth,"EXPLORE CHART [E]",false);
 }
 
 } // namespace tideward

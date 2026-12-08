@@ -1,22 +1,22 @@
 #include "app.hpp"
 #include "input_bindings.hpp"
+#include "replay.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
 #include <fstream>
-#include <iomanip>
 #include <iterator>
-#include <limits>
-#include <random>
 
 namespace tideward {
 namespace {
 
 bool screenshot(SDL_Renderer* renderer, const std::filesystem::path& path) {
+    int outputWidth=0, outputHeight=0;
+    if (SDL_GetRendererOutputSize(renderer,&outputWidth,&outputHeight)!=0) return false;
     Sdl<SDL_Surface, SDL_FreeSurface> surface(
-        SDL_CreateRGBSurfaceWithFormat(0,width,height,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
+        SDL_CreateRGBSurfaceWithFormat(0,outputWidth,outputHeight,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
     return surface && SDL_RenderReadPixels(renderer,nullptr,surface->format->format,surface->pixels,surface->pitch)==0
         && SDL_SaveBMP(surface.get(),path.string().c_str())==0;
 }
@@ -145,168 +145,13 @@ bool smokeCheckpointRecovery(SDL_Renderer* renderer, View& view, Sound& sound,
     return !retry.running;
 }
 
-Input spar(const Battle& battle) {
-    const auto& player=battle.player;
-    Input input;
-    if (battle.collecting()) {
-        const auto target=battle.warpstonePickup ? *battle.warpstonePickup
-            : battle.keyPickup ? *battle.keyPickup : battle.pickups.front().position;
-        input.move=unit(target-player.position);
-        return input;
-    }
-    for (const auto& surge : battle.surges) {
-        const Vec offset=player.position-surge.position;
-        const float until=surge.warning()-surge.age;
-        if (until<.71f && until>0 && surge.gap(player.position)<surge.radius+5) {
-            if (surge.beam()) {
-                const Vec side{-surge.aim.y,surge.aim.x};
-                input.move=side*((offset.x*side.x+offset.y*side.y)<0 ? -1.f : 1.f);
-            } else if (surge.kind==TerrainHazard::Current) {
-                if (surge.vertical) input.move={offset.x<0 ? -1.f : 1.f,0};
-                else input.move={0,offset.y<0 ? -1.f : 1.f};
-            } else input.move=length(offset)>3 ? unit(offset) : Vec{-1,0};
-            if ((player.position.x<170 && input.move.x<0) || (player.position.x>790 && input.move.x>0))
-                input.move.x=-input.move.x;
-            if ((player.position.y<300 && input.move.y<0) || (player.position.y>398 && input.move.y>0))
-                input.move.y=-input.move.y;
-            if (until<.25f) input.dodge=true;
-            return input;
-        }
-    }
-    if (battle.node==finalNode && player.action==Action::Idle) {
-        for (const auto& pickup : battle.pickups) {
-            const auto need=pickup.kind==Power::Vitality ? player.health<66
-                : pickup.kind==Power::Stamina ? battle.stamina<35 : true;
-            if (need && length(pickup.position-player.position)<205) {
-                input.move=unit(pickup.position-player.position);
-                return input;
-            }
-        }
-    }
-    const Enemy* closest=nullptr;
-    float distance=std::numeric_limits<float>::max();
-    for (const auto& enemy : battle.enemies) {
-        const float gap=length(enemy.body.position-player.position);
-        if (enemy.body.health>0 && gap<distance) {
-            distance=gap;
-            closest=&enemy;
-        }
-    }
-    if (!closest || player.action!=Action::Idle) return input;
-    if (airborne(closest->body.action)) {
-        if (closest->body.action==Action::Dive && distance<DrakeDive::radius+10)
-            input.move={closest->body.position.x<480 ? 1.f : -1.f,0};
-        return input;
-    }
-    if (closest->body.action==Action::Windup || closest->body.action==Action::Strike) {
-        if (battle.character==Character::Wizard && distance>closest->body.warningReach+12 && distance<230
-            && battle.stamina>=28) {
-            input.heavy=true;
-            return input;
-        }
-        const bool timeParry=closest->type==EnemyType::Medusa || closest->type==EnemyType::Drake;
-        input.guard=!timeParry || closest->body.windup>.77f;
-        return input;
-    }
-    const bool wizard=battle.character==Character::Wizard;
-    if (distance>(wizard ? 181.f : 89.f)) input.move=unit(closest->body.position-player.position);
-    else if (battle.stamina>=31) input.heavy=true;
-    else if (battle.stamina>=18 && distance<(wizard ? 179.f : 72.f)
-        && closest->type!=EnemyType::Bulwark && closest->type!=EnemyType::Charger) input.light=true;
-    if (battle.flares>0 && distance<105 && (sites[battle.node].kind==Kind::Boss || player.health<28))
-        input.flare=true;
-    return input;
-}
-
 Input spar(Game& game) {
-    auto input=spar(*game.encounter());
+    auto input=replayInput(*game.encounter());
     if (input.light) game.key(Key::Light);
     if (input.heavy) game.key(Key::Heavy);
     if (input.dodge) game.key(Key::Dodge);
     if (input.flare) game.key(Key::Flare);
     return input;
-}
-
-bool sampleReplays(const std::filesystem::path& captures) {
-    struct Skill {
-        const char* name;
-        int reactionTicks, greedPercent, missedDodgePercent;
-    };
-    constexpr std::array skills{Skill{"NOVICE",30,45,38},Skill{"REGULAR",24,28,24},Skill{"EXPERT",18,12,10}};
-    constexpr std::array difficulties{Difficulty::Story,Difficulty::Standard,Difficulty::Hard};
-    constexpr std::array names{"KNIGHT","WAR PRINCESS","WIZARD","SORCERESS"};
-    constexpr int trials=3, timeout=120*90;
-    Expedition supplies;
-    for (int pass=0;pass<regionCount;++pass) {
-        for (int node=1;node<nodeCount;++node) {
-            if (!supplies.done(node) && supplies.reachable(node)) supplies.complete(node,100,2);
-        }
-    }
-    if (supplies.crossings!=nodeCount-1 || !supplies.upgrade(Gear::Blade) || !supplies.upgrade(Gear::Coat)) return false;
-    supplies.drakeDrivenOff=true;
-
-    std::ofstream report(captures/"replay-results.tsv"), summary(captures/"replay-by-site.tsv");
-    if (!report || !summary) return false;
-    report << "site\tcharacter\tdifficulty\tskill\ttrial\tresult\tseconds\tdamage\tparries\n";
-    summary << "site\tdifficulty\tskill\tclears\ttrials\tclear_percent\tmean_seconds\tmean_damage\n";
-    report << std::fixed << std::setprecision(2);
-    summary << std::fixed << std::setprecision(2);
-    for (int node=1;node<nodeCount;++node) {
-        for (const auto difficulty : difficulties) {
-            const auto difficultyName=difficultyNames[static_cast<std::size_t>(difficulty)];
-            for (const auto& skill : skills) {
-                int clears=0;
-                float seconds=0, damage=0;
-                for (const auto character : playableCharacters) {
-                    supplies.character=character;
-                    for (int trial=0;trial<trials;++trial) {
-                        Battle match(node,supplies,difficulty);
-                        // Keep the seed paired across difficulty and skill profiles.
-                        std::mt19937 rng(173u*node+11u*static_cast<unsigned>(character)+static_cast<unsigned>(trial));
-                        std::array<Input,30> history{};
-                        int frames=0, commitment=0;
-                        Input intent;
-                        for (;frames<timeout && !match.won && !match.lost;++frames) {
-                            const int slot=frames%skill.reactionTicks;
-                            const Input observed=history[slot];
-                            history[slot]=spar(match);
-                            if (frames>=skill.reactionTicks && commitment==0) {
-                                intent=observed;
-                                const bool threat=intent.guard || intent.dodge;
-                                if (threat && static_cast<int>(rng()%100)<skill.greedPercent) {
-                                    intent.guard=false;
-                                    intent.dodge=false;
-                                    intent.heavy=true;
-                                } else if (intent.dodge && static_cast<int>(rng()%100)<skill.missedDodgePercent) {
-                                    intent.dodge=false;
-                                    intent.move={-intent.move.y,intent.move.x};
-                                }
-                                commitment=threat ? 22 : 6;
-                            }
-                            match.update(tick,intent);
-                            intent.light=intent.heavy=intent.dodge=intent.flare=false;
-                            if (commitment>0) --commitment;
-                        }
-                        const float duration=frames*tick;
-                        clears+=match.won;
-                        seconds+=duration;
-                        damage+=match.damageTaken;
-                        report << sites[node].name << '\t' << names[static_cast<std::size_t>(character)] << '\t'
-                               << difficultyName << '\t' << skill.name << '\t' << trial+1 << '\t'
-                               << (match.won ? "CLEARED" : match.lost ? "DEFEATED" : "TIMEOUT") << '\t'
-                               << duration << '\t' << match.damageTaken << '\t' << match.parries << '\n';
-                    }
-                }
-                const auto attempts=trials*playableCharacters.size();
-                summary << sites[node].name << '\t' << difficultyName << '\t' << skill.name << '\t'
-                        << clears << '\t' << attempts << '\t' << 100.f*clears/attempts << '\t'
-                        << seconds/attempts << '\t' << damage/attempts << '\n';
-            }
-        }
-    }
-    report.close();
-    summary.close();
-    return report && summary;
 }
 
 } // namespace
@@ -324,7 +169,50 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     }
     const auto checkpoint=folder.path/"expedition.dat";
     const auto frame=[&](const char* name) { return captures.empty() || screenshot(renderer,captures/name); };
-    if (!captures.empty()) {
+    {
+        const auto retryPath=folder.path/"defeat-expedition.dat";
+        Expedition before;
+        before.health=70;
+        before.flares=1;
+        if (!save(retryPath,before)) return false;
+        Game defeat(view,sound,retryPath);
+        defeat.key(Key::Confirm);
+        defeat.key(Key::Confirm);
+        if (defeat.screen!=Screen::Field) return false;
+        const auto lose=[&] {
+            for (int i=0;i<120*40 && defeat.screen==Screen::Field;++i) defeat.update({});
+            return defeat.screen==Screen::Defeat && defeat.encounter()->lastDamage
+                && defeat.encounter()->lastDamage->enemy==EnemyType::Raker;
+        };
+        defeat.key(Key::Flare);
+        defeat.update({});
+        if (defeat.encounter()->flares!=0 || !lose()) return false;
+        defeat.draw();
+        if (!frame("defeat-melee.bmp")) return false;
+        keyboard(defeat,SDLK_RETURN);
+        const auto restarted=[&] {
+            return defeat.screen==Screen::Field && defeat.encounter()->node==1
+                && defeat.encounter()->time==0 && defeat.encounter()->player.health==before.health
+                && defeat.encounter()->flares==before.flares && !defeat.encounter()->lastDamage;
+        };
+        if (!restarted() || !lose()) return false;
+        controller(defeat,SDL_CONTROLLER_BUTTON_A);
+        if (!restarted() || !lose()) return false;
+        defeat.click({layout::result.x+8,layout::result.firstY+8});
+        Expedition after;
+        if (!restarted() || !load(retryPath,after) || after.cleared!=before.cleared
+            || after.salvage!=before.salvage || after.health!=before.health || after.flares!=before.flares
+            || after.stats.defeats!=3 || after.stats.flaresUsed!=1 || after.stats.playTicks<120) return false;
+
+        Battle hazard(finalNode,before);
+        hazard.player.health=1;
+        hazard.surges.push_back({hazard.player.position-Vec{80,0},.958f,38,TerrainHazard::Gaze,false,{1,0}});
+        hazard.update(tick,{});
+        if (!hazard.lost || !hazard.lastDamage || hazard.lastDamage->hazard!=TerrainHazard::Gaze) return false;
+        view.draw(Screen::Defeat,before,finalNode,0,true,&hazard,{},-1,false,0,0,"",SaveIssue::None);
+        if (!frame("defeat-hazard.bmp")) return false;
+    }
+    {
         Expedition expedition;
         Battle crowded(finalNode,expedition);
         crowded.time=4;
@@ -335,6 +223,49 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         crowded.pickups={{ {439,389}, Power::Stamina },{ {445,389}, Power::Vitality }};
         view.draw(Screen::Field,expedition,finalNode,0,true,&crowded,{},-1,true,4,0,"",SaveIssue::None);
         if (!frame("pickup-collision.bmp")) return false;
+        const auto drawCrowded=[&](View& target, const Options& look) {
+            target.draw(Screen::Field,expedition,finalNode,0,true,&crowded,look,-1,true,4,0,"",SaveIssue::None);
+        };
+        Options large;
+        large.hudText=HudText::Large;
+        drawCrowded(view,large);
+        if (!frame("medusa-large-text.bmp")) return false;
+        Options crt;
+        crt.crt=true;
+        drawCrowded(view,crt);
+        if (!frame("crt-filter.bmp")) return false;
+        if (!captures.empty()) {
+            const auto deckCaptures=captures/"1280x800";
+            std::error_code error;
+            std::filesystem::create_directories(deckCaptures,error);
+            Sdl<SDL_Surface,SDL_FreeSurface> surface(
+                SDL_CreateRGBSurfaceWithFormat(0,1280,800,32,SDL_PIXELFORMAT_ARGB8888),SDL_FreeSurface);
+            Sdl<SDL_Renderer,SDL_DestroyRenderer> deck(surface ? SDL_CreateSoftwareRenderer(surface.get()) : nullptr,SDL_DestroyRenderer);
+            if (error || !deck || SDL_RenderSetLogicalSize(deck.get(),width,height)!=0) return false;
+            View deckView(deck.get());
+            if (!deckView.ready()) return false;
+            drawCrowded(deckView,large);
+            SDL_RenderPresent(deck.get());
+            if (SDL_SaveBMP(surface.get(),(deckCaptures/"medusa-large-text.bmp").string().c_str())!=0) return false;
+            drawCrowded(deckView,crt);
+            SDL_RenderPresent(deck.get());
+            if (SDL_SaveBMP(surface.get(),(deckCaptures/"crt-filter.bmp").string().c_str())!=0) return false;
+        }
+    }
+    if (!captures.empty()) {
+        Expedition expedition;
+        constexpr int cathedral=20;
+        Battle caller(cathedral,expedition);
+        for (int i=0;i<5*simulationHz && caller.surges.empty();++i) {
+            Input input;
+            const auto offset=caller.enemies.front().body.position-caller.player.position;
+            if (length(offset)>170) input.move=unit(offset);
+            caller.update(tick,input);
+        }
+        if (caller.surges.empty() || caller.enemies.front().body.action!=Action::Breathe) return false;
+        for (int i=0;i<57;++i) caller.update(tick,{});
+        view.draw(Screen::Field,expedition,cathedral,0,true,&caller,{},-1,false,0,0,"",SaveIssue::None);
+        if (!frame("brine-caller.bmp")) return false;
 
         Battle storm(1,expedition);
         storm.time=2.72f;
@@ -426,6 +357,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         }
 
         caster.key(Key::Back);
+        if (caster.screen!=Screen::ChartPaused) return false;
+        caster.key(Key::Down);
+        caster.key(Key::Confirm);
         caster.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
         if (caster.screen!=Screen::CharacterSelect) return false;
         caster.key(Key::Confirm);
@@ -448,7 +382,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         if (caster.screen!=Screen::Victory || caster.encounter()->bestChain!=3
             || !load(casterPath,saved) || saved.crossings!=0) return false;
     }
-    Game game(view,sound,checkpoint);
+    Game game(view,sound,checkpoint,nullptr,1701u);
     game.draw();
     if (!frame("title.bmp")) return false;
     game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
@@ -460,6 +394,15 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     game.draw();
     if (!frame("options.bmp")) return false;
     game.key(Key::Confirm);
+    game.click({270,layout::settings.rowY+static_cast<int>(Setting::HudTextSize)*layout::settings.rowPitch+11});
+    controller(game,SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+    controller(game,SDL_CONTROLLER_BUTTON_A);
+    if (!load(folder.path/"settings.dat",persisted) || persisted.hudText!=HudText::Large || !persisted.crt)
+        return false;
+    keyboard(game,SDLK_LEFT);
+    controller(game,SDL_CONTROLLER_BUTTON_DPAD_UP);
+    keyboard(game,SDLK_LEFT);
+    if (game.preferences().hudText!=HudText::Normal || game.preferences().crt) return false;
     game.click({270,layout::settings.rowY+static_cast<int>(Setting::Bindings)*layout::settings.rowPitch+13});
     if (game.screen!=Screen::Bindings) return false;
     game.key(Key::Confirm);
@@ -583,14 +526,29 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedWindup=false, capturedDive=false, capturedLanding=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
     bool capturedOverlappingHazards=false;
-    std::array<bool,3> capturedVariants{};
+    std::array<bool,2> capturedVariants{};
     const auto finish=[&](Game& crossing) {
+        const int node=crossing.encounter()->node;
+        const bool boss=sites[node].kind==Kind::Boss;
+        bool bossFrame=false;
         for (int i=0;i<120*100 && crossing.screen==Screen::Field;i++) {
             crossing.update(spar(crossing));
             const auto& battle=*crossing.encounter();
             if (!captures.empty()) {
-                constexpr std::array variants{EnemyType::Charger,EnemyType::Stalker,EnemyType::Caller};
-                constexpr std::array variantFrames{"shell-charger.bmp","reef-stalker.bmp","brine-caller.bmp"};
+                if (boss && i==29) {
+                    crossing.draw();
+                    const auto filename="boss-"+std::to_string(node)+"-opening.bmp";
+                    if (!frame(filename.c_str())) return false;
+                }
+                if (boss && !bossFrame && (node==finalNode ? battle.medusaPhase==2 : i==557 || battle.won)) {
+                    crossing.draw();
+                    const char* name=node==floodgate ? "floodgate.bmp" : node==tideheart ? "tideheart.bmp"
+                        : node==mirrorWarden ? "warden.bmp" : node==finalNode ? "medusa.bmp" : "regent.bmp";
+                    if (!frame(name)) return false;
+                    bossFrame=true;
+                }
+                constexpr std::array variants{EnemyType::Charger,EnemyType::Stalker};
+                constexpr std::array variantFrames{"shell-charger.bmp","reef-stalker.bmp"};
                 for (std::size_t i=0;i<variants.size();++i) {
                     if (capturedVariants[i]) continue;
                     const auto ready=std::any_of(battle.enemies.begin(),battle.enemies.end(),[&](const Enemy& enemy) {
@@ -722,19 +680,11 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         game.click(sites[node].chart);
         game.key(Key::Confirm);
         if (game.screen!=Screen::Field || game.encounter()->node!=node) return false;
-        if (sites[node].kind==Kind::Boss) {
-            for (int i=0;i<558 && game.screen==Screen::Field;i++) {
-                game.update(spar(game));
-                if (i==29 && !captures.empty()) {
-                    game.draw();
-                    const auto filename="boss-"+std::to_string(node)+"-opening.bmp";
-                    if (!frame(filename.c_str())) return false;
-                }
-            }
+        if (node==9) {
+            game.key(Key::Back);
             game.draw();
-            const char* name=node==floodgate ? "floodgate.bmp" : node==tideheart ? "tideheart.bmp"
-                : node==mirrorWarden ? "warden.bmp" : node==finalNode ? "medusa.bmp" : "regent.bmp";
-            if (!frame(name)) return false;
+            if (game.screen!=Screen::Paused || !frame("boon-moves.bmp")) return false;
+            game.key(Key::Back);
         }
         if (!finish(game)) return false;
         if (node==finalNode) {
@@ -742,6 +692,24 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             if (!frame("warpstone-recovered.bmp")) return false;
         }
         game.key(Key::Confirm);
+        if (game.screen==Screen::Boons) {
+            Expedition earned;
+            if (!load(checkpoint,earned) || earned.pendingBoonRegion()!=sites[node].region) return false;
+            const auto offers=earned.boonOffers();
+            const int choice=sites[node].region%boonOfferCount;
+            if (choice==0) {
+                game.draw();
+                if (node==floodgate && !frame("boon-choice.bmp")) return false;
+                keyboard(game,SDLK_RETURN);
+            } else if (choice==1) {
+                controller(game,SDL_CONTROLLER_BUTTON_DPAD_DOWN);
+                controller(game,SDL_CONTROLLER_BUTTON_A);
+            } else {
+                game.click({layout::boonChoice.x+20,layout::boonChoice.y+choice*layout::boonChoice.pitch+20.f});
+            }
+            if (!load(checkpoint,earned) || !earned.hasBoon(offers[choice])
+                || earned.ownedBoons()!=sites[node].region+1 || earned.pendingBoonRegion()!=-1) return false;
+        }
         return true;
     };
     for (const int node : {4,2,5,floodgate,9,12,10,13,16,17,18,21,19,22,25,tideheart,27,30,28,31,34,mirrorWarden}) {
@@ -794,6 +762,18 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     controller(carrying,SDL_CONTROLLER_BUTTON_DPAD_UP);
     controller(carrying,SDL_CONTROLLER_BUTTON_A);
     if (carrying.screen!=Screen::Ending || !load(pending,complete) || !complete.warpstoneDelivered) return false;
+    {
+        const auto ticks=complete.stats.playTicks;
+        Game pausedClock(view,sound,pending);
+        pausedClock.key(Key::Confirm);
+        pausedClock.key(Key::Next);
+        if (pausedClock.screen!=Screen::Chart) return false;
+        pausedClock.update({});
+        pausedClock.key(Key::Back);
+        for (int i=0;i<simulationHz;++i) pausedClock.update({});
+        pausedClock.requestQuit();
+        if (pausedClock.running || !load(pending,complete) || complete.stats.playTicks!=ticks+1) return false;
+    }
     const int salvage=complete.salvage;
     game.click({760,447});
     if (game.screen!=Screen::Ending || !load(checkpoint,complete) || !complete.warpstoneDelivered
@@ -802,8 +782,16 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     resumed.key(Key::Confirm);
     if (resumed.screen!=Screen::Ending) return false;
     game.draw();
-    if (!frame("ending.bmp")) return false;
+    if (!frame("ending.bmp") || complete.stats.defeats!=0 || complete.stats.playTicks<120
+        || complete.stats.parries==0 || complete.stats.ripostes==0 || complete.stats.flaresUsed==0) return false;
     game.key(Key::Next);
+    controller(game,SDL_CONTROLLER_BUTTON_START);
+    if (game.screen!=Screen::ChartPaused) return false;
+    for (int i=0;i<120;++i) game.update({});
+    game.draw();
+    if (!frame("chart-paused-stats.bmp")) return false;
+    controller(game,SDL_CONTROLLER_BUTTON_START);
+    if (game.screen!=Screen::Chart || !load(checkpoint,complete)) return false;
     selectNodeRegion(lanternNode);
     game.click(sites[lanternNode].chart);
     game.key(Key::Confirm);
@@ -829,7 +817,10 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (game.screen!=Screen::Chart || !load(checkpoint,afterReplay) || afterReplay.cleared!=complete.cleared
         || afterReplay.crossings!=complete.crossings || afterReplay.health!=complete.health
         || afterReplay.salvage!=complete.salvage || afterReplay.flares!=complete.flares
-        || afterReplay.character!=Character::WarPrincess) return false;
+        || afterReplay.character!=Character::WarPrincess || afterReplay.stats.playTicks!=complete.stats.playTicks
+        || afterReplay.stats.parries!=complete.stats.parries || afterReplay.stats.ripostes!=complete.stats.ripostes
+        || afterReplay.stats.executions!=complete.stats.executions || afterReplay.stats.flaresUsed!=complete.stats.flaresUsed)
+        return false;
 
     game.click(sites[1].chart);
     keyboard(game,SDLK_v);
@@ -857,6 +848,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         || afterReplay.health!=fortified.health || afterReplay.salvage!=fortified.salvage) return false;
 
     game.key(Key::Back);
+    if (game.screen!=Screen::ChartPaused) return false;
+    game.key(Key::Down);
+    game.key(Key::Confirm);
     game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
     if (game.screen!=Screen::CharacterSelect) return false;
     controller(game,SDL_CONTROLLER_BUTTON_A);
@@ -965,7 +959,7 @@ bool capturePromo(SDL_Renderer* renderer, View& view, const std::filesystem::pat
         sound.intensity(true,sites[shot.node].region);
         for (int i=0;i<shot.seconds*fps;++i) {
             for (int update=0;update<updates;++update) {
-                auto input=spar(battle);
+                auto input=replayInput(battle);
                 if (shot.node==1 && i<fps/2) {
                     input={};
                     input.heavy=i==0 && update==0;

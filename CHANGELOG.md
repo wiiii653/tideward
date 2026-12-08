@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.20.0
+
+- Story, Standard, and Hard now change enemy vitality, wind-up and recovery times, and how many enemies can attack at once. Enemy tempo increases across regions, and Medusa was retuned using replays that react to hazard warnings.
+- The Defeat screen names the finishing attack or hazard and gives a tip. **Retry Site** restarts with the site's original supplies and settings.
+- Choose one of three seeded Tide Boons after each regional boss. The chart lists your boons and the battle pause screen explains their effects.
+- Expedition totals include defeats, parries, ripostes, executions, flares used, and play time. They appear in the chart pause menu and after delivering the warpstone.
+- Added **HUD Text Size** and an optional **CRT Filter** for Pixel Art. Large text enlarges combat labels and timers. CRT adds stronger scanlines, a vignette, and subtle color fringing while keeping text sharp.
+- Checkpoints now use `TIDEWARD-9` and options use `TIDEWARD-OPTIONS-6`. Earlier files load with default stats and display settings. Each regional boss already defeated grants a pending boon choice.
+- On Linux, the game prefers EGL so a failed GLX context no longer closes it before SDL can fall back.
+
 ## 1.19.1
 
 - Fixed backward-looking walk cycles. Feet lift in the direction of travel, and fighters backpedal when retreating with their guard raised.

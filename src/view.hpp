@@ -14,13 +14,13 @@ namespace tideward {
 constexpr int width = 960;
 constexpr int height = 540;
 
-enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings, Bindings };
+enum class Screen { Title, CharacterSelect, Chart, ChartPaused, Field, Paused, Victory, Defeat, Boons, Chapter, Ending, Settings, Bindings };
 enum class SaveIssue { None, Unreadable, BackupFailed, WriteFailed };
 constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 constexpr int firstChartTexture = 11;
-enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, ReduceFlashes, PixelArt, Bindings, Back, Count };
+enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, ReduceFlashes, PixelArt, HudTextSize, CRT, Bindings, Back, Count };
 
 class View {
 public:
@@ -45,7 +45,8 @@ private:
     SDL_Texture* sharpCanvas = nullptr;
     SDL_Texture* pixelScratch = nullptr;
     SDL_Texture* sharpScratch = nullptr;
-    bool pixelArt = true;
+    SDL_Texture* crtShade = nullptr;
+    bool pixelArt = true, crt = false;
     SDL_Texture* beginStage();
     void endStage(SDL_Texture* stage, float zoom=1, Vec focus={width*.5f,height*.5f});
     int drakeMarkerSite = -1;
@@ -58,6 +59,8 @@ private:
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu);
     void bindings(const Options& options, int menu, bool awaitingBinding);
+    void chartPause(const Expedition& expedition, int menu);
+    void boonChoice(const Expedition& expedition, int menu);
     void chapter(int region);
     void ending(const Expedition& expedition);
 };

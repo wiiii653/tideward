@@ -8,7 +8,6 @@ namespace {
 
 using E = EnemyType;
 constexpr E none = E::Raker;
-constexpr float guardWindow = .18f;
 
 float dot(Vec first, Vec second) {
     return first.x * second.x + first.y * second.y;
@@ -40,7 +39,7 @@ constexpr std::array<Traits, 11> traits{{
     {132, 108, 108, 25, .65f, .66f},
     {188, 92, 113, 27, .73f, .65f},
     {202, 124, 101, 26, .58f, .58f},
-    {420, 131, 118, 37, .57f, .53f},
+    {200, 131, 118, 23, .61f, .53f},
     {240, 125, 102, 27, .62f, .64f},
     {67, 87, 81, 19, .62f, .82f},
     {40, 137, 64, 13, .43f, .57f},
@@ -85,7 +84,8 @@ Vec unit(Vec value) {
 Battle::Battle(int site, const Expedition& expedition, Difficulty mode, Challenge challengeMode)
     : character(expedition.character), technique(expedition.technique), challenge(challengeMode),
       node(site), flares(challenge==Challenge::NoFlares ? 0 : expedition.flares), rising(expedition.highTide()),
-      difficulty(mode),
+      difficulty(mode), profile(difficultyProfiles[static_cast<std::size_t>(mode)]),
+      regionTempo(1.f+.06f*sites[site].region), boonMask(expedition.boonMask),
       blade(expedition.blade), coat(expedition.coat) {
     // Alternate the hero's two executions, starting from a different one per site and hero.
     executionTurn=(site+static_cast<int>(character))%2==1;
@@ -135,8 +135,9 @@ void Battle::deploy(const std::array<EnemyType,2>& lineup, int count) {
         enemy.type = lineup[i];
         enemy.body.position = {fromLeft ? 265.f - i * 95.f : 650.f + i * 95.f, 326.f + i * 65.f};
         enemy.body.facing = {fromLeft ? 1.f : -1.f, 0};
-        enemy.body.health = enemy.body.maxHealth = rules(enemy.type).health;
-        if (node==mirrorWarden && enemy.type==E::Regent) enemy.body.health=enemy.body.maxHealth=221;
+        float health=node==mirrorWarden && enemy.type==E::Regent ? 221.f : rules(enemy.type).health;
+        if (enemy.type==E::Medusa && difficulty==Difficulty::Story) health=160;
+        enemy.body.health=enemy.body.maxHealth=health*profile.enemyHealth;
         enemy.phase = i * 2.1f;
         enemy.nextCast=time+1.1f+i*.65f;
         enemies.push_back(enemy);
@@ -231,6 +232,10 @@ void Battle::updateEffects(float dt) {
     for (auto& enemy : enemies) updateFighterEffects(enemy.body);
 }
 
+void Battle::rewardKill() {
+    if (player.health>0 && hasBoon(Boon::Bloodtide)) player.health=std::min(player.maxHealth,player.health+3.f);
+}
+
 void Battle::strike(const Attack& attack) {
     const bool charged = player.charged;
     const bool heavy = attack.heavy;
@@ -239,7 +244,7 @@ void Battle::strike(const Attack& attack) {
     const bool breaker=finisher && technique==Technique::Breaker;
     const bool flow=finisher && technique==Technique::Flow;
     if (flow) damage*=.78f;
-    if (charged) damage += 15.f;
+    if (charged) damage += hasBoon(Boon::Riptide) ? 20.f : 15.f;
     bool connected = false;
     const bool firstContact=swingTargets==0;
     for (std::size_t i=0;i<enemies.size();++i) {
@@ -272,6 +277,12 @@ void Battle::strike(const Attack& attack) {
         if (finisher && target.health<=0 && target.execution==0) {
             target.execution=static_cast<std::uint8_t>(1+2*static_cast<int>(character)+(executionTurn ? 1 : 0));
             executionTurn=!executionTurn;
+            ++executions;
+        }
+        if (target.health<=0) rewardKill();
+        else if (finisher && hasBoon(Boon::EmberEdge)) {
+            enemy.burn=1.5f;
+            spray(Debris::Spark,target.position,unit(offset),40,8);
         }
         target.flash = .16f;
         const Debris kind = character==Character::Sorceress ? Debris::Spark
@@ -302,13 +313,19 @@ void Battle::strike(const Attack& attack) {
     if (swingHits>1) events.push_back(Event::Chain);
 }
 
-float Battle::parryWindow() const {
-    return difficulty==Difficulty::Story ? .27f : difficulty==Difficulty::Hard ? .13f : guardWindow;
+bool Battle::attackSlot(const Enemy& enemy) const {
+    if (profile.simultaneousAttackers>=static_cast<int>(enemies.size()-waveStart)) return true;
+    const auto active=std::count_if(enemies.begin()+waveStart,enemies.end(),[&](const Enemy& other) {
+        const auto state=other.body.action;
+        return &other!=&enemy && other.body.health>0 && (state==Action::Windup
+            || state==Action::Strike || state==Action::Breathe || airborne(state));
+    });
+    return active<profile.simultaneousAttackers;
 }
 
-void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
+void Battle::hurt(float damage, Vec origin, DamageSource source, Enemy* enemy) {
     if (player.action == Action::Dodge || player.cooldown > 0) return;
-    damage*=difficulty==Difficulty::Story ? .75f : difficulty==Difficulty::Hard ? 1.20f : 1.f;
+    damage*=profile.incomingDamage;
     if (enemy && guarding && dot(unit(origin - player.position), player.facing) > -.05f) {
         const auto shieldContact=[&](int sparks) {
             player.shieldRaise = 1;
@@ -316,19 +333,27 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
             const float edge=player.facing.x<0 ? -23.f : 23.f;
             spray(Debris::Spark,player.position+Vec{edge,0},player.facing,46,sparks);
         };
-        if (guardTime <= parryWindow()) {
+        if (guardTime <= profile.parryWindow) {
             action(enemy->body, Action::Stagger);
             enemy->body.flash = .23f;
             shieldContact(16);
             shake = std::max(shake, .13f);
             stamina = std::min(100.f, stamina + 16.f);
             if (sites[node].region==3) ward=std::max(ward,1.35f);
-            riposte = 2.5f;
+            riposte = riposteDuration();
+            if (hasBoon(Boon::Undertow)) {
+                for (auto& other : enemies) {
+                    const Vec offset=other.body.position-player.position;
+                    if (other.body.health>0 && !airborne(other.body.action) && length(offset)<145)
+                        other.body.position=arena(other.body.position+unit(offset)*37.f);
+                }
+            }
             ++parries;
             events.push_back(Event::Parry);
             return;
         }
-        const float guardCost=damage*(enemy->type==E::Drake ? 1.15f : .8f);
+        const float guardCost=damage*(enemy->type==E::Drake ? 1.15f : .8f)
+            *(hasBoon(Boon::BulwarkOath) ? .75f : 1.f);
         if (stamina >= guardCost) {
             stamina -= guardCost;
             staminaDelay = .22f;
@@ -346,7 +371,12 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
     }
     const float priorHealth = player.health;
     player.health = challenge==Challenge::OneHit ? 0.f : std::max(0.f,player.health-damage*(1.f-coat*.13f));
-    damageTaken += priorHealth - player.health;
+    if (player.health<=0 && challenge!=Challenge::OneHit && hasBoon(Boon::SecondWind) && !secondWindUsed) {
+        player.health=1;
+        secondWindUsed=true;
+    }
+    damageTaken += std::max(0.f,priorHealth-player.health);
+    lastDamage=source;
     player.flash = .22f;
     player.cooldown = .38f;
     chainHits = 0;
@@ -394,7 +424,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
     if (guarding) player.facing = forward;
     guardTime = guarding && wasGuarding ? guardTime + dt : 0;
     wasGuarding = guarding;
-    player.guard = guarding ? (guardTime <= parryWindow() ? 1.f : .55f) : 0;
+    player.guard = guarding ? (guardTime <= profile.parryWindow ? 1.f : .55f) : 0;
 
     if (player.action == Action::Idle || followWindow) {
         player.charged = false;
@@ -409,6 +439,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
                 enemy.body.recoil = unit(enemy.body.position - player.position);
                 spray(Debris::Spark, enemy.body.position, enemy.body.recoil, 32, 13);
                 if (enemy.body.health <= 0) {
+                    rewardKill();
                     enemy.body.death = Death::Burn;
                     events.push_back(Event::Finish);
                 }
@@ -416,8 +447,9 @@ void Battle::updatePlayer(float dt, const Input& input) {
             }
         }
         bool started=false;
-        if (queued == Command::Dodge && stamina >= 24) {
-            stamina -= 24;
+        const float dodgeCost=hasBoon(Boon::Slipstream) ? 18.f : 24.f;
+        if (queued == Command::Dodge && stamina >= dodgeCost) {
+            stamina -= dodgeCost;
             player.aim = length(queuedMove) > .1f ? unit(queuedMove) : forward * -1;
             action(player, Action::Dodge);
             spray(Debris::Dust,player.position,player.aim*-1.f,0,12);
@@ -457,13 +489,13 @@ void Battle::updatePlayer(float dt, const Input& input) {
     if (player.action == Action::Idle) {
         if (length(input.move) > .1f) {
             if (!guarding) player.facing = unit(input.move);
-            player.position = arena(player.position + unit(input.move) * (dt * (guarding ? 113.f : 221.f)));
+            player.position = arena(player.position + unit(input.move) * (dt * (guarding ? 113.f : 221.f) * (hasBoon(Boon::Surefoot) ? 1.08f : 1.f)));
         }
         staminaDelay = std::max(0.f, staminaDelay - dt);
         const bool hotGround=sites[node].region==1 && std::any_of(surges.begin(),surges.end(),[&](const Surge& surge) {
             return surge.kind==TerrainHazard::Cinders && surge.age>=surge.warning() && surge.gap(player.position)<surge.radius;
         });
-        if (staminaDelay == 0 && !hotGround) stamina = std::min(100.f, stamina + (guarding ? 12.f : 34.f) * dt);
+        if (staminaDelay == 0 && !hotGround) stamina = std::min(100.f, stamina + (guarding ? 12.f : hasBoon(Boon::DeepBreath) ? 36.72f : 34.f) * dt);
     } else if (player.action == Action::Dodge) {
         player.position = arena(player.position + player.aim * (dt * 434.f));
     }
@@ -474,6 +506,17 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     Fighter& body = enemy.body;
     body.timer += dt;
     if (body.health <= 0) return;
+    if (enemy.burn>0) {
+        body.health=std::max(0.f,body.health-4.f*std::min(dt,enemy.burn));
+        enemy.burn=std::max(0.f,enemy.burn-dt);
+        if (body.health<=0) {
+            rewardKill();
+            impact(body,unit(body.position-player.position),false,Debris::Spark);
+            action(body,Action::Stagger);
+            events.push_back(Event::Finish);
+            return;
+        }
+    }
     const auto& stats = rules(enemy.type);
     const Vec offset = player.position - body.position;
     const float range = length(offset);
@@ -485,7 +528,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     const bool drake=enemy.type==E::Drake;
     const bool enraged = (boss || drake) && body.health < body.maxHealth * (drake ? .5f : .48f);
     if (drake && !airborne(body.action) && body.action!=Action::Landed && enemy.dive.count<2
-        && time>=enemy.dive.readyAt && body.health<=body.maxHealth*(2-enemy.dive.count)/3.f) {
+        && attackSlot(enemy) && time>=enemy.dive.readyAt && body.health<=body.maxHealth*(2-enemy.dive.count)/3.f) {
         enemy.dive.launch=body.position;
         ++enemy.dive.count;
         action(body,Action::Takeoff);
@@ -507,7 +550,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             enemy.dive.retreat=range>1 ? forward*-1.f : body.facing*-1.f;
             if (length(arena(body.position+enemy.dive.retreat*DrakeDive::retreatDistance)-body.position)<DrakeDive::retreatDistance*.75f)
                 enemy.dive.retreat={body.position.x<480 ? 1.f : -1.f,0};
-            if (range<DrakeDive::radius) hurt(31,body.position,nullptr);
+            if (range<DrakeDive::radius) hurt(31,body.position,{E::Drake,EnemyAttack::Dive});
             for (const Vec direction : {Vec{1,0},Vec{-1,0},Vec{0,1},Vec{0,-1}})
                 spray(Debris::Dust,body.position+direction*15.f,direction,0,6);
             spray(Debris::Brine,body.position,{0,1},10,26);
@@ -523,15 +566,15 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         if (body.timer>=DrakeDive::recovery) action(body,Action::Idle);
         break;
     case Action::Idle: {
-        if (caller && range>=84 && range<315 && time>=enemy.nextCast) {
+        if (caller && range>=84 && range<315 && time>=enemy.nextCast && attackSlot(enemy)) {
             body.facing=forward;
             action(body,Action::Breathe);
-            enemy.nextCast=time+3.4f;
+            enemy.nextCast=time+3.4f*profile.attackCooldown/regionTempo;
             surges.push_back({player.position,0,45.f,TerrainHazard::Flood});
             events.push_back(Event::FloodWarning);
             break;
         }
-        if (drake && time>=nextSurge) {
+        if (drake && time>=nextSurge && attackSlot(enemy)) {
             body.aim=range>.1f ? forward : length(body.facing)>.1f ? body.facing : Vec{-1,0};
             body.facing=body.aim;
             action(body,Action::Breathe);
@@ -543,8 +586,9 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         body.facing = forward;
         const bool pounce=(raker || drake || charger) && enemy.lunges%2==0;
         const float rush=charger ? 84.f : 53.f;
-        if (range <= stats.reach*.84f+(pounce ? rush-10 : 0) && body.timer > .21f+enemy.phase*.065f) {
+        if (range <= stats.reach*.84f+(pounce ? rush-10 : 0) && body.timer > (.21f+enemy.phase*.065f)*profile.attackCooldown/regionTempo && attackSlot(enemy)) {
             enemy.pouncing=pounce;
+            enemy.countering=false;
             body.aim = forward;
             body.windup = 0;
             body.warningReach=stats.reach+(pounce ? rush : boss ? 25.f : 17.f);
@@ -555,14 +599,14 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             const float sidestep=std::sin(time*(raker || stalker ? 3.8f : 2.f)+enemy.phase)
                 *(stalker ? 1.02f : wisp ? .85f : bulwark ? .10f : .42f);
             const float pace=sites[node].modifier==SiteModifier::Swift && fightingSite() ? 1.18f : 1.f;
-            body.position = arena(body.position + rotate(forward, sidestep) * (stats.speed * pace * (enraged ? 1.25f : 1.f) * dt));
+            body.position = arena(body.position + rotate(forward, sidestep) * (stats.speed * pace * regionTempo * (enraged ? 1.25f : 1.f) * dt));
         }
         break;
     }
     case Action::Windup: {
         if (body.timer < (enemy.pouncing ? .07f : .17f)) body.facing = body.aim = forward;
         const float tempo=enraged ? (enemy.type==E::Tideheart ? .89f : .76f) : 1.f;
-        const float windup=(stats.windup+(enemy.pouncing ? .13f : 0))*tempo;
+        const float windup=(stats.windup+(enemy.pouncing ? .13f : 0))*tempo*profile.windup/regionTempo;
         body.windup=std::min(1.f,body.timer/windup);
         if (body.windup >= 1.f) {
             action(body, Action::Strike);
@@ -572,7 +616,10 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             ++enemy.lunges;
             const Vec impact = player.position - body.position;
             if (length(impact)<stats.reach && dot(unit(impact),body.aim)>body.warningCone) {
-                hurt(stats.damage + (enraged ? 5.f : 0.f), body.position, &enemy);
+                const float damage=enemy.type==E::Medusa && difficulty==Difficulty::Story ? 18.f : stats.damage;
+                const auto attack=enemy.pouncing ? EnemyAttack::Lunge
+                    : enemy.countering ? EnemyAttack::Counter : EnemyAttack::Strike;
+                hurt(damage + (enraged ? 5.f : 0.f),body.position,{enemy.type,attack},&enemy);
             }
         }
         break;
@@ -582,6 +629,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         const bool mirrorCounter=node==mirrorWarden && enemy.type==E::Regent && enraged && enemy.lunges%2==1;
         if (((drake && enraged && enemy.pouncing) || mirrorCounter) && range<stats.reach+25) {
             enemy.pouncing=false;
+            enemy.countering=true;
             body.aim=body.facing=range>.01f ? forward : body.facing;
             if (mirrorCounter) body.position=arena(body.position+Vec{-forward.y,forward.x}*46);
             body.windup=0;
@@ -598,7 +646,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
     case Action::Recover:
         if ((wisp || stalker) && range<147)
             body.position=arena(body.position-forward*(dt*(stalker ? 102.f : 63.f)));
-        if (body.timer >= stats.recovery) action(body, Action::Idle);
+        if (body.timer >= stats.recovery*profile.attackCooldown/regionTempo) action(body, Action::Idle);
         break;
     case Action::Stagger:
         if (body.timer > .40f) action(body, Action::Recover);
@@ -685,7 +733,8 @@ void Battle::updateSurges(float dt) {
                 continue;
             }
             hurt(surge.kind==TerrainHazard::Gaze ? (difficulty==Difficulty::Story ? 23.f : 29.f) : surge.kind==TerrainHazard::Fire ? 23.f : surge.kind==TerrainHazard::Flood ? 17.f : 20.f,
-                 surge.position,nullptr);
+                 surge.position,surge.kind==TerrainHazard::Fire ? DamageSource{E::Drake,EnemyAttack::FireBreath}
+                     : DamageSource{std::nullopt,EnemyAttack::Strike,surge.kind});
             if (player.health>=health) continue;
             if (surge.kind==TerrainHazard::Gaze)
                 petrified=difficulty==Difficulty::Story ? .42f : difficulty==Difficulty::Hard ? .95f : .78f;

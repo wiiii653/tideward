@@ -4,7 +4,7 @@ Tideward is a single-player action game for Linux, Windows, and macOS. Relight t
 
 Collect two of each region's three relics to open its main route. In the Ashen Reach, get out of the marked circles before falling embers land. Below the tide, move across the width of the marked lanes to escape currents. Between waves, you recover up to 10 vitality and 38 stamina. Each region boss grants full vitality and replenishes one flare on victory.
 
-Walk over arena pickups to collect them. Vitality restores up to 28 health, Stamina restores up to 65 stamina, and Fury adds 10 damage per hit for seven seconds. Ward absorbs the next unblocked hit within 14 seconds. Watch for drops when the first enemy in a pair falls. Medusa starts with a Ward in her arena and exposes more pickups between phases. Her gaze petrifies on contact. Leave the marked beam before it fires and watch for a delayed second beam in the final phase.
+Walk over arena pickups to collect them. Vitality restores up to 28 health, Stamina restores up to 65 stamina, and Fury adds 10 damage per hit for seven seconds. Ward absorbs the next unblocked hit within 14 seconds. Watch for drops when the first enemy in a pair falls. Medusa starts with a Ward in her arena and exposes more pickups between phases. Her gaze petrifies on contact. Leave the marked beam before it fires and watch for a delayed second beam in the final phase on Standard and Hard.
 
 After the final enemy falls, the arena stays open until you collect every remaining pickup and any court key. You can pick up Vitality and Stamina at full capacity once the area is clear.
 
@@ -60,7 +60,7 @@ Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisp
 
 Shell chargers commit to longer rushes, reef stalkers circle and retreat, and brine callers summon flood rings. Check the chart for site conditions such as mist, swift patrols, and currents that drift during the warning before locking in place.
 
-The Drake has 240 health. Its frontal scales absorb 55% of ordinary attack damage while it advances or attacks. Heavy blows alone cannot stagger it. Strike its flank, parry for a riposte, or punish its recovery for full damage. Blocking its claws drains stamina quickly. Below half health it moves faster and can follow a pounce with a wide swipe if you stay close.
+The Drake has 240 health on Standard. Its frontal scales absorb 55% of ordinary attack damage while it advances or attacks. Heavy blows alone cannot stagger it. Strike its flank, parry for a riposte, or punish its recovery for full damage. Blocking its claws drains stamina quickly. Below half health it moves faster and can follow a pounce with a wide swipe if you stay close.
 
 The Drake can take flight at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the inner circle closes. Land a hit as its claws touch down, then watch for fire as it bounds away.
 
@@ -70,7 +70,7 @@ Boss vitality appears at the bottom of the arena, with phase thresholds marked d
 
 ### Training and rematches
 
-Select **Training** from the title screen to practice movement, parries, ripostes, and a three-hit chain. Time a parry just before impact to charge your next strike. The charge lasts 2.5 seconds and adds damage on contact. Attacks, flares, and dodges entered just before recovery ends are queued briefly.
+Select **Training** from the title screen to practice movement, parries, ripostes, and a three-hit chain. Time a parry just before impact to charge your next strike. The charge lasts 2.5 seconds by default and adds damage on contact. Attacks, flares, and dodges entered just before recovery ends are queued briefly.
 
 - **Three-hit chain** — Land `J`, then `J`, then `K` (`X`, `X`, `Y` on a controller). Queue each follow-up as the previous hit connects. The second light covers a wider area and can interrupt rakers and wisps. The heavy finisher hits harder and knocks enemies farther back.
 - **Quick finisher** — Land a light hit, then press heavy to skip the second light. A miss or taking damage breaks the chain.
@@ -78,13 +78,27 @@ Select **Training** from the title screen to practice movement, parries, riposte
 - **Lunging thrust** — As the Knight or War Princess, move toward an enemy and press heavy to deliver a long, narrow thrust.
 - **Dodge cancel** — Dodge during recovery after a confirmed hit to disengage early. The move still costs stamina.
 
-Select a cleared battle site and choose **Replay** to fight again with full vitality and two flares. Replays use your equipped upgrades, and your campaign checkpoint remains intact. Results show the crossing time, parries, and damage taken.
+Select a cleared battle site and choose **Replay** to fight again with full vitality and two flares. Replays use your equipped gear and Tide Boons. Replay results leave campaign rewards and stats intact. Results show the crossing time, parries, and damage taken.
 
 On the chart, press T or the right trigger to cycle combat styles. Balanced uses the standard finisher. Flow trades damage and knockback for a cheaper finisher. Breaker spends extra stamina to push enemies farther and interrupt braced foes.
 
-Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, high-contrast hazard colors, Reduce Flashes, and Pixel Art. Pixel Art, on by default, draws the arena on a half-resolution pixel grid with faint scanlines while keeping text sharp. Warning Volume adjusts attack cues separately from other effects. Story gives more time to parry, reduces incoming damage, and simplifies Medusa’s final phase. Hard shortens the parry window and increases incoming damage. Difficulty changes take effect in the next fight. These preferences save separately from the expedition. Heavy impacts retain their hit pause when camera shake is off, and finishers skip their camera punch-in.
+### Difficulty and retries
 
-Boss hazards have distinct audio cues. Medusa’s final phase adds percussion to the battle music.
+Choose **Difficulty** under Options. Story gives enemies less vitality, longer wind-ups and recovery, and a single attacker at a time. It also gives you a longer parry window, reduces incoming damage, and simplifies Medusa's final phase. Hard gives enemies 15% more vitality than Standard, faster attacks, and space for two enemies to attack at once. It shortens the parry window and increases incoming damage. Enemies also move and attack faster as you reach later regions. Difficulty changes apply when you enter a new battle.
+
+The Defeat screen names the attack or hazard that felled you and gives one tip for avoiding it. Choose **Retry Site** with Enter, A, or the mouse to restart the same fight with its starting vitality, flares, and difficulty. You can also return to the chart to change your gear or approach.
+
+### Tide Boons and expedition stats
+
+Choose one of three Tide Boons after defeating each regional boss. Your expedition's seed determines the offers, and the chart lists the boons you own. The battle pause menu describes their effects. Slipstream reduces dodge stamina cost, Second Wind lets you survive one lethal hit per battle with 1 vitality, and Tidecaller restores a flare every three campaign wins. When you continue an earlier checkpoint, the game offers one pick for each regional boss you already defeated.
+
+Open the chart pause menu with Esc or Start to see defeats, parries, ripostes, executions, flares used, and play time. The ending shows the same totals after you deliver the warpstone. Play time counts time on the chart and in campaign attempts. The expedition checkpoint saves both stats and boons.
+
+### Display and audio options
+
+Open **Options** from the title or pause menu to set audio, fullscreen, integer scaling, VSync, camera shake, gore, high-contrast hazard colors, Reduce Flashes, and Pixel Art. Pixel Art is on by default and draws the scene at half resolution with faint scanlines while keeping text sharp. **HUD Text Size** defaults to Normal. Set it to Large for bigger combat labels, pickup names, hazard timers, and boss information. **CRT Filter** adds stronger scanlines, a vignette, and subtle color fringing to Pixel Art. It starts off. Display and control preferences save separately from the expedition.
+
+Warning Volume adjusts boss and attack cues separately from other effects. Medusa's final phase adds percussion to the battle music. Turning off Camera Shake also removes the finisher zoom. Heavy impacts retain their hit pause.
 
 After relighting the beacon, select a cleared site on the chart and press **C** or click the **left stick** to cycle replay challenges. One Hit ends the attempt on the first damaging hit. No Flares removes flares, and 30 Seconds puts the crossing on a timer.
 
@@ -110,7 +124,7 @@ These are the defaults. Open **Options → Remap Controls** to change keyboard m
 | Pause or go back | Esc | Start or B in menus |
 | Toggle fullscreen | F11 or Alt+Enter | |
 
-You can select chart locations and activate menu buttons with the mouse. In combat, left click attacks lightly, right click attacks heavily, and middle click uses a flare. Heavy attacks deal full damage through shell armor and can interrupt many windups. Use a flare near enemies to stagger them. A field kit restores up to 38 vitality for two salvage. Winning a crossing restores up to 23 vitality, and attempts start with at least 40 vitality. Losing a fight lets you retry from the chart checkpoint.
+You can select chart locations and activate menu buttons with the mouse. In combat, left click attacks lightly, right click attacks heavily, and middle click uses a flare. Heavy attacks deal full damage through shell armor and can interrupt many windups. Use a flare near enemies to stagger them. A field kit restores up to 38 vitality for two salvage. Winning a crossing restores up to 23 vitality, and attempts start with at least 40 vitality. Losing a fight opens the Defeat recap and **Retry Site**.
 
 ## Build from source
 
@@ -135,6 +149,6 @@ mkdir -p /tmp/tideward-captures
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke /tmp/tideward-captures
 ```
 
-The capture directory includes `replay-results.tsv` with 144 scripted results covering all 36 sites and all four characters. The sweep uses Standard difficulty, Balanced style, rank-one damage and coat upgrades, and a fresh supply of vitality and flares on each replay.
+The capture directory includes `replay-results.tsv` with 3,888 baseline trials across all sites, characters, difficulties, and bot profiles. `replay-by-site.tsv` summarizes the baseline, and `replay-boons.tsv` compares the solo and seeded boon loadouts. [Third-round verification](docs/third-round-verification.md)
 
 See the [changelog](CHANGELOG.md) for release notes.

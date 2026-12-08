@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(Tideward VERSION 1.19.1 LANGUAGES CXX)
+project(Tideward VERSION 1.20.0 LANGUAGES CXX)
 
 find_package(SDL2 2.0.18 REQUIRED CONFIG)
 add_executable(tideward WIN32
@@ -7,6 +7,7 @@ add_executable(tideward WIN32
     src/screens.cpp
     src/input.cpp
     src/smoke.cpp
+    src/replay.cpp
     src/game.cpp
     src/routes.cpp
     src/save.cpp
