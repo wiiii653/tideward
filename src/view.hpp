@@ -15,13 +15,13 @@ namespace tideward {
 constexpr int width = 960;
 constexpr int height = 540;
 
-enum class Screen { Title, CharacterSelect, Chart, Field, Paused, Victory, Defeat, Chapter, Ending, Settings, Bindings };
+enum class Screen { Title, CharacterSelect, Chart, ChartPaused, Field, Paused, Victory, Defeat, Boons, Chapter, Ending, Settings, Bindings };
 enum class SaveIssue { None, Unreadable, BackupFailed, WriteFailed };
 constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors,
-                     ReduceFlashes, PixelArt, CharacterPixels, Bindings, Back, Count };
+                     ReduceFlashes, PixelArt, CharacterPixels, HudTextSize, CRT, Bindings, Back, Count };
 
 namespace drawing {
 class Scenery;
@@ -61,7 +61,8 @@ private:
     };
     Surface pixel, sharp, coarse;
     SDL_Texture* badge = nullptr;
-    bool pixelArt = true;
+    SDL_Texture* crtShade = nullptr;
+    bool pixelArt = true, crt = false;
     // A window that is not a whole multiple of the canvas would show art pixels of uneven widths.
     // The picture is then gathered at the next whole multiple and filtered down to the window.
     SDL_Texture* frame = nullptr;
@@ -70,6 +71,7 @@ private:
     void openFrame();
     void closeFrame();
     void toFrame();
+    void project(SDL_Texture* stage, SDL_Rect from, SDL_Rect to);
     void scan(SDL_Rect area);
     SDL_Texture* beginStage();
     void setCharacterPixels(CharacterPixels pixels);
@@ -93,6 +95,8 @@ private:
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu, float time);
     void bindings(const Options& options, Character character, int menu, bool awaitingBinding, float time);
+    void chartPause(const Expedition& expedition, int menu);
+    void boonChoice(const Expedition& expedition, int menu, float time);
     void chapter(int region, Character character, float time);
     void ending(const Expedition& expedition, float time);
 };

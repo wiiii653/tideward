@@ -25,13 +25,27 @@ View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r))
     pixel=surface(2);
     coarse=surface(4);
     badge=canvas(44,44);
+    constexpr int shadeWidth=width/4, shadeHeight=height/4;
+    crtShade=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_STATIC,shadeWidth,shadeHeight);
+    if (crtShade) {
+        std::vector<std::uint32_t> shade(shadeWidth*shadeHeight);
+        for (int y=0;y<shadeHeight;++y) {
+            for (int x=0;x<shadeWidth;++x) {
+                const float dx=2.f*x/(shadeWidth-1)-1, dy=2.f*y/(shadeHeight-1)-1;
+                shade[y*shadeWidth+x]=static_cast<std::uint32_t>(98*ease((dx*dx+dy*dy-.32f)/1.68f));
+            }
+        }
+        SDL_UpdateTexture(crtShade,nullptr,shade.data(),shadeWidth*sizeof(shade[0]));
+        SDL_SetTextureBlendMode(crtShade,SDL_BLENDMODE_BLEND);
+        SDL_SetTextureScaleMode(crtShade,SDL_ScaleModeLinear);
+    }
     SDL_RendererInfo info{};
     software=SDL_GetRendererInfo(r,&info)!=0 || (info.flags&SDL_RENDERER_SOFTWARE)!=0;
 }
 
 View::~View() {
     for (const auto& sheet : charts) if (sheet.map) SDL_DestroyTexture(sheet.map);
-    for (auto* texture : {badge,frame}) if (texture) SDL_DestroyTexture(texture);
+    for (auto* texture : {badge,crtShade,frame}) if (texture) SDL_DestroyTexture(texture);
     for (const auto& surface : {pixel,sharp,coarse})
         for (auto* texture : {surface.canvas,surface.scratch,surface.shape,surface.edge}) if (texture) SDL_DestroyTexture(texture);
 }
@@ -85,14 +99,33 @@ void View::closeFrame() {
     SDL_RenderCopy(renderer,frame,nullptr,nullptr);
 }
 
-// Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail.
+// Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail. The CRT filter
+// deepens them, and keeps them in a window of any size.
 void View::scan(SDL_Rect area) {
-    if (!pixelArt || !scanlines) return;
+    if (!pixelArt || !(scanlines || crt)) return;
     std::array<SDL_Rect,height/2> lines;
     int count=0;
     for (int y=area.y+1;y<area.y+area.h;y+=2) lines[static_cast<std::size_t>(count++)]={area.x,y,area.w,1};
-    SDL_SetRenderDrawColor(renderer,0,0,0,26);
+    SDL_SetRenderDrawColor(renderer,0,0,0,crt ? 62 : 26);
     SDL_RenderFillRects(renderer,lines.data(),count);
+}
+
+// Puts a part of the stage on the screen. With the CRT filter, a little red strays to one side of it and a
+// little blue to the other.
+void View::project(SDL_Texture* stage, SDL_Rect from, SDL_Rect to) {
+    if (crt) SDL_SetTextureColorMod(stage,239,255,239);
+    SDL_RenderCopy(renderer,stage,&from,&to);
+    if (!crt) return;
+    const SDL_Rect left{to.x-1,to.y,to.w,to.h}, right{to.x+1,to.y,to.w,to.h};
+    SDL_RenderSetClipRect(renderer,&to);
+    SDL_SetTextureBlendMode(stage,SDL_BLENDMODE_ADD);
+    SDL_SetTextureColorMod(stage,16,0,0);
+    SDL_RenderCopy(renderer,stage,&from,&left);
+    SDL_SetTextureColorMod(stage,0,0,16);
+    SDL_RenderCopy(renderer,stage,&from,&right);
+    SDL_SetTextureBlendMode(stage,SDL_BLENDMODE_NONE);
+    SDL_SetTextureColorMod(stage,255,255,255);
+    SDL_RenderSetClipRect(renderer,nullptr);
 }
 
 namespace {
@@ -156,7 +189,8 @@ void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
         std::clamp(static_cast<int>(std::round(focus.y*k-h*.5f)),0,stageHeight-h),w,h};
     const int upscale=pixelArt && stage==sharp.canvas ? 2 : 1;
     const SDL_Rect crop{source.x*upscale,source.y*upscale,source.w*upscale,source.h*upscale};
-    SDL_RenderCopy(renderer,stage,&crop,nullptr);
+    project(stage,crop,{0,0,width,height});
+    if (crt && crtShade) SDL_RenderCopy(renderer,crtShade,nullptr,nullptr);
     const Canvas cv{renderer};
     scan({0,0,width,height});
     const float sx=static_cast<float>(stageWidth)/w, sy=static_cast<float>(stageHeight)/h;
@@ -173,7 +207,7 @@ void View::insetStage(SDL_Texture* stage, SDL_Rect area) {
     toFrame();
     const int unit=pixelArt ? 2 : 1;
     const SDL_Rect from{area.x/unit,area.y/unit,area.w/unit,area.h/unit};
-    SDL_RenderCopy(renderer,stage,&from,&area);
+    project(stage,from,area);
     scan(area);
 }
 
@@ -327,6 +361,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
     if (fight.aftermath>0) rest=settled(fight);
     const Battle& battle=rest ? *rest : fight;
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
+    const int writing=options.hudText==HudText::Large ? 2 : 1;
     const FinisherCue cue=finisherCue(battle);
     paintBadge(battle);
     beginStage();
@@ -381,8 +416,8 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
             world.diamond(p,13,outline);
             world.diamond(p,10,tint);
             center(world,p.x,p.y-3,powerSymbols[i],1,ink);
-            const float span=textWidth(powerNames[i],1)+8;
-            SDL_FRect label{floor.x-span*.5f,floor.y+8,span,11};
+            const float span=textWidth(powerNames[i],writing)+8;
+            SDL_FRect label{floor.x-span*.5f,floor.y+8,span,4+7.f*writing};
             const auto occupied=[&] {
                 return std::any_of(labels.begin(),labels.end(),[&](const SDL_FRect& other) {
                     return SDL_HasIntersectionF(&label,&other)==SDL_TRUE;
@@ -409,7 +444,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
             if (!collecting && covered(label)) continue;
             const auto i=static_cast<int>(battle.pickups[n].kind);
             world.rect(label.x,label.y,label.w,label.h,alpha(ink,228));
-            center(world,label.x+label.w*.5f,label.y+2,powerNames[i],1,powerColors[i]);
+            center(world,label.x+label.w*.5f,label.y+2,powerNames[i],writing,powerColors[i]);
         }
     };
     // A key or the warpstone springs out of the last blow, hangs above the fighters for a moment
@@ -493,7 +528,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
     spell(world,battle,Turn::Front);
     if (battle.petrified>0) {
         world.disk(hero.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
-        center(world,hero.position.x,hero.position.y-82,"PETRIFIED",1,cream);
+        center(world,hero.position.x,hero.position.y-75-7.f*writing,"PETRIFIED",writing,cream);
     }
     if (collecting) drawPickups();
     if (rewarded) {
@@ -533,6 +568,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
                 float time, float pulse, std::string_view message, SaveIssue saveIssue, float curtain, bool awaitingBinding, Challenge challenge) {
     const Canvas cv{renderer};
     pixelArt=options.pixelArt;
+    crt=pixelArt && options.crt;
     cv.color(ink);
     SDL_RenderClear(renderer);
     openFrame();
@@ -544,9 +580,12 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
     case Screen::Chart:
-        chart(expedition,selected,time,challenge,!message.empty());
+    case Screen::ChartPaused:
+        chart(expedition,selected,time,challenge,!message.empty() && screen==Screen::Chart);
         scenery->prepare(sites[selected].theme);
+        if (screen==Screen::ChartPaused) chartPause(expedition,menu);
         break;
+    case Screen::Boons: boonChoice(expedition,menu,time); break;
     case Screen::Chapter: chapter(sites[selected].region,expedition.character,time); break;
     case Screen::Ending: ending(expedition,time); break;
     case Screen::Settings: settings(options,menu,time); break;
@@ -565,7 +604,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     if (!message.empty()) {
         const float w=textWidth(message,1)+20;
         const float x=screen==Screen::Chart ? 418 : 480;
-        const float y=screen==Screen::Paused ? 476 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : screen==Screen::Chart ? 482 : 446;
+        const float y=screen==Screen::Paused ? layout::saveStatus.pausedY-26 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : screen==Screen::Chart ? layout::chart.hintY+3 : 446;
         panel(cv,x-w/2,y,w,20,amber,232);
         center(cv,x,y+7,message,1,amber);
     }
@@ -573,13 +612,13 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
         && (screen==Screen::Title || screen==Screen::CharacterSelect))) {
         const auto label=saveIssue==SaveIssue::Unreadable ? "CHECKPOINT COULD NOT BE LOADED"
             : saveIssue==SaveIssue::BackupFailed ? "UNSAVED / BACKUP FAILED" : "CHECKPOINT COULD NOT BE SAVED";
-        const float y=layout::saveStatus.y+7;
-        cv.rect(layout::saveStatus.x,layout::saveStatus.y,layout::saveStatus.width,layout::saveStatus.height,pane);
-        cv.frame(layout::saveStatus.x,layout::saveStatus.y,layout::saveStatus.width,layout::saveStatus.height,amber);
-        text(cv,{layout::saveStatus.x+9,y},label,1,amber);
+        const float y=screen==Screen::Paused ? layout::saveStatus.pausedY : layout::saveStatus.y;
+        cv.rect(layout::saveStatus.x,y,layout::saveStatus.width,layout::saveStatus.height,pane);
+        cv.frame(layout::saveStatus.x,y,layout::saveStatus.width,layout::saveStatus.height,amber);
+        text(cv,{layout::saveStatus.x+9,y+7},label,1,amber);
         if (canRetry(saveIssue)) {
-            cv.line({layout::saveStatus.retryX,layout::saveStatus.y},{layout::saveStatus.retryX,layout::saveStatus.y+layout::saveStatus.height},rule);
-            text(cv,{layout::saveStatus.retryX+9,y},"RETRY SAVE [F5 / LS CLICK]",1,teal);
+            cv.line({layout::saveStatus.retryX,y},{layout::saveStatus.retryX,y+layout::saveStatus.height},rule);
+            text(cv,{layout::saveStatus.retryX+9,y+7},"RETRY SAVE [F5 / LS CLICK]",1,teal);
         }
     }
     closeFrame();

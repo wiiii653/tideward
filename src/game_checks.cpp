@@ -74,7 +74,7 @@ static bool testFortification(const std::filesystem::path& path) {
     if (medusa.warpstonePickup || medusa.won || medusa.enemies.size()!=5 || medusa.medusaPhase!=1
         || medusa.enemies.back().type!=E::Medusa || medusa.pickups.size()!=1) return false;
     auto& gorgon=medusa.enemies.back().body;
-    gorgon.health=250;
+    gorgon.health=gorgon.maxHealth*.60f;
     medusa.time+=1;
     medusa.update(step,{});
     if (medusa.medusaPhase!=2
@@ -97,6 +97,73 @@ static bool testFortification(const std::filesystem::path& path) {
     invalid=run;
     invalid.salvage=4;
     return save(path,invalid) && !load(path,reload);
+}
+
+static bool testBoons(const std::filesystem::path& path) {
+    Expedition run;
+    for (const int node : {1,4,2,5,floodgate,9,12,10,13,16,17}) run.complete(node,100,2);
+    run.technique=Technique::Flow;
+    run.character=Character::Sorceress;
+    {
+        std::ofstream old(path);
+        old << "TIDEWARD-8\n" << run.cleared << ' ' << run.health << ' ' << run.salvage << ' '
+            << run.flares << ' ' << run.crossings << " 0 0 " << run.lastSite << " 0 3 0 0 1\n";
+    }
+    Expedition migrated;
+    if (!load(path,migrated) || migrated.character!=run.character || migrated.technique!=run.technique
+        || migrated.boonMask || migrated.pendingBoonRegion()!=0 || migrated.stats.defeats
+        || migrated.stats.parries || migrated.stats.ripostes || migrated.stats.executions
+        || migrated.stats.flaresUsed || migrated.stats.playTicks) return false;
+
+    migrated.boonSeed=204781769u;
+    const auto offers=migrated.boonOffers();
+    if (offers[0]==offers[1] || offers[0]==offers[2] || offers[1]==offers[2]
+        || !migrated.chooseBoon(offers[1]) || migrated.chooseBoon(offers[1]) || migrated.pendingBoonRegion()!=1)
+        return false;
+    migrated.stats={2,12,10,8,7,362341};
+    Expedition reload;
+    if (!save(path,migrated) || !load(path,reload) || reload.boonSeed!=migrated.boonSeed
+        || reload.boonMask!=boonBit(offers[1]) || reload.boonOffers()!=migrated.boonOffers()
+        || reload.stats.defeats!=2 || reload.stats.parries!=12 || reload.stats.ripostes!=10
+        || reload.stats.executions!=8 || reload.stats.flaresUsed!=7 || reload.stats.playTicks!=362341
+        || !reload.chooseBoon(reload.boonOffers()[0]) || reload.pendingBoonRegion()!=-1) return false;
+    for (const auto mask : {boonBit(Boon::Count),std::uint16_t{7}}) {
+        reload.boonMask=mask;
+        if (!save(path,reload) || load(path,run)) return false;
+    }
+    {
+        std::ofstream invalid(path);
+        invalid << "TIDEWARD-9\n1 100 0 2 0 0 0 0 0 0 0 0 0 0 -1 0 0 0 0 0 0 0\n";
+    }
+    if (load(path,run)) return false;
+    {
+        std::ofstream invalid(path);
+        invalid << "TIDEWARD-9\n1 100 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 -1\n";
+    }
+    if (load(path,run)) return false;
+
+    constexpr float step=1.f/120;
+    Expedition supplies;
+    supplies.boonMask=boonBit(Boon::SecondWind)|boonBit(Boon::Slipstream);
+    Battle field(1,supplies);
+    field.player.health=5;
+    const auto hit=[&] {
+        field.player.cooldown=0;
+        field.surges.push_back({field.player.position,.917f,45,TerrainHazard::Flood});
+        for (int i=0;i<12;++i) field.update(step,{});
+    };
+    hit();
+    if (field.lost || field.player.health!=1) return false;
+    hit();
+    if (!field.lost) return false;
+    Battle dodge(1,supplies);
+    Input input;
+    input.dodge=true;
+    dodge.update(step,input);
+    if (dodge.player.action!=Action::Dodge || dodge.stamina!=82) return false;
+    supplies.boonMask=boonBit(Boon::Tidecaller);
+    for (const int site : {1,4,2}) supplies.complete(site,100,0);
+    return supplies.tidecallerWins==0 && supplies.flares==1;
 }
 
 static bool testCasters(const std::filesystem::path& path) {
@@ -222,7 +289,7 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     Options preferences;
     if (!load(settings,preferences) || preferences.difficulty!=Difficulty::Standard || !preferences.vsync
         || preferences.integerScale || preferences.accessibleColors || preferences.reduceFlashes || !preferences.pixelArt
-        || preferences.characterPixels!=CharacterPixels::MatchArena) return false;
+        || preferences.characterPixels!=CharacterPixels::MatchArena || preferences.hudText!=HudText::Normal || preferences.crt) return false;
     preferences.difficulty=Difficulty::Hard;
     preferences.vsync=false;
     preferences.integerScale=true;
@@ -231,23 +298,39 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     preferences.warnings=4;
     preferences.pixelArt=false;
     preferences.characterPixels=CharacterPixels::Four;
+    preferences.hudText=HudText::Large;
+    preferences.crt=true;
     Options reloaded;
     if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
         || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors || !reloaded.reduceFlashes || reloaded.warnings!=4
-        || reloaded.pixelArt || reloaded.characterPixels!=CharacterPixels::Four) return false;
-    for (const int version : {4,5,6}) {
-        std::ofstream previous(settings);
-        previous << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0 1 5";
-        if (version>=5) previous << " 0";
-        // Large HUD text and the CRT filter, as 1.20.0 saves them.
-        if (version==6) previous << " 1 1";
-        for (std::size_t i=0;i<bindingCount;++i) previous << ' ' << 4+i;
-        for (std::size_t i=0;i<padBindingCount;++i) previous << ' ' << i;
-        previous << '\n';
-        previous.close();
-        if (!load(settings,reloaded) || reloaded.pixelArt!=(version==4) || !reloaded.reduceFlashes || reloaded.warnings!=5
-            || reloaded.characterPixels!=CharacterPixels::MatchArena || reloaded.keys.front()!=4 || reloaded.buttons.back()!=4)
-            return false;
+        || reloaded.pixelArt || reloaded.characterPixels!=CharacterPixels::Four || reloaded.hudText!=HudText::Large || !reloaded.crt) return false;
+
+    // Preferences as every earlier format wrote them, with what the later ones add at the end of the row.
+    const auto write=[&](int version, const char* display) {
+        std::ofstream file(settings);
+        file << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0";
+        if (version>=4) file << " 1 5";
+        if (version>=5) file << " 0";
+        file << display;
+        if (version>=3) {
+            for (std::size_t i=0;i<bindingCount;++i) file << ' ' << 4+i;
+            for (std::size_t i=0;i<padBindingCount;++i) file << ' ' << i;
+        }
+        file << '\n';
+    };
+    for (const int version : {2,3,4,5,6,7}) {
+        // Format 6 brought the HUD text size and the CRT filter, and format 7 Character Pixels.
+        write(version,version==7 ? " 1 1 2" : version==6 ? " 1 1" : "");
+        Options previous;
+        if (!load(settings,previous) || previous.pixelArt!=(version<5)
+            || previous.hudText!=(version>=6 ? HudText::Large : HudText::Normal) || previous.crt!=(version>=6)
+            || previous.characterPixels!=(version==7 ? CharacterPixels::Two : CharacterPixels::MatchArena)
+            || (version>=4 && (!previous.reduceFlashes || previous.warnings!=5))
+            || (version>=3 && (previous.keys.front()!=4 || previous.buttons.back()!=4))) return false;
+    }
+    for (const auto& [version,display] : {std::pair{6," 2 0"},std::pair{6," 0 2"},std::pair{7," 0 0 4"},std::pair{7," 0 0"}}) {
+        write(version,display);
+        if (load(settings,reloaded)) return false;
     }
 
     constexpr float step=1.f/120;
@@ -331,7 +414,7 @@ static bool testExecutions() {
             if (battle.player.action!=Action::Finisher) return false;
             for (int i=0;i<60;++i) battle.update(step,{});
             moves[k]=target.execution;
-            if (target.health>0 || moves[k]<first || moves[k]>first+1) return false;
+            if (target.health>0 || moves[k]<first || moves[k]>first+1 || battle.executions!=static_cast<int>(k+1)) return false;
             for (int i=0;i<90;++i) battle.update(step,{});
         }
         if (moves[0]==moves[1]) return false;
@@ -344,7 +427,7 @@ static bool testCorruptCheckpoints(const std::filesystem::path& directory) {
         "1 100 0 2 0", "1 100 0 2 0 0 0", "1 100 0 2 0 0 0 0 0",
         "1 100 0 2 0 0 0 0 0 0", "1 100 0 2 0 0 0 0 0 0 0",
         "1 100 0 2 0 0 0 0 0 0 0 0", "1 100 0 2 0 0 0 0 0 0 0 0",
-        "1 100 0 2 0 0 0 0 0 0 0 0 0"
+        "1 100 0 2 0 0 0 0 0 0 0 0 0", "1 100 0 2 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0"
     };
     const auto path=directory/"corrupt.dat";
     const auto write=[&](const std::string& data) {
@@ -927,7 +1010,7 @@ bool selfTest(const std::filesystem::path& directory) {
         || drakeRun.lastSite!=hunt.site) return false;
 
     const auto path = directory / "test-expedition.dat";
-    if (!testFortification(path) || !testCasters(path)) return false;
+    if (!testFortification(path) || !testBoons(path) || !testCasters(path)) return false;
     {
         std::ofstream legacy(path);
         legacy << "TIDEWARD-1\n311 48 8 0 5\n";
@@ -1065,7 +1148,7 @@ bool selfTest(const std::filesystem::path& directory) {
     if (gorgon.ward!=0 || gorgon.player.health!=78 || gorgon.petrified!=0) return false;
     gorgon.player.cooldown=0;
     gorgon.surges.push_back(gaze);
-    gorgon.enemies.front().body.health=100;
+    gorgon.enemies.front().body.health=gorgon.enemies.front().body.maxHealth*.25f;
     for (int i=0;i<12;++i) gorgon.update(1.f/120,{});
     if (gorgon.player.health!=49 || gorgon.petrified<=0 || gorgon.medusaPhase!=3) return false;
 

@@ -9,7 +9,7 @@ namespace tideward {
 template <typename T, void (*Destroy)(T*)>
 using Sdl = std::unique_ptr<T, decltype(Destroy)>;
 
-constexpr float tick = 1.f / 120;
+constexpr float tick = 1.f / simulationHz;
 enum class Key { Up, Down, Left, Right, Confirm, Back, Heal, Light, Heavy, Dodge, Flare, Prev, Next, Blade, Coat, Fortify, Technique, Challenge, RetrySave };
 enum class Confirmation { None, NewExpedition, Quit };
 
@@ -17,7 +17,8 @@ std::filesystem::path savePath();
 
 class Game {
 public:
-    Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window* window = nullptr);
+    Game(View& view, Sound& sound, std::filesystem::path saveFile, SDL_Window* window = nullptr,
+         std::optional<std::uint32_t> fixedBoonSeed = std::nullopt);
 
     void key(Key key);
     void click(Vec point);
@@ -39,20 +40,25 @@ private:
     std::filesystem::path saveFile;
     std::filesystem::path optionsFile;
     SDL_Window* window;
+    std::optional<std::uint32_t> fixedBoonSeed;
     Options options;
     Screen settingsReturn = Screen::Title;
+    Screen boonReturn = Screen::Chart;
     Expedition expedition;
     std::unique_ptr<Battle> battle;
     bool hasExpedition = false, choosingTraining = false, replay = false, awaitingBinding = false;
+    bool statsDirty = false;
     Confirmation confirmation = Confirmation::None;
     SaveIssue saveIssue = SaveIssue::None;
     int selected = 1, menu = 0, lesson = -1;
     float time = 0, pulse = 0, noticeTime = 0, curtain = 0;
     std::string notice;
     Input actions;
+    Difficulty battleDifficulty = Difficulty::Standard;
     Challenge challenge=Challenge::None;
 
     void start();
+    void enterSite(int site, Difficulty difficulty, Challenge replayChallenge);
     void checkpoint();
     void setScreen(Screen next);
     void say(std::string text, Confirmation next = Confirmation::None);

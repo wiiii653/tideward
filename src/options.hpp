@@ -13,6 +13,8 @@ constexpr std::array bindingNames{"LIGHT ATTACK","HEAVY ATTACK","GUARD","DODGE",
 enum class CharacterPixels { MatchArena, Off, Two, Four };
 constexpr std::array characterPixelNames{"MATCH ARENA","OFF","2 PX","4 PX"};
 
+enum class HudText { Normal, Large };
+
 struct Options {
     int music = 8;
     int effects = 10;
@@ -27,6 +29,8 @@ struct Options {
     bool reduceFlashes = false;
     bool pixelArt = true;
     CharacterPixels characterPixels = CharacterPixels::MatchArena;
+    HudText hudText = HudText::Normal;
+    bool crt = false;
     std::array<int,bindingCount> keys{};
     std::array<int,padBindingCount> buttons{};
 };

@@ -360,19 +360,28 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
             : keysRequired ? "COURT LOCKED" : "ROUTE CLOSED",open || replay,open || replay);
     }
     const char* news=nearby ? trail.hunting ? "DRAKE HUNTING" : "DRAKE PATROLLING" : run.highTide() ? "SURGES IN EXPOSED RUINS" : "TIDE SHIFTS EVERY 2 WINS";
-    center(cv,(left+right)/2,500,news,1,nearby ? (trail.hunting ? coral : teal) : run.highTide() ? coral : muted);
+    center(cv,(left+right)/2,501,news,1,nearby ? (trail.hunting ? coral : teal) : run.highTide() ? coral : muted);
+    keycap(cv,(left+right)/2-56,514,"ESC / START","PAUSE");
 
     const char* chartHint=carrying ? "ENTER DELIVER STONE" : open ? "ENTER CROSS"
         : replay ? "ENTER REPLAY" : "ARROWS SELECT SITE";
-    label(cv,{25,490},chartHint,2,cream);
+    label(cv,{25,layout::chart.hintY+5.f},chartHint,2,cream);
     // A message takes the place of the hint in the middle.
-    float x=300;
-    if (told) x=0;
-    else if (replay && run.warpstoneDelivered) x=keycap(cv,x,485,"C / LS",challengeNames[static_cast<std::size_t>(challenge)]);
-    else if (run.salvage>=2 && run.health<run.maxHealth()) x=keycap(cv,x,485,"R","FIELD KIT - 2 SALVAGE");
-    keycap(cv,std::max(x,596.f),485,"Q / E","REGION");
+    constexpr float hint=layout::chart.hintX, line=layout::chart.hintY;
+    if (!told && replay && run.warpstoneDelivered) keycap(cv,hint,line,"C / LS",challengeNames[static_cast<std::size_t>(challenge)]);
+    else if (!told && run.salvage>=2 && run.health<run.maxHealth()) keycap(cv,hint,line,"R","FIELD KIT - 2 SALVAGE");
+    keycap(cv,596,line,"Q / E","REGION");
     const auto technique=static_cast<std::size_t>(run.technique);
     keycap(cv,25,layout::chart.techniqueY-4,"T / RT","STYLE: "+std::string(techniqueNames[technique])+"   /   "+techniqueDescriptions[technique]);
+    if (!run.boonMask) return;
+    label(cv,{25,527},"TIDE BOONS",1,cream);
+    float at=96;
+    for (std::size_t i=0;i<boons.size();++i) {
+        if (!run.hasBoon(static_cast<Boon>(i))) continue;
+        icon(cv,{at,526},boonIcons[i],1,amber);
+        label(cv,{at+12,527},boons[i].name,1,amber);
+        at+=28+textWidth(boons[i].name,1);
+    }
 }
 
 } // namespace tideward

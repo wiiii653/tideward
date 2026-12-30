@@ -10,7 +10,7 @@ SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke build/frame
 python3 tools/compare_frames.py tests/golden build/frames
 ```
 
-The sweep pairs three deterministic seeds across four characters, 36 sites, three difficulties and three skill profiles. Each profile reacts 18, 24 or 30 ticks late at 120 Hz, commits to a response for several ticks, sometimes attacks through a warning and sometimes dodges in the wrong direction. Each site starts with full vitality, two flares, and one blade and coat upgrade. This controls for equipment when comparing sites. The sweep writes individual outcomes to `replay-results.tsv` and per-site clears, mean duration and mean damage to `replay-by-site.tsv`. [Per-site results for this round](replay-by-site.tsv) Duration includes hit stop and collection. Timeout is 90 seconds.
+The sweep pairs three deterministic seeds across four characters, 36 sites, three difficulties and three skill profiles. Each profile reacts 18, 24 or 30 ticks late at 120 Hz, commits to a response for several ticks, sometimes attacks through a warning and sometimes dodges in the wrong direction. Each site starts with full vitality, two flares, and one blade and coat upgrade. This controls for equipment when comparing sites. The sweep writes individual outcomes to `replay-results.tsv` and per-site clears, mean duration and mean damage to `replay-by-site.tsv`. The [current per-site results](replay-by-site.tsv) come from the [third round](third-round-verification.md). Duration includes hit stop and collection. Timeout is 90 seconds.
 
 | Difficulty | Novice | Regular | Expert |
 | --- | ---: | ---: | ---: |

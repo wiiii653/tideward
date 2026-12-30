@@ -16,10 +16,26 @@
 - The arena fills the whole screen. A portrait, gauges, and boss bar sit on top of it, and a title card names each place on arrival.
 - The chart is a painted map of each region with a landmark for every site, marks for relics, court keys, and guardians, and a view of the selected place.
 - The title, character cards, chapters, results, options, and ending are set inside the world of the game. Each character card goes through that hero's strikes.
+- Every Tide Boon has an icon, shown when you choose one, on the chart, and on the pause screen.
+- Large HUD text also enlarges the strike prompts.
 - Fixed diagonal lines and rings that were missing from most of the screen while Pixel Art was on, including the edges of hazards and the Drake's landing ring.
 - Art pixels keep one size at any window size. The default window used to mix 2 and 3 pixel steps and lose strokes of small text.
 - Added Character Pixels to Options, which sets how finely heroes and enemies are drawn in battle: Match Arena (the default), Off for full detail, 2 px, or 4 px. It works with Pixel Art on or off and never coarsens health bars, attack warnings, or text.
 - Options now use the `TIDEWARD-OPTIONS-7` format. Earlier option files still load, with Character Pixels set to Match Arena.
+
+## 1.20.0
+
+- Story, Standard, and Hard now change enemy vitality, wind-up and recovery times, and how many enemies can attack at once. Enemy tempo increases across regions, and Medusa was retuned using replays that react to hazard warnings.
+- The Defeat screen names the finishing attack or hazard and gives a tip. **Retry Site** restarts with the site's original supplies and settings.
+- Choose one of three seeded Tide Boons after each regional boss. The chart lists your boons and the battle pause screen explains their effects.
+- Expedition totals include defeats, parries, ripostes, executions, flares used, and play time. They appear in the chart pause menu and after delivering the warpstone.
+- Added **HUD Text Size** and an optional **CRT Filter** for Pixel Art. Large text enlarges combat labels and timers. CRT adds stronger scanlines, a vignette, and subtle color fringing while keeping text sharp.
+- Checkpoints now use `TIDEWARD-9` and options use `TIDEWARD-OPTIONS-6`. Earlier files load with default stats and display settings. Each regional boss already defeated grants a pending boon choice.
+- On Linux, the game prefers EGL so a failed GLX context no longer closes it before SDL can fall back.
+
+## 1.19.1
+
+- Fixed backward-looking walk cycles. Feet lift in the direction of travel, and fighters backpedal when retreating with their guard raised.
 
 ## 1.19.0
 

@@ -252,13 +252,13 @@ void gaugeText(const Canvas& cv, Vec p, std::string_view value, int scale, float
 void plate(const Canvas& cv, float x, float y, float w, float h, Color fill, Color rim);
 void button(const Canvas& cv, float x, float y, float w, std::string_view label, bool active, bool enabled = true);
 // A key as it looks on the board, followed by what it does. Returns where the next one starts.
-float keycap(const Canvas& cv, float x, float y, std::string_view key, std::string_view use);
+float keycap(const Canvas& cv, float x, float y, std::string_view key, std::string_view use, int scale = 1);
 // What the strikes are called and do: a live table, a live line for each button, a page for the pause screen and
 // the marks of the lesson that asks for all of them.
 void strikeTable(const Canvas& cv, Vec at, float light, float heavy, Character character, const Battle* battle);
 void strikeReadout(const Canvas& cv, Vec at, const Battle& battle, const Options& options);
 void strikeSheet(const Canvas& cv, float x, Character character, bool heavy, const Options& options);
-void strikeMarks(const Canvas& cv, Vec middle, const Battle& battle);
+void strikeMarks(const Canvas& cv, Vec middle, const Battle& battle, int scale = 1);
 void strikeCard(const Canvas& cv, Vec top, Character character, Color accent, bool active, Action shown);
 // Shade gathers in steps toward an edge of the screen.
 void scrim(const Canvas& cv, float edge, float reach, int strength);
@@ -270,6 +270,13 @@ inline constexpr Icon heartIcon{0x66,0xff,0xff,0xff,0x7e,0x3c,0x18,0x00}, boltIc
     checkIcon{0x00,0x03,0x07,0x0e,0xdc,0xf8,0x70,0x20};
 inline constexpr Icon relicIcon{0x18,0x3C,0x7E,0xFF,0xFF,0x7E,0x3C,0x18}, keyMark{0x00,0x70,0xD8,0x8F,0xDF,0x75,0x05,0x00},
     skullIcon{0x7E,0xFF,0x99,0x99,0xE7,0x7E,0x5A,0x00};
+// One for every Tide Boon, in the order the rules list them.
+inline constexpr std::array<Icon,boons.size()> boonIcons{{
+    {0x3c,0x42,0x99,0xa5,0xa1,0x9e,0x40,0x3e}, {0x1c,0x02,0xfe,0x00,0xff,0x00,0xf8,0x04},
+    {0x10,0x18,0x3c,0x3c,0x7e,0x7e,0x7e,0x3c}, {0x88,0xcc,0x66,0x33,0x66,0xcc,0x88,0x00},
+    {0x07,0x0f,0x1e,0xbc,0xf0,0x70,0xb0,0xc8}, flameIcon, shieldIcon,
+    {0x1e,0x3f,0x73,0x61,0xe0,0xf0,0xfe,0xff}, {0x78,0x78,0x38,0x38,0x7c,0x7f,0xff,0xdf}, boltIcon
+}};
 void icon(const Canvas& cv, Vec p, const Icon& bits, float unit, Color c);
 void landmark(const Canvas& cv, int site, Vec at, bool open, bool lit, float time);
 void keyIcon(const Canvas& cv, Vec p, float scale, Color color);

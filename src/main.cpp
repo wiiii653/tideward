@@ -24,6 +24,10 @@ static int runApp(int argc, char** argv) {
     const bool testing=deck || promo || (argc>1 && strcmp(argv[1],"--smoke")==0);
     const auto captures=testing && !deck && argc>2 ? std::filesystem::u8path(argv[2]) : std::filesystem::path{};
     SDL_SetMainReady();
+#ifdef __linux__
+    // A failed GLX context can terminate the process before SDL can fall back.
+    SDL_SetHintWithPriority(SDL_HINT_VIDEO_X11_FORCE_EGL,"1",SDL_HINT_DEFAULT);
+#endif
     SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY,"0");
     if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_GAMECONTROLLER)!=0) {
         std::fprintf(stderr,"%s\n",SDL_GetError());

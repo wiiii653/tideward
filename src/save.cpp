@@ -10,16 +10,23 @@
 
 namespace tideward {
 
+template <typename UInt>
+static bool readUnsigned(std::istream& file, UInt& value) {
+    std::string token;
+    if (!(file >> token)) return false;
+    const auto parsed=std::from_chars(token.data(),token.data()+token.size(),value);
+    return parsed.ec==std::errc{} && parsed.ptr==token.data()+token.size();
+}
+
 bool load(const std::filesystem::path& path, Expedition& result) {
     std::ifstream file(path);
     std::string magic;
     Expedition entry;
-    std::string mask;
-    if (!(file >> magic >> mask >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
-    const auto parsed=std::from_chars(mask.data(),mask.data()+mask.size(),entry.cleared);
-    if (parsed.ec!=std::errc{} || parsed.ptr!=mask.data()+mask.size()) return false;
+    if (!(file >> magic) || !readUnsigned(file,entry.cleared)
+        || !(file >> entry.health >> entry.salvage >> entry.flares >> entry.crossings)) return false;
     const bool legacy = magic == "TIDEWARD-1";
-    const bool hasTechnique = magic == "TIDEWARD-8";
+    const bool hasBoons = magic == "TIDEWARD-9";
+    const bool hasTechnique = magic == "TIDEWARD-8" || hasBoons;
     const bool hasCasters = magic == "TIDEWARD-7" || hasTechnique;
     const bool hasVitality = magic == "TIDEWARD-6" || hasCasters;
     const bool hasWarpstoneState = magic == "TIDEWARD-5" || hasVitality;
@@ -52,6 +59,17 @@ bool load(const std::filesystem::path& path, Expedition& result) {
         int technique;
         if (!(file >> technique) || technique<0 || technique>=static_cast<int>(techniqueNames.size())) return false;
         entry.technique=static_cast<Technique>(technique);
+    }
+    if (hasBoons) {
+        auto& stats=entry.stats;
+        if (!readUnsigned(file,entry.boonSeed) || !readUnsigned(file,entry.boonMask)
+            || !(file >> entry.tidecallerWins) || !readUnsigned(file,stats.defeats)
+            || !readUnsigned(file,stats.parries) || !readUnsigned(file,stats.ripostes)
+            || !readUnsigned(file,stats.executions) || !readUnsigned(file,stats.flaresUsed)
+            || !readUnsigned(file,stats.playTicks)) return false;
+        if (entry.boonMask>allBoons || entry.ownedBoons()>entry.clearedBosses()
+            || entry.tidecallerWins<0 || entry.tidecallerWins>2
+            || (entry.tidecallerWins>0 && !entry.hasBoon(Boon::Tidecaller))) return false;
     }
     file >> std::ws;
     if (!file.eof() || file.bad()) return false;
@@ -103,12 +121,16 @@ static bool persist(const std::filesystem::path& path, const std::string& conten
 
 bool save(const std::filesystem::path& path, const Expedition& expedition) {
     std::ostringstream contents;
-    contents << "TIDEWARD-8\n" << expedition.cleared << ' ' << expedition.health << ' '
+    const auto& stats=expedition.stats;
+    contents << "TIDEWARD-9\n" << expedition.cleared << ' ' << expedition.health << ' '
              << expedition.salvage << ' ' << expedition.flares << ' ' << expedition.crossings << ' '
              << expedition.blade << ' ' << expedition.coat << ' ' << expedition.lastSite << ' '
              << expedition.drakeDrivenOff << ' ' << static_cast<int>(expedition.character) << ' '
              << expedition.warpstoneDelivered << ' ' << expedition.vitalityRank << ' '
-             << static_cast<int>(expedition.technique) << '\n';
+             << static_cast<int>(expedition.technique) << ' ' << expedition.boonSeed << ' '
+             << expedition.boonMask << ' ' << expedition.tidecallerWins << ' '
+             << stats.defeats << ' ' << stats.parries << ' ' << stats.ripostes << ' ' << stats.executions << ' '
+             << stats.flaresUsed << ' ' << stats.playTicks << '\n';
     return persist(path, contents.str());
 }
 
@@ -151,9 +173,10 @@ bool load(const std::filesystem::path& path, Options& options) {
         entry.pixelArt=pixelArt!=0;
     }
     if (version>=6) {
-        // 1.20.0 stores its HUD text size and CRT filter here. This build has neither.
         int hudText, crt;
         if (!(file >> hudText >> crt) || hudText<0 || hudText>1 || crt<0 || crt>1) return false;
+        entry.hudText=static_cast<HudText>(hudText);
+        entry.crt=crt!=0;
     }
     if (version>=7) {
         int characterPixels;
@@ -164,18 +187,23 @@ bool load(const std::filesystem::path& path, Options& options) {
         for (auto& key : entry.keys) if (!(file >> key) || key<0 || key>=512) return false;
         for (auto& button : entry.buttons) if (!(file >> button) || button<0 || button>32) return false;
     }
+    if (version>=6) {
+        file >> std::ws;
+        if (!file.eof() || file.bad()) return false;
+    }
     options = entry;
     return true;
 }
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    // Format 7 is format 6 plus Character Pixels. The zeros hold the place of HUD text size and CRT.
+    // Format 7 is format 6 plus Character Pixels.
     contents << "TIDEWARD-OPTIONS-7\n" << options.music << ' ' << options.effects << ' '
              << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
              << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
              << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' '
-             << options.pixelArt << " 0 0 " << static_cast<int>(options.characterPixels);
+             << options.pixelArt << ' ' << static_cast<int>(options.hudText) << ' ' << options.crt << ' '
+             << static_cast<int>(options.characterPixels);
     for (const int key : options.keys) contents << ' ' << key;
     for (const int button : options.buttons) contents << ' ' << button;
     contents << '\n';
