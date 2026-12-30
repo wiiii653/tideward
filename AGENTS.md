@@ -19,7 +19,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Use CMake 3.20 or newer and SDL2 2.0.18 or newer. The `expedition` test checks rules and checkpoint loading. The `renderer` test uses SDL's dummy drivers and exercises menus, training, a full campaign, and replays. For visual changes, capture and inspect the relevant frames on Linux.
+Use CMake 3.20 or newer and SDL2 2.0.18 or newer. The `expedition` test checks rules and checkpoint loading. The `renderer` test uses SDL's dummy drivers and exercises menus, training, every strike on every input device, a full campaign, and replays. For visual changes, capture and inspect the relevant frames on Linux.
 
 ```sh
 mkdir -p /tmp/tideward-captures

@@ -29,6 +29,8 @@ After defeating Medusa, collect the warpstone from her body. The chart returns t
 | [![The Iron Regent confronts the War Princess in the forge](docs/screenshots/iron-regent.png)](docs/screenshots/iron-regent.png) | [![Overlapping gaze and cinder warnings in Medusa's Court](docs/screenshots/medusa.png)](docs/screenshots/medusa.png) |
 | **Choose your character** | **Melee attack warning** |
 | [![All four playable characters on the character selection screen](docs/screenshots/characters.png)](docs/screenshots/characters.png) | [![A raker's attack arc sweeps toward the War Princess at Orison Wreck](docs/screenshots/melee-warning.png)](docs/screenshots/melee-warning.png) |
+| **The Knight's ten strikes** | **The strikes on the pause screen** |
+| [![The Knight's five light and five heavy strikes as they land](docs/screenshots/strikes.png)](docs/screenshots/strikes.png) | [![The pause screen lists every strike with its effect, power, reach and speed](docs/screenshots/strike-list.png)](docs/screenshots/strike-list.png) |
 
 ## Run
 
@@ -42,7 +44,7 @@ The game generates its artwork and audio at startup. It runs offline.
 
 Select **New Expedition** to choose a character. All four use the same controls for attacking, guarding, and dodging.
 
-- **Knight and War Princess** use sword slashes, heavy sweeps, and lunging thrusts.
+- **Knight and War Princess** fight at sword's length, with slashes, heavy sweeps, and lunging thrusts.
 - **Wizard** fires a quick Frost Bolt and a longer Lightning Lance. Both can hit multiple enemies lined up in front of him.
 - **Sorceress** sweeps a Flame Fan in front of her and ignites a Fire Ring that hits enemies on all sides at close range.
 
@@ -51,6 +53,20 @@ Your checkpoint saves your character. Checkpoints created before character selec
 If a checkpoint fails to save, the warning stays visible. Choose **Retry Save**, press F5, or click the left stick to save your current progress again. Quitting with unsaved progress requires a second quit action.
 
 Select **Training** to try any character without affecting your expedition. Use the arrow keys or D-pad to move between characters and Enter or A to select, or click a character card.
+
+### Strikes
+
+Hold a direction as you press light or heavy to choose another strike. Toward and away are measured from the nearest enemy. Each cell names the sword strike, then the Wizard's spell and the Sorceress's.
+
+| Direction | Light | Heavy |
+| --- | --- | --- |
+| None | Slash, Frost Bolt, Flame Fan. Quick, and opens a chain. | Cleave, Lightning Lance, Fire Ring. Breaks shells and staggers. |
+| Toward | Thrust, Ice Needle, Ember Dart. Fast and far, but light. | Lunge. Leaps at an enemy farther off. The casters keep their plain heavy spell. |
+| Up | Rising Cut, Ice Spire, Flame Spout. Lifts small enemies into the air. | Upheaval, Storm Pillar, Phoenix. Hurls enemies into the air. |
+| Down | Low Sweep, Frost Nova, Scorch Wave. Goes under shells and trips small enemies. | Hammerfall, Icefall, Meteor. Slow, but floors what it hits. |
+| Away | Parting Cut, Winter Step, Cinder Veil. Strikes and hops back. | Whirlwind, Thunder Ring, Backdraft. Hits on all sides and throws enemies back. |
+
+The direction counts if you already hold it, press it together with the button, or find it a moment too late. Heavier strikes take longer to land and to recover from. The lower right corner of the arena shows what each button would do right now, and the pause screen compares the power, reach, and speed of every strike.
 
 ### Storm Drake
 
@@ -70,12 +86,12 @@ Boss vitality appears at the bottom of the arena, with phase thresholds marked d
 
 ### Training and rematches
 
-Select **Training** from the title screen to practice movement, parries, ripostes, and a three-hit chain. Time a parry just before impact to charge your next strike. The charge lasts 2.5 seconds and adds damage on contact. Attacks, flares, and dodges entered just before recovery ends are queued briefly.
+Select **Training** from the title screen to practice movement, parries, ripostes, a three-hit chain, and a strike in each direction. Time a parry just before impact to charge your next strike. The charge lasts 2.5 seconds and adds damage on contact. Attacks, flares, and dodges entered just before recovery ends are queued briefly.
 
 - **Three-hit chain** — Land `J`, then `J`, then `K` (`X`, `X`, `Y` on a controller). Queue each follow-up as the previous hit connects. The second light covers a wider area and can interrupt rakers and wisps. The heavy finisher hits harder and knocks enemies farther back.
 - **Quick finisher** — Land a light hit, then press heavy to skip the second light. A miss or taking damage breaks the chain.
 - **Executions** — A finisher that kills plays one of the hero's two executions, alternating between them. The Knight beheads (Headsman) or cuts enemies in half at the waist (Waist Cleave). The War Princess impales and flings foes (Royal Verdict) or takes their head under a golden cross (Crowned Severance). The Wizard splits a body with lightning (Arc Rend) or freezes and shatters it (Frost Shatter). The Sorceress burns enemies to ash in a pillar of flame (Ash Pillar) or makes them burst into burning pieces (Pyre Burst). Bosses keep their own death but are hit by the hero's element and burst apart in their own way. With gore off, bodies stay whole and blood turns to sparks or brine.
-- **Lunging thrust** — As the Knight or War Princess, move toward an enemy and press heavy to deliver a long, narrow thrust.
+- **Directional links** — Hold up, down, or away for the next hit to put that strike into the chain. A heavy one ends it.
 - **Dodge cancel** — Dodge during recovery after a confirmed hit to disengage early. The move still costs stamina.
 
 Select a cleared battle site and choose **Replay** to fight again with full vitality and two flares. Replays use your equipped upgrades, and your campaign checkpoint remains intact. Results show the crossing time, parries, and damage taken.
@@ -98,6 +114,7 @@ These are the defaults. Open **Options → Remap Controls** to change keyboard m
 | Select or cross | Enter | A |
 | Light attack | J | X |
 | Heavy attack | K | Y |
+| Directional strike | Direction + J or K | Stick or D-pad + X or Y |
 | Guard or parry | Hold L | Hold RB |
 | Dodge | Space | A |
 | Use a flare | F | B |
@@ -110,7 +127,7 @@ These are the defaults. Open **Options → Remap Controls** to change keyboard m
 | Pause or go back | Esc | Start or B in menus |
 | Toggle fullscreen | F11 or Alt+Enter | |
 
-You can select chart locations and activate menu buttons with the mouse. In combat, left click attacks lightly, right click attacks heavily, and middle click uses a flare. Heavy attacks deal full damage through shell armor and can interrupt many windups. Use a flare near enemies to stagger them. A field kit restores up to 38 vitality for two salvage. Winning a crossing restores up to 23 vitality, and attempts start with at least 40 vitality. Losing a fight lets you retry from the chart checkpoint.
+You can select chart locations and activate menu buttons with the mouse. In combat, left click attacks lightly, right click attacks heavily, and middle click uses a flare. Hold a movement key as you click for a directional strike. Heavy attacks deal full damage through shell armor and can interrupt many windups. Use a flare near enemies to stagger them. A field kit restores up to 38 vitality for two salvage. Winning a crossing restores up to 23 vitality, and attempts start with at least 40 vitality. Losing a fight lets you retry from the chart checkpoint.
 
 ## Build from source
 
@@ -126,7 +143,7 @@ On Windows, point `SDL2_DIR` at the matching SDL2 CMake package if CMake cannot 
 
 On macOS, use Xcode's command-line tools and an SDL2 CMake package that provides `SDL2::SDL2-static`. For a universal build, build both SDL2 and Tideward with `-DCMAKE_OSX_ARCHITECTURES="x86_64;arm64"` and `-DCMAKE_OSX_DEPLOYMENT_TARGET=11.0`. Point `CMAKE_PREFIX_PATH` at the SDL2 installation and use the same install command to stage `Tideward.app`.
 
-The tests cover buffered input, parries and ripostes, the Training Yard, persistent options, replays, earlier saves, pickups, the Storm Drake interception, active strike windows, the four court keys, and all 36 battle sites. Gamepads use SDL's game controller mappings.
+The tests cover buffered input, directional strikes on every input device, parries and ripostes, the Training Yard, persistent options, replays, earlier saves, pickups, the Storm Drake interception, active strike windows, the four court keys, and all 36 battle sites. Gamepads use SDL's game controller mappings.
 
 On Linux, capture the same reference frames and run the balance sweep with the dummy SDL drivers.
 
@@ -135,6 +152,6 @@ mkdir -p /tmp/tideward-captures
 SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy ./build/Tideward --smoke /tmp/tideward-captures
 ```
 
-The capture directory includes `replay-results.tsv` with 144 scripted results covering all 36 sites and all four characters. The sweep uses Standard difficulty, Balanced style, rank-one damage and coat upgrades, and a fresh supply of vitality and flares on each replay.
+The capture directory includes `replay-results.tsv` with 3,888 scripted results covering all 36 sites, four characters, three difficulties, and three levels of skill. The sweep uses Balanced style, rank-one damage and coat upgrades, and a fresh supply of vitality and flares on each replay.
 
 See the [changelog](CHANGELOG.md) for release notes.
