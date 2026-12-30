@@ -312,6 +312,9 @@ void stones(const Canvas& cv, Vec from, float spread, float force, int count, fl
 void blast(const Canvas& cv, Vec center, float r, float burst);
 void comet(const Canvas& cv, Vec head, Vec back, float span, float width, float time);
 void lick(const Canvas& cv, Vec base, float height, float width, float sway, float heat);
+// A jet of fire leaves a mouth or a hand in the air and bends into the lane it burns on the ground.
+struct Jet { Vec start, aim, mouth; float radius, reach, bend; };
+void flameJet(const Canvas& cv, const Jet& jet, float time, float fade);
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth);
 void fireLane(const Canvas& cv, const Surge& fire);
 void gazeLane(const Canvas& cv, const Surge& surge);

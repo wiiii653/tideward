@@ -660,8 +660,49 @@ void lick(const Canvas& cv, Vec base, float height, float width, float sway, flo
     if (heat>.60f) layer(.42f,cv.reduceFlashes ? fireCore : Color{255,250,214,255});
 }
 
+void flameJet(const Canvas& cv, const Jet& jet, float time, float fade) {
+    if (fade<=0) return;
+    const Vec start=jet.start, aim=jet.aim, mouth=jet.mouth, side{-aim.y,aim.x};
+    const float radius=jet.radius, reach=jet.reach, bend=jet.bend;
+    const float lead=along(mouth-start,aim), hang=across(mouth-start,aim);
+    // The front is already out when it burns, because the world holds still at that moment.
+    const float front=reach*ease((time+.05f)/.06f);
+    // A short jet opens sooner.
+    const float open=std::min(130.f,reach*.5f), tip=std::min(70.f,reach*.4f);
+    const auto spine=[&](float x) { return hang*(1-ease(x/bend))+std::sin(x*.029f-time*21)*5*ease(x/145)*fade; };
+    const auto body=[&](float x) { return (7+radius*.94f*ease(x/open))*(.45f+.55f*fade); };
+    const std::array<Color,6> hues{cv.reduceFlashes ? fireCore : Color{255,250,214,255},fireCore,fireGold,fireRed,Color{168,34,34,255},Color{74,18,26,170}};
+    constexpr std::array<float,6> burns{.90f,.72f,.44f,.17f,.04f,-.05f};
+    const Vec beside=start+aim*lead, far=start+aim*(lead+front), room{radius*1.7f,radius*1.7f};
+    const Vec low=Vec{std::min({mouth.x,beside.x,far.x}),std::min({mouth.y,beside.y,far.y})}-room;
+    const Vec high=Vec{std::max({mouth.x,beside.x,far.x}),std::max({mouth.y,beside.y,far.y})}+room;
+    cv.area(low,high,hues,[&](Vec p,int,int) {
+        const Vec d=p-start;
+        const float x=along(d,aim)-lead;
+        if (x<0 || x>front) return -1;
+        // Flames reach further up than down.
+        const float y=across(d,aim)-spine(x), up=-y*side.y, wide=body(x)*(up>0 ? 1.22f : 1.f), r=std::abs(y)/wide;
+        if (r>1.3f) return -1;
+        // Gusts race down the jet and its edge lags behind its spine, so they tear it into tongues.
+        const float flow=x+std::abs(y)*1.6f-time*900;
+        const float gust=.62f*noise(flow/50,y/12,431)+.38f*noise(flow/20,y/6-time*8,433);
+        // It burns out as it dies down, and it is ragged where it ends.
+        const float heat=1.17f-r*r*.86f-(1-gust)*(.26f+.80f*r)-(1-fade)*(.55f*(1-gust)+.95f*(1-fade))
+            -(1.7f-.8f*gust)*ease((x-front+tip)/tip);
+        for (std::size_t i=0;i<burns.size();++i) if (heat>burns[i]) return static_cast<int>(i);
+        return -1;
+    });
+    const int sparks=10+static_cast<int>(reach/45);
+    for (int i=0;i<sparks;i++) {
+        const float x=8+std::fmod(random(i,530)*reach+time*(620+random(i,531)*730),reach);
+        if (x>front) continue;
+        const Vec base=start+aim*(lead+x)+side*(spine(x)+(random(i,532)-.5f)*body(x)*1.5f);
+        const float rise=14+46*random(i,521)*ease(time/.22f+.35f);
+        cv.rect(base.x,base.y-rise,cv.grid()*(i%3 ? 1.f : 2.f),cv.grid(),alpha(i%2 ? fireCore : fireGold,static_cast<Uint8>(255*fade)));
+    }
+}
+
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
-    const Vec side{-fire.aim.y,fire.aim.x};
     if (fire.age<fire.warning()) {
         // Embers are drawn in to a coal that swells between the jaws.
         const float charge=ease(fire.age/fire.warning());
@@ -678,40 +719,7 @@ void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
         return;
     }
     const float time=fire.age-fire.warning();
-    const float fade=1-ease((time-.17f)/(Surge::afterglow-.17f));
-    if (fade<=0) return;
-    constexpr float reach=1100;
-    const float lead=along(mouth-fire.position,fire.aim), hang=across(mouth-fire.position,fire.aim);
-    // The front is already out when it burns, because the world holds still at that moment.
-    const float front=reach*ease((time+.05f)/.06f);
-    // The jet leaves the jaws in the air and bends into the lane marked on the ground.
-    const auto spine=[&](float x) { return hang*(1-ease(x/182))+std::sin(x*.029f-time*21)*5*ease(x/145)*fade; };
-    const auto body=[&](float x) { return (7+fire.radius*.94f*ease(x/130))*(.45f+.55f*fade); };
-    const std::array<Color,6> hues{cv.reduceFlashes ? fireCore : Color{255,250,214,255},fireCore,fireGold,fireRed,Color{168,34,34,255},Color{74,18,26,170}};
-    constexpr std::array<float,6> burns{.90f,.72f,.44f,.17f,.04f,-.05f};
-    const Vec far=fire.position+fire.aim*(lead+front), room{fire.radius*1.7f,fire.radius*1.7f};
-    const Vec low=Vec{std::min(mouth.x,far.x),std::min(mouth.y,far.y)}-room, high=Vec{std::max(mouth.x,far.x),std::max(mouth.y,far.y)}+room;
-    cv.area(low,high,hues,[&](Vec p,int,int) {
-        const Vec d=p-fire.position;
-        const float x=along(d,fire.aim)-lead;
-        if (x<0 || x>front) return -1;
-        // Flames reach further up than down.
-        const float y=across(d,fire.aim)-spine(x), up=-y*side.y, wide=body(x)*(up>0 ? 1.22f : 1.f), r=std::abs(y)/wide;
-        if (r>1.3f) return -1;
-        // Gusts race down the jet and its edge lags behind its spine, so they tear it into tongues.
-        const float flow=x+std::abs(y)*1.6f-time*900;
-        const float gust=.62f*noise(flow/50,y/12,431)+.38f*noise(flow/20,y/6-time*8,433);
-        const float heat=1.17f-r*r*.86f-(1-gust)*(.26f+.80f*r)-(1-fade)*.55f*(1-gust)-.5f*ease((x-front+70)/70);
-        for (std::size_t i=0;i<burns.size();++i) if (heat>burns[i]) return static_cast<int>(i);
-        return -1;
-    });
-    for (int i=0;i<34;i++) {
-        const float x=8+std::fmod(random(i,530)*reach+time*(620+random(i,531)*730),reach);
-        if (x>front) continue;
-        const Vec base=fire.position+fire.aim*(lead+x)+side*(spine(x)+(random(i,532)-.5f)*body(x)*1.5f);
-        const float rise=14+46*random(i,521)*ease(time/.22f+.35f);
-        cv.rect(base.x,base.y-rise,cv.grid()*(i%3 ? 1.f : 2.f),cv.grid(),alpha(i%2 ? fireCore : fireGold,static_cast<Uint8>(255*fade)));
-    }
+    flameJet(cv,{fire.position,fire.aim,mouth,fire.radius,1100,182},time,1-ease((time-.17f)/(Surge::afterglow-.17f)));
 }
 
 } // namespace tideward::drawing
