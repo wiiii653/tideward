@@ -54,10 +54,17 @@ public:
         stage={ink.shape,nullptr,ink.scale};
         Canvas cut{cv.r,cv.shift-origin,cv.accessible,cv.reduceFlashes};
         cut.silhouette=cut.posing=true;
+        Bounds drawn;
+        cut.bounds=&drawn;
         draw(cut);
         stage=world;
         close();
-        ready=true;
+        // Only the part that was drawn on is ever copied, with a pixel to spare around it.
+        const auto cell=[&](float v,float room,int most) { return std::clamp(static_cast<int>(std::floor(v*ink.scale+room)),0,most); };
+        const int across=static_cast<int>(figureWidth*ink.scale), down=static_cast<int>(figureHeight*ink.scale);
+        const int left=cell(drawn.low.x,-1,across), top=cell(drawn.low.y,-1,down);
+        used={left,top,cell(drawn.high.x,2,across)-left,cell(drawn.high.y,2,down)-top};
+        ready=used.w>0 && used.h>0;
     }
 
     void shadow(float strength) const {
@@ -71,7 +78,9 @@ public:
             return SDL_Vertex{{feet.x+u-figureFeet.x+lean*rise,feet.y+depth*rise},tint,{u/figureWidth,v/figureHeight}};
         };
         // The outline is white, so tinting it gives a shadow of any color.
-        const SDL_Vertex corners[]{corner(0,0),corner(figureWidth,0),corner(figureWidth,figureFeet.y),corner(0,figureFeet.y)};
+        const float g=1/ink.scale, left=used.x*g, right=(used.x+used.w)*g, top=used.y*g, foot=std::min((used.y+used.h)*g,figureFeet.y);
+        if (foot<=top) return;
+        const SDL_Vertex corners[]{corner(left,top),corner(right,top),corner(right,foot),corner(left,foot)};
         constexpr int indices[]{0,1,2, 0,2,3};
         SDL_RenderGeometry(cv.r,ink.shape,corners,4,indices,6);
     }
@@ -112,8 +121,9 @@ private:
         SDL_RenderSetScale(cv.r,stage.scale,stage.scale);
     }
     void copy(SDL_Texture* texture, Vec at) const {
-        const SDL_FRect to{at.x,at.y,figureWidth,figureHeight};
-        SDL_RenderCopyF(cv.r,texture,nullptr,&to);
+        const float g=1/ink.scale;
+        const SDL_FRect to{at.x+used.x*g,at.y+used.y*g,used.w*g,used.h*g};
+        SDL_RenderCopyF(cv.r,texture,&used,&to);
     }
     void plain() const {
         SDL_SetTextureColorMod(ink.shape,255,255,255);
@@ -123,6 +133,7 @@ private:
     const Canvas& cv;
     Stage ink;
     Vec origin{};
+    SDL_Rect used{};
     bool ready = false;
 };
 

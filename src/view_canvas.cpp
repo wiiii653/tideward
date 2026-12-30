@@ -26,6 +26,7 @@ public:
         if (w<=0 || h<=0) return;
         if (count==list.size()) flush();
         list[count++]={x*grid,y*grid,w*grid,h*grid};
+        if (cv.bounds) for (Vec p : {Vec{x*grid,y*grid},Vec{(x+w)*grid,(y+h)*grid}}) cv.bounds->add(p);
     }
 
 private:

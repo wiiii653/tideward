@@ -57,6 +57,15 @@ struct Form {
     float span = 1;
 };
 
+// The box around everything drawn on a canvas, in the units of its target.
+struct Bounds {
+    Vec low{1e6f,1e6f}, high{-1e6f,-1e6f};
+    void add(Vec p) {
+        low={std::min(low.x,p.x),std::min(low.y,p.y)};
+        high={std::max(high.x,p.x),std::max(high.y,p.y)};
+    }
+};
+
 struct Canvas {
     SDL_Renderer* r;
     Vec shift{};
@@ -68,6 +77,7 @@ struct Canvas {
     bool posing = false;
     Color silhouetteColor{255,255,255,255};
     const Form* form = nullptr;
+    Bounds* bounds = nullptr;
 
     Color paint(Color c) const {
         if (!silhouette) return c;
@@ -103,13 +113,19 @@ struct Canvas {
             {{b.x+shift.x,b.y+shift.y},paint(mid,b),{}},
             {{c.x+shift.x,c.y+shift.y},paint(dark,c),{}}
         };
+        if (bounds) for (Vec p : {a,b,c}) bounds->add(p+shift);
         SDL_RenderGeometry(r,nullptr,vertices,3,nullptr,0);
     }
 
     void polygon(std::initializer_list<Vec> points, Color c) const {
         const auto start=points.begin();
         if (points.size()<3) return;
-        const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},paint(c,p),{}}; };
+        if (bounds) for (Vec p : points) bounds->add(p+shift);
+        // One tone for the whole shape: flat facets read as pixel art, and as solid.
+        Vec middle{};
+        for (Vec p : points) middle+=p;
+        const Color tone=paint(c,middle*(1.f/points.size()));
+        const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},tone,{}}; };
         // Most shapes are triangles or quads. Larger fans still fit on the stack.
         std::array<SDL_Vertex,24> vertices;
         if (points.size()<=10) {
@@ -149,7 +165,10 @@ struct Canvas {
             for (int x=left;x<=right+1;++x) {
                 const int next=x>right ? -1 : pick(Vec{(x+.5f)*g-shift.x,(y+.5f)*g-shift.y},x,y);
                 if (next==held) continue;
-                if (held>=0) runs[static_cast<std::size_t>(held)].push_back({start*g,y*g,(x-start)*g,g});
+                if (held>=0) {
+                    runs[static_cast<std::size_t>(held)].push_back({start*g,y*g,(x-start)*g,g});
+                    if (bounds) for (Vec p : {Vec{start*g,y*g},Vec{x*g,(y+1)*g}}) bounds->add(p);
+                }
                 held=next;
                 start=x;
             }
