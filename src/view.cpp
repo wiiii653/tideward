@@ -294,7 +294,10 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
     constexpr std::array<const char*,4> powerSymbols{"+","S","F","W"};
-    const bool collecting=battle.collecting();
+    // The last blow has the stage to itself; what it leaves behind is offered once it is over.
+    const Fighter* victim=finalVictim(battle);
+    const bool closing=victim && lesson<0;
+    const bool collecting=battle.collecting() && !closing;
     const Enemy* boss=nullptr;
     if (battle.waveStart<battle.enemies.size()) {
         const auto& lead=battle.enemies[battle.waveStart];
@@ -336,8 +339,18 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             }
             labels.push_back(label);
         }
+        // Names are written over the whole scene, so one steps aside for whoever stands in front of it.
+        const auto covered=[&](const SDL_FRect& label) {
+            const auto over=[&](const Fighter& body) {
+                return body.health>0 && body.position.y>label.y && body.position.y<label.y+label.h+84
+                    && std::abs(body.position.x-label.x-label.w*.5f)<label.w*.5f+20;
+            };
+            return over(battle.player) || std::any_of(battle.enemies.begin(),battle.enemies.end(),
+                [&](const Enemy& enemy) { return over(enemy.body); });
+        };
         for (std::size_t n=0;n<labels.size();++n) {
             const auto& label=labels[n];
+            if (!collecting && covered(label)) continue;
             const auto i=static_cast<int>(battle.pickups[n].kind);
             world.rect(label.x,label.y,label.w,label.h,alpha(ink,228));
             center(world,label.x+label.w*.5f,label.y+2,powerNames[i],1,powerColors[i]);
@@ -366,7 +379,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     struct Layer { Fighter body; int style; bool health; };
     std::vector<Layer> layers;
     layers.reserve(battle.enemies.size());
-    const Fighter* victim=finalVictim(battle);
     for (const auto& enemy : battle.enemies) {
         const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
             ? wardenStyle : enemyStyle(enemy.type);
@@ -448,7 +460,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     }
     endStage(drawing::stage.target,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
     hud(battle,options,lesson,replay,showControls);
-    if (victim && lesson<0) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
+    if (closing) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
 }
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,

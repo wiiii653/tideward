@@ -110,7 +110,8 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const auto& site=sites[battle.node];
     const auto& hero=battle.player;
-    const bool collecting=battle.collecting();
+    const bool closing=lesson<0 && finalVictim(battle);
+    const bool collecting=battle.collecting() && !closing;
     const Enemy* boss=nullptr;
     if (battle.waveStart<battle.enemies.size()) {
         const auto& lead=battle.enemies[battle.waveStart];
@@ -166,7 +167,7 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
 
     // Where this is, and what the moment asks for. A large card names the place on arrival.
     constexpr float card=2.8f;
-    const bool arriving=lesson<0 && !collecting && battle.wave==1 && battle.time<card;
+    const bool arriving=lesson<0 && !collecting && !closing && battle.wave==1 && battle.time<card;
     if (!arriving) centerLabel(cv,480,14,lesson>=0 ? "TRAINING YARD" : site.name,2,cream);
     std::string where=lesson>=0 ? "" : battle.rising ? "HIGH TIDE" : "LOW TIDE";
     if (replay) where="REPLAY / "+where;
