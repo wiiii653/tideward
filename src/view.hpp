@@ -20,7 +20,8 @@ constexpr bool canRetry(SaveIssue issue) {
     return issue == SaveIssue::BackupFailed || issue == SaveIssue::WriteFailed;
 }
 constexpr int firstChartTexture = 11;
-enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors, ReduceFlashes, PixelArt, Bindings, Back, Count };
+enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficulty, IntegerScale, VSync, AccessibleColors,
+                     ReduceFlashes, PixelArt, CharacterPixels, Bindings, Back, Count };
 
 class View {
 public:

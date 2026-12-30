@@ -469,12 +469,13 @@ void View::settings(const Options& options, int menu) {
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
-        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","REMAP CONTROLS","BACK"};
+        "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","CHARACTER PIXELS","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
         std::to_string(options.effects*10)+"%",std::to_string(options.warnings*10)+"%",options.fullscreen ? "ON" : "OFF",
         options.shake ? "ON" : "OFF",options.gore ? "ON" : "OFF",difficultyNames[static_cast<std::size_t>(options.difficulty)],
         options.integerScale ? "ON" : "OFF",options.vsync ? "ON" : "OFF",
-        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF",options.pixelArt ? "ON" : "OFF","",""};
+        options.accessibleColors ? "HIGH CONTRAST" : "STANDARD",options.reduceFlashes ? "ON" : "OFF",options.pixelArt ? "ON" : "OFF",
+        characterPixelNames[static_cast<std::size_t>(options.characterPixels)],"",""};
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
@@ -502,10 +503,10 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding) {
     text(cv,{474,126},"KEYBOARD",1,muted);
     text(cv,{624,126},"CONTROLLER",1,muted);
     for (int i=0;i<static_cast<int>(bindingCount)+2;++i) {
-        const float y=layout::settings.rowY+i*layout::settings.rowPitch;
+        const float y=layout::bindings.rowY+i*layout::bindings.rowPitch;
         const bool active=i==menu;
-        cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
-        cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
+        cv.rect(235,y,490,layout::bindings.rowHeight,active ? Color{27,61,62,255} : pane);
+        cv.frame(235,y,490,layout::bindings.rowHeight,active ? teal : rule);
         const bool binding=i<static_cast<int>(bindingCount);
         text(cv,{249,y+4},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
              2,active ? teal : cream);

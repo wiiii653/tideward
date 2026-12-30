@@ -130,6 +130,11 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::PixelArt:
         options.pixelArt=amount>0;
         break;
+    case Setting::CharacterPixels: {
+        const int count=static_cast<int>(characterPixelNames.size());
+        options.characterPixels=static_cast<CharacterPixels>((static_cast<int>(options.characterPixels)+amount+count)%count);
+        break;
+    }
     case Setting::Bindings:
         setScreen(Screen::Bindings);
         return;
@@ -528,7 +533,7 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::Bindings && !awaitingBinding) {
         for (int i=0;i<static_cast<int>(bindingCount)+2;i++) {
-            if (!hit(235,layout::settings.rowY+i*layout::settings.rowPitch,490,layout::settings.rowHeight)) continue;
+            if (!hit(235,layout::bindings.rowY+i*layout::bindings.rowPitch,490,layout::bindings.rowHeight)) continue;
             menu=i;
             advance();
             return;
