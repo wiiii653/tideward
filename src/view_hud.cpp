@@ -210,7 +210,9 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
 
     // Where this is, and what the moment asks for. A large card names the place on arrival.
     constexpr float card=2.8f;
-    const bool arriving=lesson<0 && !covered && !collecting && !closing && battle.wave==1 && battle.time<card;
+    const bool contested=std::any_of(battle.enemies.begin()+static_cast<std::ptrdiff_t>(battle.waveStart),battle.enemies.end(),
+        [](const Enemy& enemy) { return enemy.body.health>0; });
+    const bool arriving=lesson<0 && !covered && contested && battle.wave==1 && battle.time<card;
     if (!arriving) centerLabel(cv,480,14,lesson>=0 ? "TRAINING YARD" : site.name,2,cream);
     std::string where=lesson>=0 ? "" : battle.rising ? "HIGH TIDE" : "LOW TIDE";
     if (replay) where="REPLAY / "+where;

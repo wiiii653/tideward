@@ -460,8 +460,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     hud(battle,options,lesson,replay,showControls,covered);
     if (closing && !covered) {
         // The banner keeps clear of heads, and of a reward in the air.
-        const float highest=std::min(hero.position.y,victim->position.y), lowest=std::max(hero.position.y,victim->position.y);
-        const bool low=(rewarded || highest<322) && lowest<384;
+        constexpr std::array<float,4> heights{100,96,142,118};
+        const float heads=std::min(hero.position.y-heights[static_cast<std::size_t>(battle.character)],victim->position.y-90);
+        const bool low=(rewarded || heads<228) && std::max(hero.position.y,victim->position.y)<384;
         finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber,low ? 414.f : 196.f);
     }
 }
