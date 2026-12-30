@@ -25,6 +25,7 @@ enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficul
 
 namespace drawing {
 class Scenery;
+struct Light;
 }
 
 class View {

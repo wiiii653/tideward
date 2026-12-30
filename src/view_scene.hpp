@@ -4,7 +4,16 @@
 
 namespace tideward::drawing {
 
-// Owns the painted layers of every place.
+// A pool of light on the floor, in arena units.
+struct Light {
+    Vec position;
+    float reach;
+    Color color;
+    float strength = 1;
+    float squash = .62f;
+};
+
+// Owns the painted layers of every place and the light that falls on its floor.
 class Scenery {
 public:
     explicit Scenery(SDL_Renderer* renderer) : renderer(renderer) {}
@@ -20,7 +29,7 @@ public:
     // Pan runs from -1 to 1 as the view leans after the player.
     void sky(const Canvas& cv, int theme, float pan);
     void near(const Canvas& cv, int theme, float pan, float time);
-    void floor(const Canvas& cv, int theme, float time);
+    void floor(const Canvas& cv, int theme, const std::vector<Light>& lights, float flash, float time);
     void front(const Canvas& cv, int theme, float pan);
     SDL_Texture* painted(int theme, SceneLayer which) { return layer(theme,which); }
 
@@ -32,11 +41,16 @@ private:
 
     SDL_Texture* layer(int theme, SceneLayer which);
     void draw(const Canvas& cv, SDL_Texture* texture, float slide);
+    void illuminate(int theme, const std::vector<Light>& lights, float flash);
 
     SDL_Renderer* renderer;
+    SDL_Texture* lightMap = nullptr;
     std::array<Place,themeCount> places{};
+    std::vector<float> levels;
 };
 
+// Lamps, furnaces and windows that belong to the place itself.
+void sceneLamps(std::vector<Light>& lights, int theme, float time, bool steady);
 // Flames, falling water and drifting things that stand behind the floor.
 void sceneLife(const Canvas& cv, int theme, float time);
 

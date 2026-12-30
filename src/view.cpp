@@ -123,10 +123,84 @@ void View::vista(int theme, float time, Uint8 shade) {
     const float pan=.4f*std::sin(time*.13f);
     scenery->sky(cv,theme,pan);
     scenery->near(cv,theme,pan,time);
-    if (theme!=titleTheme) scenery->floor(cv,theme,time);
+    std::vector<Light> lights;
+    sceneLamps(lights,theme,time,false);
+    lights.push_back({{480,360},420,{255,240,220,255},.24f});
+    if (theme!=titleTheme) scenery->floor(cv,theme,lights,0,time);
     scenery->front(cv,theme,pan);
     cv.rect(0,0,width,height,alpha(ink,shade));
     endStage(stage);
+}
+
+// Everything in a fight that gives light: the hero's lamp, spells, fires and warnings.
+static std::vector<Light> arenaLights(const Battle& battle, const Options& options, float pulse) {
+    std::vector<Light> lights;
+    lights.reserve(48);
+    const int theme=sites[static_cast<std::size_t>(battle.node)].theme;
+    sceneLamps(lights,theme,battle.time,options.reduceFlashes);
+    constexpr std::array<Color,4> lamps{{{255,226,184,255},{255,220,190,255},{206,228,255,255},{255,204,160,255}}};
+    const auto& player=battle.player;
+    const float alive=player.health>0 ? 1.f : 1-ease(player.fall/1.1f);
+    const auto lamp=lamps[static_cast<std::size_t>(battle.character)];
+    lights.push_back({player.position,250,lamp,.52f*alive});
+    lights.push_back({player.position,130,lamp,.42f*alive});
+    if (battle.riposte>0) lights.push_back({player.position,150,teal,.5f});
+    if (pulse>0) lights.push_back({player.position,900,amber,1.2f*pulse});
+
+    const float flash=options.reduceFlashes ? .3f : 1.f;
+    const auto struck=[&](const Fighter& fighter,Color hue) {
+        if (fighter.impactFlash>0) lights.push_back({fighter.position,240,hue,flash*fighter.impactFlash/Fighter::impactFlashDuration});
+    };
+    struck(player,{255,150,130,255});
+    const Color threat=hazardColor(TerrainHazard::None,options.accessibleColors);
+    for (std::size_t i=battle.waveStart;i<battle.enemies.size();++i) {
+        const auto& body=battle.enemies[i].body;
+        struck(body,{255,244,214,255});
+        if (body.health<=0) continue;
+        lights.push_back({body.position,128,{206,214,224,255},.24f});
+        if (body.action==Action::Windup)
+            lights.push_back({body.position+body.aim*(body.warningReach*.45f),body.warningReach*1.5f,threat,.25f+.55f*ease(body.windup)});
+        else if (body.action==Action::Strike) lights.push_back({body.position+body.aim*40,170,{255,190,150,255},.7f*flash});
+        if (airborne(body.action)) lights.push_back({body.position,DrakeDive::radius*2.4f,threat,.6f});
+    }
+
+    for (const auto& surge : battle.surges) {
+        if (surge.age<0) continue;
+        const float charge=ease(surge.age/surge.warning()), since=surge.age-surge.warning();
+        const bool live=since>=0;
+        const float power=live ? 1.1f*(1-ease(since/Surge::afterglow)) : .18f+.36f*charge;
+        const Color hue=surge.kind==TerrainHazard::Fire && live ? fireGold : hazardColor(surge.kind,options.accessibleColors);
+        if (surge.beam()) {
+            for (float x=30;x<980;x+=118) {
+                const Vec p=surge.position+surge.aim*x;
+                if (p.x>-120 && p.x<1080 && p.y>120 && p.y<620) lights.push_back({p,120+surge.radius*1.3f,hue,power*.72f});
+            }
+        } else if (surge.kind==TerrainHazard::Current) {
+            const int count=surge.vertical ? 3 : 7;
+            for (int i=0;i<count;++i) {
+                const Vec p=surge.vertical ? Vec{surge.position.x,264.f+i*82} : Vec{140.f+i*114,surge.position.y};
+                lights.push_back({p,surge.radius*2.6f,hue,power*.42f});
+            }
+        } else lights.push_back({surge.position,surge.radius*(live ? 2.7f : 1.9f),hue,power,.8f});
+    }
+
+    const auto* attack=castsSpells(battle.character) ? attackProfile(player.action,battle.character) : nullptr;
+    if (attack && player.timer<attack->activeEnd+.12f) {
+        const bool released=player.timer>=attack->impact;
+        const float power=released ? 1.2f*(1-ease((player.timer-attack->impact)/(attack->activeEnd+.12f-attack->impact))) : .5f*ease(player.timer/attack->impact);
+        const Color hue=battle.character==Character::Wizard ? frostAccent : flameAccent;
+        if (battle.character==Character::Wizard) for (int i=1;i<=3;++i)
+            lights.push_back({player.position+player.aim*(attack->reach*i/3.f),attack->laneWidth*3+90,hue,power*.8f});
+        else lights.push_back({player.position+player.aim*(attack->heavy ? 0.f : attack->reach*.6f),attack->reach*1.5f,hue,power});
+    }
+
+    constexpr std::array<Color,4> powers{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
+    for (const auto& pickup : battle.pickups) lights.push_back({pickup.position,96,powers[static_cast<std::size_t>(pickup.kind)],.46f});
+    if (battle.keyPickup) lights.push_back({*battle.keyPickup,190,courtKeyColors[static_cast<std::size_t>(sites[static_cast<std::size_t>(battle.node)].region)],.8f});
+    if (battle.warpstonePickup) lights.push_back({*battle.warpstonePickup,230,warpstoneColor,.9f});
+    if (battle.bossDefeat>0) lights.push_back({battle.enemies.back().body.position,420,
+        courtKeyColors[static_cast<std::size_t>(sites[static_cast<std::size_t>(battle.node)].region)],battle.bossDefeat});
+    return lights;
 }
 
 static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
@@ -204,7 +278,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     scenery->sky(cv,theme,pan);
     lightningBolt(cv,battle,storm);
     scenery->near(world,theme,pan,battle.time);
-    scenery->floor(world,theme,battle.time);
+    scenery->floor(world,theme,arenaLights(battle,options,pulse),storm*.45f,battle.time);
     for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
     debris(world,battle,options.gore,bossPressure);
