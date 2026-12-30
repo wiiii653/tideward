@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Added Character Pixels to Options, which sets how finely heroes and enemies are drawn in battle: Match Arena (the default), Off for full detail, 2 px, or 4 px. It works with Pixel Art on or off and never coarsens health bars, attack warnings, or text.
+- Options now use the `TIDEWARD-OPTIONS-7` format. Earlier option files still load, with Character Pixels set to Match Arena.
+
 ## 1.19.0
 
 - Each hero has two gory executions for finisher kills, and consecutive kills alternate between them. Knight: Headsman and Waist Cleave. War Princess: Royal Verdict and Crowned Severance. Wizard: Arc Rend and Frost Shatter. Sorceress: Ash Pillar and Pyre Burst. Executions cut the real figure into pieces and add blood fountains, splatter, pools, and tumbling gore.
