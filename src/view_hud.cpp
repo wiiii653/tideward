@@ -278,26 +278,33 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     } else if (showControls) {
         keycap(cv,16,floor-40,controlName(options,Binding::Guard),"GUARD");
         keycap(cv,16,floor-20,controlName(options,Binding::Dodge),"DODGE");
-        keycap(cv,776,floor-40,controlName(options,Binding::Light),"LIGHT");
-        keycap(cv,776,floor-20,controlName(options,Binding::Heavy),"HEAVY");
     }
     float flare=hints ? x : 16;
     const float line=hints ? floor-20 : floor;
     flare=keycap(cv,flare,line,hints ? std::string(keyName(options,Binding::Flare)) : controlName(options,Binding::Flare),"FLARE")-8;
-    for (int i=0;i<std::max(1,battle.flares);++i) icon(cv,{flare+i*18.f,line},flameIcon,2,battle.flares>0 ? amber : Color{70,88,94,255});
-    const std::string pause=hints ? "ESC PAUSE" : "ESC / START PAUSE";
-    label(cv,{944-textWidth(pause,1),floor+4},pause,1,muted);
+    const int stock=std::max(1,battle.flares);
+    for (int i=0;i<stock;++i) icon(cv,{flare+i*18.f,line},flameIcon,2,battle.flares>0 ? amber : Color{70,88,94,255});
     if (hints) {
-        const auto character=static_cast<std::size_t>(battle.character);
-        constexpr std::array attackHints{"LIGHT LIGHT HEAVY  /  FORWARD + HEAVY TO LUNGE",
-            "LIGHT LIGHT HEAVY  /  FORWARD + HEAVY TO LUNGE",
-            "LIGHT FROST BOLT  /  HEAVY LIGHTNING LANCE",
-            "LIGHT FLAME FAN  /  HEAVY FIRE RING"};
-        label(cv,{944-textWidth(attackHints[character],1),floor-16},attackHints[character],1,teal);
-        label(cv,{16,floor+4},"PAD  "+std::string(padName(options,Binding::Light))+" LIGHT  /  "+padName(options,Binding::Heavy)
-            +" HEAVY  /  "+padName(options,Binding::Guard)+" GUARD  /  "+padName(options,Binding::Dodge)
-            +" DODGE  /  "+padName(options,Binding::Flare)+" FLARE",1,muted);
-    } else if (!boss && (battle.canLink() || battle.riposte>0))
+        keycap(cv,flare+stock*18.f+8,line,"ESC","PAUSE");
+        label(cv,{16,floor+4},"PAD  LEFT STICK MOVE  /  "+std::string(padName(options,Binding::Guard))+" GUARD  /  "+padName(options,Binding::Dodge)
+            +" DODGE  /  "+padName(options,Binding::Flare)+" FLARE  /  START PAUSE",1,muted);
+        // The whole set of strikes, for as long as the controls are shown.
+        constexpr float table=754, light=table+15, heavy=light+79;
+        for (int i=0;i<3;++i) cv.rect(table-14+i*6,floor-66+i*3,width-table+14-i*6,height-floor+66-i*3,alpha(ink,60));
+        const auto head=[&](float at,Binding binding,std::string_view use) {
+            auto key=controlName(options,binding);
+            if (textWidth(key,1)+15+textWidth(use,1)>77) key=keyName(options,binding);
+            keycap(cv,at,floor-60,key,textWidth(key,1)+15+textWidth(use,1)>77 ? "" : use);
+        };
+        head(light,Binding::Light,"LIGHT");
+        head(heavy,Binding::Heavy,"HEAVY");
+        strikeTable(cv,{table,floor-39},light,heavy,battle.character,&battle);
+        return;
+    }
+    strikeReadout(cv,{796,floor-40},battle,options);
+    constexpr std::string_view pause="ESC / START PAUSE";
+    label(cv,{944-textWidth(pause,1),floor+4},pause,1,muted);
+    if (!boss && (battle.canLink() || battle.riposte>0))
         centerLabel(cv,480,floor+4,battle.canLink() ? "FOLLOW WITH LIGHT OR HEAVY" : "COUNTER WITH LIGHT OR HEAVY",1,cream);
 }
 
