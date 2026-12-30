@@ -1288,6 +1288,9 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(focus,11+pulse*5,11+pulse*5,alpha(c.accent,155),false);
         cv.diamond(focus,5+pulse*3,c.edge);
     }
+    const auto indicators=[&]() -> FigureIndicators {
+        return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
+    };
     if (!dead && !cv.posing) {
         // Look back along the path the weapon has just taken.
         const auto* attack=player ? attackProfile(actor.action) : nullptr;
@@ -1297,6 +1300,8 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
             bare.form=nullptr;
             const float start=attack ? swingStart(*attack) : -.09f, end=attack ? attack->activeEnd : .09f;
             const float span=attack && attack->heavy ? .115f : .085f;
+            // There is no trail until the weapon moves, nor once it has come to rest.
+            if (actor.timer<=start || actor.timer-span>=end) return indicators();
             const float length=wisp ? 40.f : keeper || regent ? 66.f : knight || warden ? 50.f : raker ? 27.f : 46.f;
             const Color hue=actor.charged ? teal : !player ? threatColor(cv.accessible) : actor.action==Action::Finisher ? amber
                 : heroHue(style);
@@ -1324,7 +1329,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
             } else smear(bare,path.data(),samples,hue,shell || keeper ? .62f : .78f);
         }
     }
-    return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
+    return indicators();
 }
 
 // A steady ring tells the hero apart from everything else; a hot one marks who is about to strike.
