@@ -31,9 +31,31 @@ struct Stage {
     SDL_Texture* target = nullptr;
     SDL_Texture* scratch = nullptr;
     float scale = 1;
+    // Where a figure's outline is worked out before it casts a shadow or catches the light.
+    SDL_Texture* shape = nullptr;
+    SDL_Texture* edge = nullptr;
 };
 extern Stage stage;
 extern Stage characterStage;
+
+// Room for the largest figure mid-swing, with its feet at a fixed spot.
+constexpr int figureWidth=400, figureHeight=320;
+constexpr Vec figureFeet{200,272};
+
+// The light that figures stand in. Without any strength they are drawn plainly.
+struct Mood {
+    Vec source{};               // in arena units
+    Color key{}, shade{};
+    float strength = 0;
+    float slant = 1;            // how long shadows fall
+};
+extern Mood mood;
+
+// Light falling across a whole figure, so its flat shapes read as parts of one solid body.
+struct Form {
+    Vec center, toward;
+    float span = 1;
+};
 
 struct Canvas {
     SDL_Renderer* r;
@@ -45,10 +67,20 @@ struct Canvas {
     // A posing canvas draws a figure for an execution to cut apart, without its ground shadow.
     bool posing = false;
     Color silhouetteColor{255,255,255,255};
+    const Form* form = nullptr;
 
     Color paint(Color c) const {
         if (!silhouette) return c;
         return {silhouetteColor.r,silhouetteColor.g,silhouetteColor.b,static_cast<Uint8>(c.a*silhouetteColor.a/255)};
+    }
+
+    // The color a point takes on: lifted toward the light, sinking into shade away from it.
+    Color paint(Color c, Vec p) const {
+        if (silhouette || !form) return paint(c);
+        const Vec d=p-form->center;
+        const float facing=std::clamp((d.x*form->toward.x+d.y*form->toward.y)/form->span,-1.f,1.f)*mood.strength;
+        const float body=std::min(1.f,(c.r+c.g+c.b)/300.f);
+        return alpha(facing>0 ? blend(c,mood.key,facing*.26f*body) : blend(c,mood.shade,-facing*.46f*body),c.a);
     }
 
     void color(Color c) const { c=paint(c); SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
@@ -67,9 +99,9 @@ struct Canvas {
 
     void facet(Vec a, Vec b, Vec c, Color light, Color mid, Color dark) const {
         const SDL_Vertex vertices[]{
-            {{a.x+shift.x,a.y+shift.y},paint(light),{}},
-            {{b.x+shift.x,b.y+shift.y},paint(mid),{}},
-            {{c.x+shift.x,c.y+shift.y},paint(dark),{}}
+            {{a.x+shift.x,a.y+shift.y},paint(light,a),{}},
+            {{b.x+shift.x,b.y+shift.y},paint(mid,b),{}},
+            {{c.x+shift.x,c.y+shift.y},paint(dark,c),{}}
         };
         SDL_RenderGeometry(r,nullptr,vertices,3,nullptr,0);
     }
@@ -77,8 +109,7 @@ struct Canvas {
     void polygon(std::initializer_list<Vec> points, Color c) const {
         const auto start=points.begin();
         if (points.size()<3) return;
-        c=paint(c);
-        const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},c,{}}; };
+        const auto vertex=[&](Vec p) { return SDL_Vertex{{p.x+shift.x,p.y+shift.y},paint(c,p),{}}; };
         // Most shapes are triangles or quads. Larger fans still fit on the stack.
         std::array<SDL_Vertex,24> vertices;
         if (points.size()<=10) {

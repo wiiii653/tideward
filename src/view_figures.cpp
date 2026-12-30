@@ -38,6 +38,94 @@ static FigureIndicators drawCharacter(const Canvas& cv, Draw draw) {
     return indicators;
 }
 
+// Stands a figure in the light of its scene. Its outline is drawn on its own first, then used to
+// throw a shadow, to ring the figure in a color and to catch the light on its edges.
+class Relief {
+public:
+    template <typename Draw>
+    Relief(const Canvas& canvas, Vec feet, Draw draw) : cv(canvas), ink(characterStage.target ? characterStage : stage) {
+        if (cv.silhouette || cv.posing || mood.strength<=0 || !ink.shape || !ink.edge) return;
+        const float grid=1/ink.scale;
+        const auto whole=[&](float v) { return std::floor(v*ink.scale+.5f)*grid; };
+        const Vec corner=feet+cv.shift-figureFeet;
+        origin={whole(corner.x),whole(corner.y)};
+        const Stage world=stage;
+        if (!open(ink.shape)) return;
+        stage={ink.shape,nullptr,ink.scale};
+        Canvas cut{cv.r,cv.shift-origin,cv.accessible,cv.reduceFlashes};
+        cut.silhouette=cut.posing=true;
+        draw(cut);
+        stage=world;
+        close();
+        ready=true;
+    }
+
+    void shadow(float strength) const {
+        if (!ready) return;
+        const float x=origin.x+figureFeet.x-cv.shift.x;
+        const float lean=std::clamp((x-mood.source.x)/430,-.95f,.95f)*mood.slant, depth=.40f*mood.slant;
+        const Vec feet=origin+figureFeet;
+        const Color tint=alpha(mood.shade,static_cast<Uint8>(168*strength));
+        const auto corner=[&](float u,float v) {
+            const float rise=figureFeet.y-v;
+            return SDL_Vertex{{feet.x+u-figureFeet.x+lean*rise,feet.y+depth*rise},tint,{u/figureWidth,v/figureHeight}};
+        };
+        // The outline is white, so tinting it gives a shadow of any color.
+        const SDL_Vertex corners[]{corner(0,0),corner(figureWidth,0),corner(figureWidth,figureFeet.y),corner(0,figureFeet.y)};
+        constexpr int indices[]{0,1,2, 0,2,3};
+        SDL_RenderGeometry(cv.r,ink.shape,corners,4,indices,6);
+    }
+
+    void halo(Color c) const {
+        if (!ready || c.a==0) return;
+        SDL_SetTextureColorMod(ink.shape,c.r,c.g,c.b);
+        SDL_SetTextureAlphaMod(ink.shape,c.a);
+        const float g=1/ink.scale;
+        for (const Vec d : {Vec{-g,0},Vec{g,0},Vec{0,-g},Vec{0,g}}) copy(ink.shape,origin+d);
+        plain();
+    }
+
+    void rim(float strength) const {
+        if (!ready || strength<=0 || !open(ink.edge)) return;
+        const float g=1/ink.scale;
+        const float side=mood.source.x-(origin.x+figureFeet.x-cv.shift.x);
+        SDL_SetTextureColorMod(ink.shape,mood.key.r,mood.key.g,mood.key.b);
+        copy(ink.shape,{});
+        SDL_SetTextureColorMod(ink.shape,0,0,0);
+        copy(ink.shape,{side>50 ? -g : side<-50 ? g : 0,g});
+        plain();
+        close();
+        SDL_SetTextureAlphaMod(ink.edge,static_cast<Uint8>(255*std::min(1.f,strength)));
+        copy(ink.edge,origin);
+    }
+
+private:
+    bool open(SDL_Texture* texture) const {
+        if (SDL_SetRenderTarget(cv.r,texture)!=0) return false;
+        SDL_RenderSetScale(cv.r,ink.scale,ink.scale);
+        SDL_SetRenderDrawColor(cv.r,0,0,0,0);
+        SDL_RenderClear(cv.r);
+        return true;
+    }
+    void close() const {
+        SDL_SetRenderTarget(cv.r,stage.target);
+        SDL_RenderSetScale(cv.r,stage.scale,stage.scale);
+    }
+    void copy(SDL_Texture* texture, Vec at) const {
+        const SDL_FRect to{at.x,at.y,figureWidth,figureHeight};
+        SDL_RenderCopyF(cv.r,texture,nullptr,&to);
+    }
+    void plain() const {
+        SDL_SetTextureColorMod(ink.shape,255,255,255);
+        SDL_SetTextureAlphaMod(ink.shape,255);
+    }
+
+    const Canvas& cv;
+    Stage ink;
+    Vec origin{};
+    bool ready = false;
+};
+
 const char* enemyName(EnemyType value) {
     constexpr std::array names{
         "RIFT RAKER", "SHELL BULWARK", "SALT WISP", "DROWNED KEEPER", "IRON REGENT", "THE TIDEHEART", "MEDUSA", "STORM DRAKE",
@@ -238,8 +326,10 @@ static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const 
     const Color shadow{27,49,65,255}, bone{177,180,143,255};
 
     const Vec groundShadow=joint(-11,3)+Vec{0,altitude};
-    cv.disk(groundShadow,88-altitude*.53f,17,alpha(outline,89));
-    cv.disk(groundShadow,73-altitude*.53f,10,alpha(outline,170));
+    if (!cv.posing) {
+        cv.disk(groundShadow,88-altitude*.53f,17,alpha(outline,62));
+        cv.disk(groundShadow,70-altitude*.53f,10,alpha(outline,96));
+    }
     Vec tail=joint(-29,-40);
     for (int i=1;i<=7;++i) {
         const float t=i/7.f;
@@ -380,7 +470,10 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*(cv.reduceFlashes ? .35f : 1.55f)),actor,cv.reduceFlashes); };
     const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
     const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7;
-    cv.disk(actor.position+Vec{0,3},33*scale,8*scale,alpha(outline,153));
+    if (!cv.posing) {
+        cv.disk(actor.position+Vec{0,3},31*scale,8*scale,alpha(outline,58));
+        cv.disk(actor.position+Vec{0,3},23*scale,5*scale,alpha(outline,104));
+    }
     for (float foot : {-1.f,1.f}) {
         const Vec ankle=at(foot*(10+walk.stride*19),-3-walk.lift(foot)*8);
         cv.segment(at(foot*8,-29),ankle,9*scale,outline);
@@ -573,14 +666,14 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(bend,width*.25f,width*.25f,lit(c.plate));
         cv.segment(interpolate(bend,end,.25f),interpolate(bend,end,.69f),width*.25f,lit(c.plate));
     };
-    if (rolling) {
+    if (rolling && !cv.posing) {
         for (int i=3;i>0;i--)
             cv.disk(actor.position-actor.aim*(i*16.f)+Vec{0,3},27-i*4.f,5,alpha(moss,27-i*4));
     }
     if (!cv.posing) {
         const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
-        cv.disk(shadow,35*scale+14*collapse,10*scale,alpha(outline,68));
-        cv.disk(shadow,27*scale+14*collapse,6*scale,alpha(outline,wisp ? 112 : 174));
+        cv.disk(shadow,31*scale+14*collapse,9*scale,alpha(outline,58));
+        cv.disk(shadow,23*scale+14*collapse,5*scale,alpha(outline,wisp ? 64 : 104));
     }
     if (dead && wisp && collapse>.78f) {
         cv.disk(actor.position,20,6,alpha(c.accent,65),false);
@@ -1086,14 +1179,52 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(focus,11+pulse*5,11+pulse*5,alpha(c.accent,155),false);
         cv.diamond(focus,5+pulse*3,c.edge);
     }
-    if (!dead) slash(cv,actor,player);
+    if (!dead && !cv.posing) slash(cv,actor,player);
     return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
 }
 
+// A steady ring tells the hero apart from everything else; a hot one marks who is about to strike.
+static Color ring(const Canvas& cv, const Fighter& actor, int style) {
+    if (actor.health<=0) return {0,0,0,0};
+    for (std::size_t i=0;i<playerStyles.size();++i) if (playerStyles[i]==style) {
+        constexpr std::array<Color,4> glow{{{176,246,226,255},{255,216,190,255},{190,222,255,255},{255,206,170,255}}};
+        return alpha(glow[i],static_cast<Uint8>(actor.charged ? 210 : 118));
+    }
+    if (actor.action==Action::Windup) {
+        const float charge=ease(actor.windup), beat=cv.reduceFlashes ? 1.f : .82f+.18f*std::sin(actor.timer*31);
+        return alpha(hazardColor(TerrainHazard::None,cv.accessible),static_cast<Uint8>((92+163*charge)*beat));
+    }
+    if (actor.action==Action::Breathe || airborne(actor.action)) return alpha(hazardColor(TerrainHazard::None,cv.accessible),190);
+    return {0,0,0,0};
+}
+
+template <typename Draw>
+static FigureIndicators present(const Canvas& cv, const Fighter& actor, int style, float size, Draw draw) {
+    // Between animation frames a body only ever moves by whole pixels, so its insides hold still.
+    const float unit=characterStage.target ? characterStage.scale : stage.scale;
+    const auto whole=[&](float v) { return std::floor(v*unit+.5f)/unit; };
+    Fighter posed=actor;
+    posed.position={whole(actor.position.x+cv.shift.x)-cv.shift.x,whole(actor.position.y+cv.shift.y)-cv.shift.y};
+
+    const bool staged=actor.health<=0 && actor.execution;
+    const float standing=actor.health>0 ? 1.f : 1-ease(actor.fall/.6f)*.55f;
+    const Relief relief(cv,posed.position,[&](const Canvas& cut) { if (!staged) draw(cut,posed); });
+    if (!staged) relief.shadow(standing);
+    relief.halo(ring(cv,actor,style));
+    const float height=(style==drakeStyle ? 1.5f : figureScale(style))*size;
+    const float side=std::clamp((mood.source.x-posed.position.x)/260,-1.f,1.f);
+    const Form form{posed.position+Vec{0,-40*height},tideward::unit({side*.55f,-1}),56*height};
+    Canvas lit=cv;
+    if (mood.strength>0 && !cv.silhouette && !cv.posing) lit.form=&form;
+    const auto indicators=drawCharacter(lit,[&] { return draw(lit,posed); });
+    if (!staged) relief.rim(.78f*standing);
+    return indicators;
+}
+
 void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth) {
-    const auto indicators=drawCharacter(cv,[&] {
-        const auto drawn=drawDrake(cv,actor,fire);
-        if (actor.health<=0 && actor.execution) executionAftermath(cv,actor,drakeStyle,gore);
+    const auto indicators=present(cv,actor,drakeStyle,1,[&](const Canvas& canvas,const Fighter& posed) {
+        const auto drawn=drawDrake(canvas,posed,canvas.silhouette ? nullptr : fire);
+        if (posed.health<=0 && posed.execution) executionAftermath(canvas,posed,drakeStyle,gore);
         return drawn;
     });
     if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
@@ -1102,7 +1233,9 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore,
 }
 
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size, bool showHealth) {
-    const auto indicators=drawCharacter(cv,[&] { return drawFigure(cv,actor,style,gore,size); });
+    const auto indicators=present(cv,actor,style,size,[&](const Canvas& canvas,const Fighter& posed) {
+        return drawFigure(canvas,posed,style,gore,size);
+    });
     if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
     if (showHealth && indicators.health)
         bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,indicators.crest ? coral : amber,4);

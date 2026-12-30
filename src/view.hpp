@@ -47,13 +47,12 @@ private:
     SDL_Renderer* renderer;
     std::unique_ptr<drawing::Scenery> scenery;
     std::array<SDL_Texture*, regionCount> charts{};
-    // The arena is drawn into one of these and then scaled onto the screen.
-    SDL_Texture* pixelCanvas = nullptr;
-    SDL_Texture* sharpCanvas = nullptr;
-    SDL_Texture* pixelScratch = nullptr;
-    SDL_Texture* sharpScratch = nullptr;
-    SDL_Texture* coarseCanvas = nullptr;
-    SDL_Texture* coarseScratch = nullptr;
+    // The arena is drawn into one of these and then scaled onto the screen. Each carries the
+    // working surfaces its figures need.
+    struct Surface {
+        SDL_Texture *canvas=nullptr, *scratch=nullptr, *shape=nullptr, *edge=nullptr;
+    };
+    Surface pixel, sharp, coarse;
     bool pixelArt = true;
     SDL_Texture* beginStage();
     void setCharacterPixels(CharacterPixels pixels);

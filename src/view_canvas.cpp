@@ -14,7 +14,10 @@ int edge(float v, float grid) { return cell(v+grid*.5f,grid); }
 // Collects runs of whole art pixels and submits them together.
 class Runs {
 public:
-    Runs(const Canvas& canvas, Color c) : cv(canvas), grid(canvas.grid()) { cv.color(c); }
+    Runs(const Canvas& canvas, Color c, Vec at) : cv(canvas), grid(canvas.grid()) {
+        c=cv.paint(c,at);
+        SDL_SetRenderDrawColor(cv.r,c.r,c.g,c.b,c.a);
+    }
     ~Runs() { flush(); }
     Runs(const Runs&) = delete;
     Runs& operator=(const Runs&) = delete;
@@ -42,21 +45,23 @@ private:
 void Canvas::rect(float x, float y, float w, float h, Color c) const {
     if (w<=0 || h<=0) return;
     const float g=grid();
+    const Vec middle{x+w*.5f,y+h*.5f};
     x+=shift.x;
     y+=shift.y;
     // Shared edges round the same way, so neighbouring rectangles tile without seams.
     const int left=edge(x,g), top=edge(y,g);
-    Runs(*this,c).add(left,top,std::max(1,edge(x+w,g)-left),std::max(1,edge(y+h,g)-top));
+    Runs(*this,c,middle).add(left,top,std::max(1,edge(x+w,g)-left),std::max(1,edge(y+h,g)-top));
 }
 
 void Canvas::frame(float x, float y, float w, float h, Color c) const {
     if (w<=0 || h<=0) return;
     const float g=grid();
+    const Vec middle{x+w*.5f,y+h*.5f};
     x+=shift.x;
     y+=shift.y;
     const int left=edge(x,g), top=edge(y,g);
     const int across=std::max(1,edge(x+w,g)-left), down=std::max(1,edge(y+h,g)-top);
-    Runs runs(*this,c);
+    Runs runs(*this,c,middle);
     runs.add(left,top,across);
     if (down>1) runs.add(left,top+down-1,across);
     runs.add(left,top+1,1,down-2);
@@ -65,13 +70,14 @@ void Canvas::frame(float x, float y, float w, float h, Color c) const {
 
 void Canvas::line(Vec a, Vec b, Color c) const {
     const float g=grid();
+    const Vec middle=(a+b)*.5f;
     a+=shift;
     b+=shift;
     int x=cell(a.x,g), y=cell(a.y,g);
     const int endX=cell(b.x,g), endY=cell(b.y,g);
     const int dx=std::abs(endX-x), dy=std::abs(endY-y);
     const int stepX=endX<x ? -1 : 1, stepY=endY<y ? -1 : 1;
-    Runs runs(*this,c);
+    Runs runs(*this,c,middle);
     if (dx>=dy) {
         int error=dx/2, start=x;
         for (int i=0;i<=dx;++i,x+=stepX) {
@@ -103,6 +109,7 @@ void Canvas::disk(Vec center, float rx, float ry, Color c, bool filled) const {
 void Canvas::ring(Vec center, float rx, float ry, float thickness, Color c) const {
     if (rx<=0 || ry<=0) return;
     const float g=grid();
+    const Vec middle=center;
     center+=shift;
     const auto reach=[](float y, float across, float down) {
         const float t=y/down;
@@ -111,7 +118,7 @@ void Canvas::ring(Vec center, float rx, float ry, float thickness, Color c) cons
     if (thickness>0) thickness=std::max(thickness,g);
     const bool hollow=thickness>0 && rx>thickness && ry>thickness;
     const int first=cell(center.y-ry,g), last=cell(center.y+ry,g);
-    Runs runs(*this,c);
+    Runs runs(*this,c,middle);
     bool drawn=false;
     for (int row=first;row<=last;++row) {
         const float y=(row+.5f)*g-center.y;

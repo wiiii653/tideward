@@ -186,4 +186,10 @@ void sceneLamps(std::vector<Light>& lights, int theme, float time, bool steady) 
     }
 }
 
+Mood sceneMood(int theme) {
+    const auto& light=sceneLight(theme);
+    const bool submerged=theme==7 || theme==8;
+    return {light.source*2,light.key,sceneShade(theme),1.f,submerged ? .45f : 1.f};
+}
+
 } // namespace tideward::drawing

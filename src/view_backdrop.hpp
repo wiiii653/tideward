@@ -22,6 +22,8 @@ struct SceneLight {
     float horizon;
 };
 const SceneLight& sceneLight(int theme);
+// The darkest tone a place uses, for shadows that belong to it.
+Color sceneShade(int theme);
 
 std::vector<Color> paintScene(int theme, SceneLayer layer);
 

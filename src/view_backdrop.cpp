@@ -1538,6 +1538,7 @@ void ledge(Painter& p, const Look& look) {
 } // namespace
 
 const SceneLight& sceneLight(int theme) { return looks()[static_cast<std::size_t>(theme)].light; }
+Color sceneShade(int theme) { return looks()[static_cast<std::size_t>(theme)].stone.tones[0]; }
 
 std::vector<Color> paintScene(int theme, SceneLayer layer) {
     const Look& look=looks()[static_cast<std::size_t>(theme)];

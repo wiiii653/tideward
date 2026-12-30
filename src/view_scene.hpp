@@ -51,6 +51,8 @@ private:
 
 // Lamps, furnaces and windows that belong to the place itself.
 void sceneLamps(std::vector<Light>& lights, int theme, float time, bool steady);
+// The same light as it falls on a figure.
+Mood sceneMood(int theme);
 // Flames, falling water and drifting things that stand behind the floor.
 void sceneLife(const Canvas& cv, int theme, float time);
 
