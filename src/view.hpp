@@ -53,6 +53,7 @@ private:
         SDL_Texture *canvas=nullptr, *scratch=nullptr, *shape=nullptr, *edge=nullptr;
     };
     Surface pixel, sharp, coarse;
+    SDL_Texture* badge = nullptr;
     bool pixelArt = true;
     SDL_Texture* beginStage();
     void setCharacterPixels(CharacterPixels pixels);
@@ -65,6 +66,8 @@ private:
     void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time, Challenge challenge);
     void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls);
+    void paintBadge(const Battle& battle);
+    void hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls);
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu, float time);
     void bindings(const Options& options, int menu, bool awaitingBinding, float time);

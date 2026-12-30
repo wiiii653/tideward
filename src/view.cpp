@@ -24,10 +24,12 @@ View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r))
     sharp=surface(1);
     pixel=surface(2);
     coarse=surface(4);
+    badge=canvas(44,44);
 }
 
 View::~View() {
     for (auto* texture : charts) if (texture) SDL_DestroyTexture(texture);
+    if (badge) SDL_DestroyTexture(badge);
     for (const auto& surface : {pixel,sharp,coarse})
         for (auto* texture : {surface.canvas,surface.scratch,surface.shape,surface.edge}) if (texture) SDL_DestroyTexture(texture);
 }
@@ -210,66 +212,10 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
     return lights;
 }
 
-static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
-    const auto warning=[&](int row, const char* label, Color hue, float remaining, const char* state) {
-        const float y=13.f+row*35.f;
-        text(cv,{733,y},label,2,hue);
-        text(cv,{936-textWidth(state,1),y+18},state,1,cream);
-        bar(cv,{733,y+19},130,remaining,hue,5);
-    };
-    if (airborne(boss.body.action)) {
-        const bool locked=boss.body.action==Action::Dive;
-        warning(0,"DRAKE DIVE",hazardColor(locked ? TerrainHazard::Cinders : TerrainHazard::None,cv.accessible),
-                locked ? 1-boss.body.timer/DrakeDive::warning : 1,locked ? "MOVE CLEAR" : "TRACKING");
-        return;
-    }
-
-    constexpr std::array names{"","FLOOD SURGE","CINDERS","CURRENT","GAZE","FIRE BREATH"};
-    std::array<const Surge*,names.size()> threats{};
-    for (const auto& surge : battle.surges) {
-        if (surge.age<0) continue;
-        auto& next=threats[static_cast<std::size_t>(surge.kind)];
-        const bool charging=surge.age<surge.warning();
-        if (!next || (charging && (next->age>=next->warning() || surge.age>next->age))) next=&surge;
-    }
-    int row=0;
-    for (std::size_t i=1;i<threats.size();++i) {
-        const auto* surge=threats[i];
-        if (!surge) continue;
-        const bool charging=surge->age<surge->warning();
-        warning(row++,names[i],hazardColor(surge->kind,cv.accessible),charging ? 1-surge->age/surge->warning() : 0,
-                charging ? "INCOMING" : "IMPACT");
-    }
-}
-
-static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss, const Options& options, bool showControls) {
-    constexpr float x=220, span=520;
-    const bool medusa=boss.type==EnemyType::Medusa;
-    center(cv,480,486,battle.node==mirrorWarden && boss.type==EnemyType::Regent
-        ? "MIRROR WARDEN" : enemyName(boss.type),2,cream);
-    bar(cv,{x,510},span,boss.body.health/boss.body.maxHealth,coral,11);
-    if (medusa) {
-        const auto phase="PHASE "+std::to_string(battle.medusaPhase)+" / "+std::to_string(medusaPhaseThresholds.size()+1);
-        text(cv,{x+span-textWidth(phase,1),492},phase,1,gazeJade);
-        for (const float threshold : medusaPhaseThresholds) {
-            const float edge=x+span*threshold;
-            cv.rect(edge-1,509,3,13,ink);
-            cv.rect(edge,507,1,17,cream);
-        }
-    }
-
-    text(cv,{24,488},controlName(options,Binding::Flare)+" FLARE  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
-    text(cv,{779,522},"ESC / START PAUSE",1,muted);
-    if (!showControls) return;
-    text(cv,{24,505},controlName(options,Binding::Guard)+" GUARD",1,cream);
-    text(cv,{24,522},controlName(options,Binding::Dodge)+" DODGE",1,cream);
-    text(cv,{779,488},controlName(options,Binding::Light)+" LIGHT",1,cream);
-    text(cv,{779,505},controlName(options,Binding::Heavy)+" HEAVY",1,cream);
-}
-
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const FinisherCue cue=finisherCue(battle);
+    paintBadge(battle);
     beginStage();
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
@@ -444,138 +390,8 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
     }
     endStage(drawing::stage.target,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
+    hud(battle,options,lesson,replay,showControls);
     if (victim && lesson<0) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
-
-    cv.rect(0,0,960,91,alpha(ink,221));
-    cv.line({0,91},{960,91},rule);
-    text(cv,{23,16},"VITALITY",1,cream);
-    const auto vitality=std::to_string(static_cast<int>(std::ceil(battle.player.health)))+" / "+
-        std::to_string(static_cast<int>(battle.player.maxHealth));
-    text(cv,{228-textWidth(vitality,1),16},vitality,1,cream);
-    bar(cv,{23,30},205,battle.player.health/battle.player.maxHealth,teal,8);
-    text(cv,{23,52},"STAMINA",1,cream);
-    bar(cv,{23,66},205,battle.stamina/100,amber,7);
-    center(cv,480,22,lesson>=0 ? "TRAINING YARD" : sites[battle.node].name,3,cream);
-    if (collecting) {
-        center(cv,480,53,"AREA CLEAR",2,teal);
-    } else if (battle.riposte>0) {
-        center(cv,480,53,"RIPOSTE READY",2,teal);
-        bar(cv,{403,74},154,battle.riposte/2.5f,teal,3);
-    } else if (battle.followTime>0 && (battle.canLink() || battle.chainHits>1)) {
-        const bool chain=battle.chainHits>1;
-        center(cv,480,53,chain ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",2,amber);
-        bar(cv,{403,74},154,battle.followTime/.47f,amber,3);
-    } else if (lesson<0) {
-        const auto tide=battle.rising ? "HIGH TIDE" : "LOW TIDE";
-        center(cv,480,55,replay ? std::string("REPLAY / ")+tide : tide,1,battle.rising ? coral : teal);
-    }
-    if (battle.totalWaves>1)
-        center(cv,(battle.riposte>0 || battle.followTime>0) ? 340.f : 480.f,69,
-            "WAVE " + std::to_string(battle.wave) + " / " + std::to_string(battle.totalWaves),1,amber);
-    if (collecting) {
-        const auto remaining=battle.collectiblesRemaining();
-        const bool onlyKey=collectKey && remaining==1;
-        const auto message=battle.warpstonePickup ? "COLLECT THE WARPSTONE"
-            : onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
-            : std::to_string(remaining)+(remaining==1 ? " COLLECTIBLE LEFT" : " COLLECTIBLES LEFT");
-        cv.rect(327,108,306,49,pane);
-        cv.frame(327,108,306,49,rule);
-        center(cv,480,118,message,2,battle.warpstonePickup ? warpstoneColor
-            : onlyKey ? courtKeyColors[sites[battle.node].region] : amber);
-        center(cv,480,140,"WALK OVER THE MARKED ITEMS",1,cream);
-    } else if (battle.powerNotice>0) {
-        const auto i=static_cast<int>(battle.lastPower);
-        center(cv,480,111,std::string(powerNames[i])+" COLLECTED",1,powerColors[i]);
-    }
-    if (battle.fury>0) text(cv,{246,28},"FURY",1,powerColors[2]);
-    if (battle.ward>0) text(cv,{246,55},"WARD",1,powerColors[3]);
-    if (battle.nextWave>0) {
-        cv.rect(320,125,320,43,pane);
-        cv.frame(320,125,320,43,rule);
-        center(cv,480,134,"REINFORCEMENTS APPROACHING",2,cream);
-        center(cv,480,153,"VITALITY AND STAMINA RECOVERED",1,teal);
-    }
-    if (lesson>=0) {
-        constexpr std::array<const char*,5> goals{
-            "MOVE TOWARD THE SENTRY","PARRY THE SENTRY","STRIKE WHILE CHARGED","LAND A THREE HIT CHAIN","FINISH THE SENTRY"
-        };
-        const std::array<std::string,5> hints{
-            "USE YOUR MOVEMENT KEYS, ARROWS OR LEFT STICK.",
-            "TAP GUARD ("+controlName(options,Binding::Guard)+") JUST BEFORE IMPACT.",
-            "USE LIGHT OR HEAVY WHILE RIPOSTE READY IS LIT.",
-            "LIGHT, LIGHT, HEAVY. PRESS THE NEXT ATTACK AS EACH HIT LANDS.",
-            "LIGHT ATTACKS ARE QUICK. HEAVY ATTACKS CAN STAGGER."
-        };
-        cv.rect(243,113,474,62,pane);
-        cv.frame(243,113,474,62,rule);
-        center(cv,480,124,goals[lesson],2,teal);
-        center(cv,480,151,hints[lesson],1,cream);
-    }
-    if (lesson<0 && !collecting && battle.wave==1 && battle.time<2.8f) {
-        constexpr std::array regionStories{"THE TIDE PULLS TOWARD THE BEACON.", "THE FORGE FEEDS THE FLOOD.",
-            "THE ANCHORS HELD THE FLOOD BELOW.", "THE WARPSTONE HAS TURNED THE TIDE."};
-        constexpr std::array regionRules{"FLOOD SURGES PUSH WITH THE TIDE", "CINDERS STOP STAMINA RECOVERY",
-            "GUARD TO BRACE AGAINST CURRENTS", "PARRIES GRANT A BRIEF WARD"};
-        constexpr std::array bossStories{"THE KEEPER SEALED THE FLOODGATE.", "THE REGENT KEEPS THE FORGE BURNING.",
-            "THE TIDEHEART DRIVES THE CURRENT.", "THE COURT SEALED THE WARPSTONE HERE."};
-        const auto& site=sites[battle.node];
-        if ((boss && boss->type!=EnemyType::Drake) || battle.node==regions[site.region].first || battle.node==1) {
-            const bool mirror=battle.node==mirrorWarden;
-            cv.rect(265,104,430,47,pane);
-            cv.frame(265,104,430,47,rule);
-            center(cv,480,112,mirror ? "THE WARDEN STILL GUARDS MEDUSA'S COURT."
-                : boss ? bossStories[site.region] : regionStories[site.region],1,cream);
-            center(cv,480,134,regionRules[site.region],1,teal);
-        }
-    }
-    if (battle.challenge!=Challenge::None) {
-        auto label=std::string(challengeNames[static_cast<std::size_t>(battle.challenge)]);
-        if (battle.challenge==Challenge::Timed) {
-            const auto remaining=static_cast<int>(std::ceil(std::max(0.f,challengeTime-battle.time)));
-            label="TIME LEFT  "+std::to_string(remaining)+"S";
-        }
-        center(cv,480,80,label,1,amber);
-    }
-    cv.rect(0,476,960,64,pane);
-    cv.line({0,476},{960,476},rule);
-    if (boss) {
-        bossWarnings(cv,battle,*boss);
-        bossHealth(cv,battle,*boss,options,showControls);
-        if (boss->type==EnemyType::Drake && battle.time-battle.waveStartedAt<1.15f)
-            center(cv,480,112,"THE DRAKE INTERCEPTS",1,cream);
-        return;
-    }
-    int enemyRow=0;
-    for (std::size_t i=battle.waveStart;i<battle.enemies.size();i++) {
-        const auto& enemy=battle.enemies[i];
-        if (enemy.body.health<=0) continue;
-        const float row=static_cast<float>(enemyRow++)*35;
-        text(cv,{733,15+row},enemyName(enemy.type),1,cream);
-        bar(cv,{733,29+row},203,enemy.body.health/enemy.body.maxHealth,coral,6);
-    }
-    if (!showControls) {
-        text(cv,{24,503},controlName(options,Binding::Flare)+" FLARES  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
-        center(cv,480,503,battle.canLink() ? "FOLLOW WITH LIGHT OR HEAVY"
-            : battle.riposte>0 ? "COUNTER WITH LIGHT OR HEAVY" : "",1,cream);
-        text(cv,{779,503},"ESC / START PAUSE",1,muted);
-        return;
-    }
-    text(cv,{24,493},"ARROWS MOVE",1,cream);
-    text(cv,{133,493},keyName(options,Binding::Light)+" LIGHT",1,cream);
-    text(cv,{224,493},keyName(options,Binding::Heavy)+" HEAVY",1,cream);
-    text(cv,{315,493},keyName(options,Binding::Guard)+" GUARD",1,cream);
-    text(cv,{405,493},keyName(options,Binding::Dodge)+" DODGE",1,cream);
-    text(cv,{546,493},keyName(options,Binding::Flare)+" FLARE  "+std::to_string(battle.flares),1,battle.flares>0 ? amber : muted);
-    text(cv,{824,493},"ESC PAUSE",1,muted);
-    text(cv,{24,515},"PAD  "+std::string(padName(options,Binding::Light))+" LIGHT  /  "+padName(options,Binding::Heavy)
-        +" HEAVY  /  "+padName(options,Binding::Guard)+" GUARD  /  "+padName(options,Binding::Dodge)
-        +" DODGE  /  "+padName(options,Binding::Flare)+" FLARE",1,muted);
-    const auto character=static_cast<std::size_t>(battle.character);
-    constexpr std::array attackHints{"LIGHT LIGHT HEAVY  /  FORWARD + HEAVY TO LUNGE",
-        "LIGHT LIGHT HEAVY  /  FORWARD + HEAVY TO LUNGE",
-        "LIGHT FROST BOLT  /  HEAVY LIGHTNING LANCE",
-        "LIGHT FLAME FAN  /  HEAVY FIRE RING"};
-    text(cv,{568,515},attackHints[character],1,muted);
 }
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,
@@ -609,10 +425,9 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     if (curtain>0) cv.rect(0,0,width,height,alpha(ink,static_cast<Uint8>(ease(curtain)*166)));
     if (!message.empty()) {
         const float w=textWidth(message,1)+20;
-        const float y=screen==Screen::Paused ? 476 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : 451;
-        cv.rect(480-w/2,y,w,20,pane);
-        cv.frame(480-w/2,y,w,20,rule);
-        center(cv,480,y+6,message,1,amber);
+        const float y=screen==Screen::Paused ? 476 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : 446;
+        panel(cv,480-w/2,y,w,20,amber,232);
+        center(cv,480,y+7,message,1,amber);
     }
     if (canRetry(saveIssue) || (saveIssue==SaveIssue::Unreadable
         && (screen==Screen::Title || screen==Screen::CharacterSelect))) {

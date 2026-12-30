@@ -221,7 +221,11 @@ float random(int x, int y);
 void text(const Canvas& cv, Vec position, std::string_view value, int scale, Color c);
 float textWidth(std::string_view text, int scale);
 void center(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c);
+// Text with a dark edge, for writing straight on top of a scene.
+void label(const Canvas& cv, Vec position, std::string_view value, int scale, Color c);
+void centerLabel(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c);
 void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height = 9);
+void panel(const Canvas& cv, float x, float y, float w, float h, Color accent = moss, Uint8 solid = 236);
 void keyIcon(const Canvas& cv, Vec p, float scale, Color color);
 void warpstoneIcon(const Canvas& cv, Vec p, float scale);
 SDL_Texture* chartBackdrop(SDL_Renderer* renderer, int region);

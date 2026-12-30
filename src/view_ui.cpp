@@ -104,21 +104,83 @@ void paragraph(const Canvas& cv, Vec position, std::string_view value, int colum
     }
 }
 
+void label(const Canvas& cv, Vec position, std::string_view value, int scale, Color c) {
+    const Color edge=alpha(outline,static_cast<Uint8>(c.a*4/5));
+    const float s=static_cast<float>(scale);
+    for (const Vec d : {Vec{s,s},Vec{0,s},Vec{s,0}}) text(cv,position+d,value,scale,edge);
+    text(cv,position,value,scale,c);
+}
+
+void centerLabel(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c) {
+    label(cv,{x-textWidth(value,scale)/2,y},value,scale,c);
+}
+
+// A gauge with a lit upper edge, a shaded lower one and a bright mark where it currently ends.
 void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height) {
     // Bars follow moving fighters. Anchoring them to the art grid keeps their thickness steady.
     point=cv.snap(point);
-    cv.rect(point.x,point.y,width,height,{20,38,44,255});
-    cv.rect(point.x,point.y,width*std::clamp(ratio,0.f,1.f),height,fill);
-    cv.frame(point.x-1,point.y-1,width+2,height+2,rule);
+    const float g=cv.grid(), step=std::max(g,height>=12 ? 2.f : 1.f), rim=std::max(g,2.f);
+    const float full=cv.snap(width*std::clamp(ratio,0.f,1.f));
+    cv.rect(point.x-rim,point.y-rim,width+rim*2,height+rim*2,alpha(outline,230));
+    cv.rect(point.x,point.y,width,height,{24,38,46,255});
+    if (full<=0) return;
+    cv.rect(point.x,point.y,full,height,fill);
+    if (height>=g*2) cv.rect(point.x,point.y,full,step,blend(fill,cream,.55f));
+    if (height>=g*3) cv.rect(point.x,point.y+height-step,full,step,blend(fill,ink,.42f));
+    if (ratio<1) cv.rect(point.x+std::max(0.f,full-rim),point.y,rim,height,cream);
+}
+
+// Panels, plates and buttons share one frame: stepped corners, a lit rim and a soft shadow.
+static void plate(const Canvas& cv, float x, float y, float w, float h, Color fill, Color rim) {
+    constexpr float u=2;
+    cv.rect(x+u,y,w-u*2,h,fill);
+    cv.rect(x,y+u,u,h-u*2,fill);
+    cv.rect(x+w-u,y+u,u,h-u*2,fill);
+    cv.rect(x+u*2,y,w-u*4,u,rim);
+    cv.rect(x+u*2,y+h-u,w-u*4,u,blend(rim,ink,.35f));
+    cv.rect(x,y+u*2,u,h-u*4,rim);
+    cv.rect(x+w-u,y+u*2,u,h-u*4,blend(rim,ink,.35f));
+    for (float cx : {x+u,x+w-u*2}) for (float cy : {y+u,y+h-u*2}) cv.rect(cx,cy,u,u,rim);
+}
+
+void panel(const Canvas& cv, float x, float y, float w, float h, Color accent, Uint8 solid) {
+    cv.rect(x+4,y+6,w,h,alpha(outline,static_cast<Uint8>(solid*2/5)));
+    plate(cv,x,y,w,h,alpha(pane,solid),blend(rule,accent,.35f));
+    // The upper part catches a little light.
+    const float lit=std::min(h*.5f,72.f);
+    for (int i=0;i<4;++i) cv.rect(x+4,y+4,w-8,std::floor(lit*(4-i)/4),alpha(accent,9));
+    cv.rect(x+10,y+4,w-20,1,alpha(accent,120));
+    if (h>=60) for (float cx : {x+8,x+w-12}) for (float cy : {y+8,y+h-12}) {
+        cv.rect(cx,cy,4,4,blend(accent,ink,.45f));
+        cv.rect(cx,cy,2,2,accent);
+    }
 }
 
 void button(const Canvas& cv, float x, float y, float w, std::string_view label, bool active, bool enabled = true) {
-    const Color line = active ? teal : rule;
-    cv.rect(x,y,w,35,active ? Color{27,61,62,255} : pane);
-    cv.frame(x,y,w,35,line);
-    cv.rect(x,y,3,35,active ? teal : rule);
-    text(cv,{x+15,y+10},label,2,enabled ? (active ? teal : cream) : muted);
-    if (active) cv.diamond({x+w-15,y+17},4,teal);
+    if (active) {
+        for (int i=3;i>0;--i) cv.rect(x-i*2.f,y-i*2.f,w+i*4.f,35+i*4.f,alpha(teal,14));
+        plate(cv,x,y,w,35,{25,66,68,255},teal);
+        cv.rect(x+4,y+3,w-8,12,{37,86,86,255});
+        cv.rect(x+4,y+30,w-8,3,{16,46,50,255});
+        cv.polygon({{x+7,y+12},{x+13,y+18},{x+7,y+24}},amber);
+        cv.diamond({x+w-16,y+17},5,alpha(ink,160));
+        cv.diamond({x+w-16,y+17},4,teal);
+    } else {
+        plate(cv,x,y,w,35,pane,rule);
+        cv.rect(x+4,y+2,w-8,1,alpha(moss,70));
+    }
+    const Vec at{x+(active ? 20.f : 16.f),y+10};
+    if (enabled) text(cv,at+Vec{2,2},label,2,alpha(outline,200));
+    text(cv,at,label,2,enabled ? (active ? Color{226,255,240,255} : cream) : muted);
+}
+
+// A line in a list: quiet bands, with a lit plate under the one in hand.
+static void menuRow(const Canvas& cv, float y, float h, int index, bool active) {
+    if (active) {
+        plate(cv,232,y-1,496,h+2,{25,66,68,255},teal);
+        cv.rect(236,y+1,488,h*.4f,{35,82,82,255});
+        cv.polygon({{238,y+h*.5f-5},{243,y+h*.5f},{238,y+h*.5f+5}},amber);
+    } else if (index%2==0) cv.rect(235,y,490,h,alpha(ink,110));
 }
 
 constexpr std::array characterNames{"KNIGHT","WAR PRINCESS","WIZARD","SORCERESS"};
@@ -430,9 +492,7 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
     cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
     const bool won=overlay==Screen::Victory;
-    cv.rect(274,147,412,paused ? 322 : 247,pane);
-    cv.frame(274,147,412,paused ? 322 : 247,rule);
-    cv.line({293,164},{667,164},moss);
+    panel(cv,274,147,412,paused ? 322 : 247,won ? teal : paused ? moss : coral);
     if (!paused) {
         Fighter pose;
         pose.position={185,379};
@@ -479,8 +539,7 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
 void View::settings(const Options& options, int menu, float time) {
     const Canvas cv{renderer};
     vista(titleTheme,time,125);
-    cv.rect(208,57,544,460,pane);
-    cv.frame(208,57,544,460,rule);
+    panel(cv,208,57,544,460);
     text(cv,{235,92},"OPTIONS",4,cream);
     text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
@@ -494,8 +553,7 @@ void View::settings(const Options& options, int menu, float time) {
     for (int i=0;i<static_cast<int>(Setting::Count);i++) {
         const float y=layout::settings.rowY+i*layout::settings.rowPitch;
         const bool active=i==menu;
-        cv.rect(235,y,490,layout::settings.rowHeight,active ? Color{27,61,62,255} : pane);
-        cv.frame(235,y,490,layout::settings.rowHeight,active ? teal : rule);
+        menuRow(cv,y,layout::settings.rowHeight,i,active);
         text(cv,{249,y+4},labels[i],2,active ? teal : cream);
         if (i<3) {
             const std::array volumes{options.music,options.effects,options.warnings};
@@ -511,16 +569,14 @@ void View::settings(const Options& options, int menu, float time) {
 void View::bindings(const Options& options, int menu, bool awaitingBinding, float time) {
     const Canvas cv{renderer};
     vista(titleTheme,time,125);
-    cv.rect(208,57,544,460,pane);
-    cv.frame(208,57,544,460,rule);
+    panel(cv,208,57,544,460);
     text(cv,{235,87},"CONTROLS",4,cream);
     text(cv,{474,126},"KEYBOARD",1,muted);
     text(cv,{624,126},"CONTROLLER",1,muted);
     for (int i=0;i<static_cast<int>(bindingCount)+2;++i) {
         const float y=layout::bindings.rowY+i*layout::bindings.rowPitch;
         const bool active=i==menu;
-        cv.rect(235,y,490,layout::bindings.rowHeight,active ? Color{27,61,62,255} : pane);
-        cv.frame(235,y,490,layout::bindings.rowHeight,active ? teal : rule);
+        menuRow(cv,y,layout::bindings.rowHeight,i,active);
         const bool binding=i<static_cast<int>(bindingCount);
         text(cv,{249,y+4},binding ? bindingNames[i] : i==static_cast<int>(bindingCount) ? "RESTORE DEFAULTS" : "BACK",
              2,active ? teal : cream);
@@ -535,8 +591,7 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding, floa
 void View::chapter(int region, float time) {
     const Canvas cv{renderer};
     vista(sites[regions[region].first].theme,time,0);
-    cv.rect(35,119,650,291,alpha(ink,232));
-    cv.frame(35,119,650,291,rule);
+    panel(cv,35,119,650,291);
     text(cv,{59,142},"CHAPTER "+std::to_string(region+1),2,teal);
     text(cv,{58,172},regions[region].name,4,cream);
     paragraph(cv,{61,227},regions[region].arrival,46,cream);
@@ -546,8 +601,7 @@ void View::chapter(int region, float time) {
 void View::ending(const Expedition& expedition, float time) {
     const Canvas cv{renderer};
     vista(titleTheme,time,0);
-    cv.rect(35,119,520,291,alpha(ink,221));
-    cv.frame(35,119,520,291,rule);
+    panel(cv,35,119,520,291,amber);
     text(cv,{58,153},"THE CURSE BREAKS",4,cream);
     paragraph(cv,{61,219},"The warpstone rekindles the beacon. By dawn, the statues on the quay stir and the first boats find their way home.",35,cream);
     text(cv,{61,304},"CROSSINGS SECURED  "+std::to_string(expedition.crossings)+" / "+std::to_string(nodeCount-1),1,teal);

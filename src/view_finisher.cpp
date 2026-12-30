@@ -186,9 +186,11 @@ void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue) {
     const float in=ease(t/.12f), out=1-ease((t-.55f)/.15f);
     const float shown=in*out;
     if (shown<=0) return;
-    const float bar=std::round(26*shown);
-    cv.rect(0,92,960,bar,ink);
-    cv.rect(0,476-bar,960,bar,ink);
+    const float bar=std::round(39*shown)*2;
+    cv.rect(0,0,960,bar,ink);
+    cv.rect(0,540-bar,960,bar,ink);
+    cv.rect(0,bar,960,2,alpha(hue,static_cast<Uint8>(200*shown)));
+    cv.rect(0,538-bar,960,2,alpha(hue,static_cast<Uint8>(200*shown)));
     const int scale=t<.05f ? 7 : t<.1f ? 6 : 5;
     const std::string_view label="FINAL BLOW";
     const float y=196-scale*3.5f;

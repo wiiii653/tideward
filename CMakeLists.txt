@@ -20,6 +20,7 @@ add_executable(tideward WIN32
     src/view_execution.cpp
     src/view_finisher.cpp
     src/view_fx.cpp
+    src/view_hud.cpp
     src/view_ui.cpp
     src/sound.cpp
 )
