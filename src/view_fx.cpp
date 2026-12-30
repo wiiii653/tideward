@@ -99,11 +99,12 @@ void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, boo
 }
 
 // A blade in motion smears: a pale cutting edge, a colored body and a tail that narrows to a point.
-void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth) {
+void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth, bool behind) {
     const auto band=[&](float depth,float over,float until,Color color) {
         for (int i=0;i+1<count;++i) {
             const float a=static_cast<float>(i)/(count-1), b=std::min(until,static_cast<float>(i+1)/(count-1));
             if (a>=until) break;
+            if (path[i].behind!=behind) continue;
             const auto width=[&](float age) { return depth*breadth*(1-age/until); };
             const Swipe &now=path[i], &was=path[i+1];
             const Vec cut=unit(now.tip-now.grip)*over, trailing=unit(was.tip-was.grip)*over;
@@ -116,11 +117,12 @@ void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float brea
     band(.36f,3,.70f,cv.reduceFlashes ? blend(hue,cream,.5f) : Color{255,253,240,255});
 }
 
-void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade) {
+void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade, float breadth) {
     if (fade<=0) return;
     const Vec axis=unit(to-from), side{-axis.y,axis.x};
     const auto spear=[&](float width,float start,float over,Color c) {
         const Vec wide=interpolate(from,to,.78f);
+        width*=breadth;
         cv.polygon({interpolate(from,to,start),wide+side*(width*fade),to+axis*(over*fade),wide-side*(width*fade)},
                    alpha(c,static_cast<Uint8>(c.a*std::min(1.f,fade*1.6f))));
     };
@@ -129,7 +131,7 @@ void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade) {
     spear(10,.14f,20,hue);
     spear(4.6f,.32f,15,cv.reduceFlashes ? blend(hue,cream,.5f) : Color{255,253,240,255});
     for (float edge : {-1.f,1.f}) {
-        const Vec lane=side*(edge*(17+9*(1-fade)));
+        const Vec lane=side*(edge*(17+9*(1-fade))*breadth);
         cv.segment(interpolate(from,to,.30f)+lane,interpolate(from,to,.30f+.55f*fade)+lane,2,alpha(hue,static_cast<Uint8>(230*fade)));
     }
 }

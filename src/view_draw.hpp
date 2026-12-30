@@ -281,17 +281,20 @@ Color heroHue(int style);
 int enemyStyle(EnemyType type);
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
 void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth);
-// Where a weapon was a moment ago: the end that cuts and the end that is held.
-struct Swipe { Vec tip, grip; };
-void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth=.74f);
-void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade);
+// Where a weapon was a moment ago: the end that cuts, the end that is held, and whether the body hid it.
+struct Swipe { Vec tip, grip; bool behind=false; };
+void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth=.74f, bool behind=false);
+void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade, float breadth=1);
 void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool finishing);
+void rift(const Canvas& cv, const Battle& battle, bool over);
+void footwork(const Canvas& cv, const Battle& battle, const Fighter& hero, bool over);
 // Fighters as they are drawn. The rules move a body in one step when a blow lands. On screen it
 // flies into its own swing and slides away from a hit.
 Fighter staged(const Battle& battle);
 Fighter staged(const Battle& battle, const Enemy& enemy);
 float swingStart(const Attack& attack);
 float swingGlide(const Attack& attack, float timer);
+float swingTravel(const Attack& attack, float timer);
 void attackCrest(const Canvas& cv, Vec p, float progress);
 void warningArc(const Canvas& cv, const Fighter& actor);
 void lick(const Canvas& cv, Vec base, float height, float width, float sway, float heat);

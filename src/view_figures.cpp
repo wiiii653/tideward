@@ -231,16 +231,20 @@ struct Pose {
     Vec hand{20,-39};
     float bend=0, drop=0, blade=-.83f;
     float step=0;               // how far the leading foot is thrown ahead of the other
+    float plane=1;              // 1 for a swing seen from the side, less for one that runs flat around the body
+    float air=0;                // how high the feet have left the floor
+    float spin=0;               // how far the body has turned on its heel
 };
 
 Pose blendPose(const Pose& a, const Pose& b, float t) {
-    return {interpolate(a.hand,b.hand,t),a.bend+(b.bend-a.bend)*t,a.drop+(b.drop-a.drop)*t,
-            a.blade+(b.blade-a.blade)*t,a.step+(b.step-a.step)*t};
+    const auto mix=[t](float from,float to) { return from+(to-from)*t; };
+    return {interpolate(a.hand,b.hand,t),mix(a.bend,b.bend),mix(a.drop,b.drop),mix(a.blade,b.blade),mix(a.step,b.step),
+            mix(a.plane,b.plane),mix(a.air,b.air),mix(a.spin,b.spin)};
 }
 
-// Swings an attack up or down toward whoever it is meant for.
-Pose aimed(Pose p, Vec aim) {
-    const float tilt=std::clamp(std::atan2(aim.y*.62f,std::max(std::abs(aim.x),.3f)),-.85f,.85f);
+// Swings an attack up or down toward whoever it is meant for. One that goes over the head turns less.
+Pose aimed(Pose p, Vec aim, float share=1) {
+    const float tilt=share*std::clamp(std::atan2(aim.y*.62f,std::max(std::abs(aim.x),.3f)),-.85f,.85f);
     const float cs=std::cos(tilt), sn=std::sin(tilt);
     const Vec shoulder{8,-50}, reach=p.hand-shoulder;
     p.hand=shoulder+Vec{reach.x*cs-reach.y*sn,reach.x*sn+reach.y*cs};
@@ -256,6 +260,12 @@ float swingStart(const Attack& attack) {
 float swingGlide(const Attack& attack, float timer) {
     const float start=swingStart(attack);
     return ease((timer-start)/(attack.impact-start));
+}
+
+// How far a swing has carried the body along its aim. Some spring back once they have landed.
+float swingTravel(const Attack& attack, float timer) {
+    return attack.advance*(attack.advance<0 ? std::clamp((timer-attack.impact)/(attack.follow-attack.impact),0.f,1.f)
+        : swingGlide(attack,timer));
 }
 
 Fighter staged(const Battle& battle) {
@@ -276,6 +286,15 @@ Fighter staged(const Battle& battle, const Enemy& enemy) {
     }
     body.position+=body.slide;
     return body;
+}
+
+// Gathers, strikes, stays with the blow for as long as it is held and comes to rest.
+static Pose swung(const Pose& rest, const Pose& coil, const Pose& contact, const Attack& attack, float timer,
+                  float reached, float gather=1, float hold=0) {
+    const float start=swingStart(attack), still=attack.activeEnd+hold*(attack.recovery-attack.activeEnd);
+    if (timer<start) return blendPose(rest,coil,ease(timer/(start*gather)));
+    if (timer<still) return blendPose(coil,contact,ease((timer-start)/(attack.impact+reached-start)));
+    return blendPose(contact,rest,ease((timer-still)/(attack.recovery-still)));
 }
 
 Pose pose(const Fighter& fighter, float stride, int style) {
@@ -303,27 +322,67 @@ Pose pose(const Fighter& fighter, float stride, int style) {
         const auto& attack=*attackProfile(fighter.action);
         const bool reverse=fighter.action==Action::Crosscut;
         const bool finisher=fighter.action==Action::Finisher;
-        const float start=swingStart(attack);
         const Vec coil=reverse ? Vec{-9,-27} : Vec{-13,finisher ? -85.f : attack.heavy ? -70.f : -49.f};
         const Vec end=reverse ? Vec{41,-54} : Vec{finisher ? 53.f : attack.heavy ? 48.f : 34.f,attack.heavy ? -33.f : -43.f};
         const Pose anticipation=aimed({coil,-(attack.heavy ? 17.f : 10.f),attack.heavy ? 9.f : 4.f,reverse ? 2.65f : -2.83f,
                                        attack.heavy ? -6.f : -3.f},fighter.aim);
         const Pose contact=aimed({end,attack.heavy ? 22.f : 15.f,attack.heavy ? 13.f : 6.f,
                                   reverse ? -1.32f : finisher ? .91f : .42f,attack.heavy ? 20.f : 13.f},fighter.aim);
-        const float reachEnd=attack.impact+.018f;
-        if (fighter.timer<start) return blendPose(p,anticipation,ease(fighter.timer/start));
-        if (fighter.timer<attack.activeEnd)
-            return blendPose(anticipation,contact,ease((fighter.timer-start)/(reachEnd-start)));
-        return blendPose(contact,p,ease((fighter.timer-attack.activeEnd)/(attack.recovery-attack.activeEnd)));
+        return swung(p,anticipation,contact,attack,fighter.timer,.018f);
     }
-    case Action::Lunge: {
+    case Action::Lunge:
+        return swung(p,aimed({{-4,-42},-13,11,-.15f,-6},fighter.aim),aimed({{57,-47},28,13,-.04f,27},fighter.aim),
+                     *attackProfile(fighter.action),fighter.timer,.014f);
+    case Action::Thrust:
+        // The arm alone shoots out, straight from the shoulder.
+        return swung(p,aimed({{-8,-52},-7,2,-.10f,-3},fighter.aim),aimed({{52,-54},11,1,-.05f,14},fighter.aim),
+                     *attackProfile(fighter.action),fighter.timer,.012f);
+    case Action::Rise:
+        // Up from behind the heel until the blade stands overhead.
+        return swung(p,aimed({{-12,-38},15,17,2.55f,8},fighter.aim,.3f),aimed({{28,-86},-13,-8,-1.30f,6},fighter.aim,.3f),
+                     *attackProfile(fighter.action),fighter.timer,.022f);
+    case Action::Sweep:
+        // Down on one knee, and the blade goes around just above the floor.
+        return swung(p,{{-25,-36},8,21,2.95f,6,.34f},{{32,-34},19,25,.10f,23,.34f},*attackProfile(fighter.action),
+                     fighter.timer,.050f,1,.12f);
+    case Action::Parting: {
         const auto& attack=*attackProfile(fighter.action);
-        const Pose coil=aimed({{-4,-42},-13,11,-.15f,-6},fighter.aim), thrust=aimed({{57,-47},28,13,-.04f,27},fighter.aim);
+        Pose back=swung(p,aimed({{4,-64},7,8,-2.55f,5},fighter.aim),aimed({{38,-42},-16,5,.35f,-15},fighter.aim),attack,
+                        fighter.timer,.016f,1,.25f);
+        back.air=14*std::sin(pi*std::clamp((fighter.timer-attack.impact)/(attack.follow-attack.impact),0.f,1.f));
+        return back;
+    }
+    case Action::Upheaval: {
+        const auto& attack=*attackProfile(fighter.action);
         const float start=swingStart(attack);
-        if (fighter.timer<start) return blendPose(p,coil,ease(fighter.timer/start));
-        if (fighter.timer<attack.activeEnd)
-            return blendPose(coil,thrust,ease((fighter.timer-start)/(attack.impact+.014f-start)));
-        return blendPose(thrust,p,ease((fighter.timer-attack.activeEnd)/(attack.recovery-attack.activeEnd)));
+        Pose up=swung(p,aimed({{-17,-40},22,24,2.60f,9},fighter.aim,.3f),aimed({{23,-92},-11,-10,-1.42f,4},fighter.aim,.3f),
+                      attack,fighter.timer,.030f,.72f,.22f);
+        up.air=36*std::sin(pi*std::clamp((fighter.timer-start)/(attack.follow-start),0.f,1.f));
+        return up;
+    }
+    case Action::Hammerfall: {
+        const auto& attack=*attackProfile(fighter.action);
+        const float start=swingStart(attack), landing=attack.impact-.012f, leap=.05f;
+        Pose down=swung(p,aimed({{-7,-90},-16,-9,-2.35f,-4},fighter.aim,.4f),aimed({{43,-41},34,24,.60f,25},fighter.aim,.4f),
+                        attack,fighter.timer,.006f,.86f,.42f);
+        // It rises all through the wind-up, slower and slower, and drops at once.
+        down.air=37*std::sin(pi*.5f*std::clamp((fighter.timer-leap)/(start-leap),0.f,1.f))
+            *(1-ease((fighter.timer-start)/(landing-start)));
+        return down;
+    }
+    case Action::Whirl: {
+        // Once around on the heel with the blade held out flat.
+        const auto& attack=*attackProfile(fighter.action);
+        const float start=swingStart(attack), around=ease((fighter.timer-start)/(attack.activeEnd+.02f-start))*2*pi;
+        const auto wound=[](float turn) {
+            const float blade=2.95f-turn;
+            return Pose{{28*std::cos(blade),-47+9*std::sin(blade)},-13*std::cos(turn*.5f),13,blade,4,.40f,0,turn};
+        };
+        if (fighter.timer<start) return blendPose(p,wound(0),ease(fighter.timer/(start*.8f)));
+        if (fighter.timer<attack.activeEnd+.02f) return wound(around);
+        Pose rest=p;
+        rest.spin=2*pi;
+        return blendPose(wound(2*pi),rest,ease((fighter.timer-attack.activeEnd-.02f)/(attack.recovery-attack.activeEnd-.02f)));
     }
     case Action::Windup: {
         return blendPose(p,enemyCoil,ease(fighter.windup));
@@ -338,8 +397,15 @@ Pose pose(const Fighter& fighter, float stride, int style) {
     case Action::Dodge: {
         return blendPose(p,{{6,-22},18,27,2.75f},Roll(fighter).tuck);
     }
-    case Action::Stagger:
-        return blendPose({{8,-27},-23,13,-1.65f},p,ease(fighter.timer/.29f));
+    case Action::Stagger: {
+        const float recovering=ease((fighter.timer/fighter.stun-.62f)/.38f);
+        switch (fighter.blow) {
+        case Blow::Launch: return blendPose({{-2,-80},-15,-4,-2.35f},p,recovering);
+        case Blow::Trip: return blendPose({{25,-70},9,3,-.95f},p,recovering);
+        case Blow::Slam: return blendPose({{27,-17},19,15,.55f},p,recovering);
+        default: return blendPose({{8,-27},-23,13,-1.65f},p,ease(fighter.timer/.29f));
+        }
+    }
     default:
         return p;
     }
@@ -358,6 +424,49 @@ struct Collapse {
         curl=.46f*std::sin(pi*std::clamp(t/.39f,0.f,1.f));
     }
     float down=0, buckle=0, curl=0, bounce=0;
+};
+
+// What a blow does to a body that outlives it. A small foe is thrown into the air, tripped or driven flat,
+// and has to pick itself up. A big one rears up or sinks to its knees.
+struct Reaction {
+    Reaction(const Fighter& actor, bool small) {
+        if (actor.health<=0 || actor.action!=Action::Stagger) return;
+        const float t=std::clamp(actor.timer/actor.stun,0.f,1.f);
+        // Lies there until then, and is back on its feet when the stagger ends.
+        const auto until=[&](float moment) { return 1-ease((t-moment)/(1-moment)); };
+        const auto hop=[&](float from,float span) { return std::sin(pi*std::clamp((t-from)/span,0.f,1.f)); };
+        switch (actor.blow) {
+        case Blow::Launch: {
+            const float flight=std::min(1.f,t/Fighter::airtime), arc=4*flight*(1-flight);
+            if (!small) {
+                rear=std::sin(pi*t);
+                air=7*hop(0,.45f);
+                break;
+            }
+            air=125*actor.stun*actor.stun*arc+5*hop(Fighter::airtime,.11f);
+            down=std::pow(flight,1.25f)*until(.73f);
+            curl=.42f*std::sin(pi*flight);
+            break;
+        }
+        case Blow::Trip:
+            // The legs are gone from under it before the rest has moved.
+            air=13*hop(0,.27f)+3*hop(.30f,.11f);
+            down=std::pow(std::min(1.f,t/.30f),1.4f)*until(.60f);
+            kick=hop(0,.42f);
+            break;
+        case Blow::Slam:
+            if (!small) {
+                kneel=ease(t/.12f)*until(.52f);
+                break;
+            }
+            down=ease(t/.10f)*until(.70f);
+            flat=1-ease(t/.17f);
+            break;
+        default:
+            break;
+        }
+    }
+    float air=0, down=0, curl=0, kick=0, rear=0, kneel=0, flat=0;
 };
 
 static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
@@ -400,6 +509,14 @@ static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const 
         const float remaining=1-ease(actor.timer/.38f);
         lean=16*remaining;
         jaw=2+10*remaining;
+    }
+    if (actor.burst>0 && !dead) {
+        // Nothing moves the body of the Drake, so its head shows where the blow went.
+        const float snap=actor.burst/Fighter::burstDuration, jerk=snap*snap;
+        if (actor.blow==Blow::Launch) lift-=17*jerk;
+        else if (actor.blow==Blow::Slam || actor.blow==Blow::Trip) lift+=15*jerk;
+        else lean+=std::copysign(12.f,actor.recoil.x*face)*jerk;
+        jaw+=6*jerk;
     }
     const float bob=-3.7f*std::abs(walk.swing)+1.6f*pulse;
     const auto joint=[&](float x,float y) {
@@ -795,6 +912,23 @@ float figureScale(int style) {
 
 bool bleeds(int style) { return style!=3 && style!=callerStyle; }
 
+// The mark a strike leaves in the air: how long it hangs there, how far it outreaches the blade and how broad it is.
+struct Cut { float span, stretch, breadth; };
+
+static Cut cutOf(Action action) {
+    switch (action) {
+    case Action::Thrust: return {.070f,1.06f,.5f};
+    case Action::Rise: return {.100f,1.04f,.62f};
+    case Action::Sweep: return {.125f,1.12f,.72f};
+    case Action::Parting: return {.105f,1.04f,.58f};
+    case Action::Upheaval: return {.150f,1.12f,.94f};
+    case Action::Hammerfall: return {.110f,1.10f,.96f};
+    case Action::Whirl: return {.165f,1.30f,.56f};
+    case Action::Light: case Action::Crosscut: return {.085f,1,.78f};
+    default: return {.115f,1,.78f};
+    }
+}
+
 static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size) {
     if (actor.health<=0 && actor.execution && !cv.silhouette && execution(cv,actor,style,gore,size)) return {};
     if (style==wizardStyle || style==sorceressStyle) {
@@ -811,18 +945,31 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const bool warning=actor.action==Action::Windup && !dead;
     const Collapse fall(actor);
     const Roll dodge(actor);
-    const float collapse=fall.down;
+    const Reaction hurt(actor,raker || wisp);
+    const float collapse=std::max(fall.down,hurt.down);
     const auto& c=princess ? princessCostume : warden ? wardenCostume : charger ? chargerCostume
         : stalker ? stalkerCostume : caller ? callerCostume : costumes[style];
     const float scale=c.scale*size;
-    const float front=actor.facing.x<0 ? -1.f : 1.f;
+    const float way=actor.facing.x<0 ? -1.f : 1.f;
     const float pace=actor.pace*(1-collapse);
     const WalkCycle walk(actor.walkPhase,pace);
     const float stride=walk.stride;
     const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
     const int poseStyle=stalker ? 1 : charger ? 2 : caller ? 3 : style;
-    const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
     Pose p=pose(actor,stride*25,poseStyle);
+    // Turning on its heel, a body narrows as it passes edge on and then shows its other side.
+    const float front=std::cos(p.spin)<0 ? -way : way, girth=std::max(.55f,std::abs(std::cos(p.spin)));
+    const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
+    p.drop+=27*hurt.kneel;
+    p.bend+=21*hurt.kneel+24*hurt.rear*(fallSide*front<0 ? -1.f : 1.f);
+    p.hand=interpolate(p.hand,{30,-24},.8f*hurt.kneel);
+    p.air+=hurt.air;
+    if (actor.burst>0 && actor.blow==Blow::Jolt && !dead) {
+        // A quick thrust snaps the body back around the spot it struck.
+        const float snap=actor.burst/Fighter::burstDuration;
+        p.bend+=std::copysign(19.f,actor.recoil.x*front)*snap*snap;
+        p.hand.x-=9*snap*snap;
+    }
     if (dead) {
         p.drop+=9*fall.buckle;
         p.bend+=fallSide*front*(9*fall.buckle+16*fall.curl);
@@ -830,18 +977,20 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     }
     const float bounce=-std::abs(walk.swing)*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float rollSide=std::abs(actor.aim.x)>.1f ? std::copysign(1.f,actor.aim.x) : front;
-    const float turn=fallSide*(collapse*1.48f-.10f*fall.bounce)+rollSide*dodge.spin*2*pi, whip=fallSide*fall.curl;
+    const float turn=fallSide*(collapse*1.48f-.10f*fall.bounce)+rollSide*dodge.spin*2*pi, whip=fallSide*(fall.curl+hurt.curl);
     const float cs=std::cos(turn), sn=std::sin(turn);
     // A wisp has no body to fall: it draws in and scatters.
-    const float squeeze=(1-.30f*dodge.tuck)*(dead && wisp ? 1-.8f*collapse : 1.f);
-    const Vec base=actor.position+Vec{18*collapse*fallSide,-32*scale+(wisp ? 0.f : 24*collapse)-4*fall.bounce+9*scale*dodge.tuck-12*dodge.hop*(1-dodge.tuck*.4f)};
-    const auto joint=[&](float x,float y) {
-        const float a=x*front*scale*squeeze;
+    const float squeeze=(1-.30f*dodge.tuck)*(dead && wisp ? 1-.8f*collapse : 1.f)*(1-.30f*hurt.flat);
+    const Vec base=actor.position+Vec{18*collapse*fallSide,-32*scale+(wisp ? 0.f : 24*collapse)-4*fall.bounce+9*scale*dodge.tuck-12*dodge.hop*(1-dodge.tuck*.4f)-p.air*scale};
+    const auto placed=[&](float a,float y) {
         const float b=(y+32-floatHeight*(1-collapse))*scale*squeeze;
         if (whip==0) return base+Vec{a*cs-b*sn,a*sn+b*cs};
         const float angle=turn+whip*std::clamp((-y-26)/44,-.4f,1.1f);
         return base+Vec{a*std::cos(angle)-b*std::sin(angle),a*std::sin(angle)+b*std::cos(angle)};
     };
+    const auto joint=[&](float x,float y) { return placed(x*front*girth*scale*squeeze,y); };
+    // A weapon is swung through the world, whichever way the body under it has turned.
+    const auto held=[&](float x,float y) { return placed(x*way*scale*squeeze,y); };
     const float lift=(p.drop+bounce)*(1-collapse)+std::sin(pi*collapse)*10;
     const float lean=(p.bend+actor.recoil.x*front*actor.flash*35)*(1-collapse)+(raker ? 7.f : 0.f);
     const float breath=actor.action==Action::Idle && !dead
@@ -866,8 +1015,139 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     };
     if (!cv.posing) {
         const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
-        cv.disk(shadow,31*scale+14*collapse,9*scale,alpha(outline,58));
-        cv.disk(shadow,23*scale+14*collapse,5*scale,alpha(outline,wisp ? 64 : 104));
+        const float high=1-std::min(.45f,p.air/130);
+        cv.disk(shadow,(31*scale+14*collapse)*high,9*scale*high,alpha(outline,58));
+        cv.disk(shadow,(23*scale+14*collapse)*high,5*scale*high,alpha(outline,wisp ? 64 : 104));
+    }
+    const Vec grip=held(p.hand.x,p.hand.y+lift);
+    const auto arm=[&] {
+        const Vec elbow=top(18+(p.hand.x*front*way-20)*.56f,-45+(p.hand.y+39)*.40f);
+        limb(top(15,-53),elbow,grip,(shell || keeper ? 11.f : 8.f)*scale);
+    };
+    const auto weapon=[&] {
+        if (wisp) {
+            const float pulse=.5f+.5f*std::sin(actor.gait*2.7f);
+            const float radius=8+4*pulse+(warning ? 7*actor.windup : 0);
+            cv.disk(grip,radius*scale,radius*.84f*scale,alpha(c.accent,37));
+            cv.disk(grip,radius*.6f*scale,radius*.55f*scale,alpha(c.accent,130),false);
+            cv.diamond(grip,(4+pulse)*scale,c.edge);
+        } else {
+            const float length=(keeper || regent ? 59.f : knight || warden ? 46.f : raker ? 23.f : 41.f)*(1-.42f*dodge.tuck);
+            const Vec tip=held(p.hand.x+std::cos(p.blade)*length,p.hand.y+lift+std::sin(p.blade)*length*p.plane);
+            const Vec basePoint=interpolate(grip,tip,.20f);
+            const Vec axis=unit(tip-grip), normal{-axis.y,axis.x};
+            const auto blade=[&](float x,float y) { return tip+(axis*x+normal*y)*scale; };
+            if (raker) {
+                for (float claw : {-1.f,0.f,1.f}) {
+                    const Vec knuckle=grip+normal*(claw*3*scale);
+                    const Vec hook=tip+normal*(claw*5*scale)+axis*((1-std::abs(claw))*4*scale);
+                    cv.polygon({knuckle-normal*2,knuckle+normal*2,hook+normal*2,hook-axis*(4*scale)},outline);
+                    cv.segment(knuckle,hook,2.1f*scale,lit(bone));
+                }
+            } else if (bulwark || regent || keeper) {
+                cv.segment(grip-axis*(10*scale),tip,6*scale,outline);
+                cv.segment(grip-axis*(8*scale),tip,2.6f*scale,lit(c.plate));
+                cv.segment(basePoint,basePoint+axis*(5*scale),3.7f*scale,lit(c.accent));
+                if (tideheart) {
+                    cv.segment(blade(-10,-8),blade(-10,8),5*scale,outline);
+                    cv.segment(blade(-10,-8),blade(-10,8),2.3f*scale,lit(c.plate));
+                    for (float tine : {-1.f,0.f,1.f}) {
+                        const float y=tine*8;
+                        const Vec point=blade(6-std::abs(tine)*4,y);
+                        cv.polygon({blade(-14,y-3),point,blade(-14,y+3)},outline);
+                        cv.segment(blade(-12,y),point,1.8f*scale,lit(c.edge));
+                    }
+                } else if (drowned) {
+                    cv.disk(blade(-3,0),5*scale,5*scale,outline);
+                    cv.disk(blade(-3,0),3*scale,3*scale,lit(c.plate),false);
+                    for (float side : {-1.f,1.f}) {
+                        cv.polygon({blade(-21,side*12),blade(-14,side*14),blade(-7,side*9),blade(-5,side*3),
+                                    blade(-12,side*3),blade(-14,side*9)},outline);
+                        cv.segment(blade(-18,side*11),blade(-13,side*11),2.8f*scale,lit(c.edge));
+                        cv.segment(blade(-13,side*11),blade(-8,side*4),3.3f*scale,lit(c.plate));
+                    }
+                } else {
+                    const float width=bulwark ? 10.f : 13.f;
+                    cv.polygon({blade(-16,-width*.79f),blade(-4,-width),blade(5,-width*.61f),blade(5,width*.58f),
+                                blade(-5,width),blade(-16,width*.71f)},outline);
+                    cv.polygon({blade(-13,-width*.62f),blade(-4,-width*.79f),blade(2,-width*.53f),blade(2,width*.48f),
+                                blade(-5,width*.78f),blade(-13,width*.55f)},lit(c.plate));
+                    cv.polygon({blade(-12,-width*.51f),blade(-4,-width*.72f),blade(-4,width*.65f),blade(-12,width*.48f)},
+                               lit(c.shade));
+                    cv.segment(blade(1,-width*.49f),blade(1,width*.45f),2*scale,lit(c.edge));
+                    cv.diamond(blade(-7,0),2.5f*scale,c.accent);
+                }
+            } else {
+                const Vec wide=interpolate(basePoint,tip,.72f);
+                const float width=(princess ? 3.2f : gorgon ? 5.7f : 4.7f)*scale;
+                const Vec end=gorgon ? tip-normal*(6*scale) : tip;
+                cv.segment(grip-axis*(5*scale),basePoint,6*scale,outline);
+                cv.segment(grip-axis*(4*scale),basePoint,3*scale,lit(c.shade));
+                cv.diamond(grip-axis*(6*scale),2.8f*scale,c.accent);
+                cv.polygon({basePoint-normal*(width+2),wide-normal*(width+2),end+axis*(2*scale),
+                            wide+normal*(width+2),basePoint+normal*(width+2)},outline);
+                cv.polygon({basePoint-normal*width,wide-normal*width,end,wide+normal*width,basePoint+normal*width},lit(c.plate));
+                cv.polygon({basePoint,wide,end,wide+normal*width,basePoint+normal*width},lit(c.cloth));
+                cv.segment(basePoint-normal*(width*.7f),end,actor.charged ? 3 : 1.65f*scale,actor.charged ? teal : c.edge);
+                cv.segment(basePoint+axis*(4*scale),wide,1.1f*scale,lit(c.edge));
+                cv.segment(basePoint-normal*(8*scale),basePoint+normal*(8*scale),4.6f*scale,outline);
+                cv.segment(basePoint-normal*(7*scale),basePoint+normal*(7*scale),2.3f*scale,c.accent);
+                if (gore && actor.stainedBlade) cv.segment(wide+normal*2,end,2,alpha(blood,190));
+            const auto* blow=player && !dead ? attackProfile(actor.action) : nullptr;
+            const float glint=blow && blow->heavy ? 1-std::abs(actor.timer-swingStart(*blow)+.035f)/.05f : 0;
+            if (glint>0 && !cv.silhouette) {
+                // The edge catches the light at the top of a heavy swing.
+                const float ray=(6+13*glint)*scale;
+                for (const Vec d : {Vec{1,0},Vec{0,1}}) cv.segment(tip-d*ray,tip+d*ray,cv.grid(),cream);
+                cv.diamond(tip,(3+3*glint)*scale,cream);
+            }
+            }
+        }
+    };
+    // The path that the weapon has just taken. A swing around the body passes behind it as well as in front.
+    const auto trail=[&](bool behind) {
+        const auto* attack=player ? attackProfile(actor.action) : nullptr;
+        if (dead || cv.posing || (!attack && actor.action!=Action::Strike)) return;
+        Canvas bare=cv;
+        bare.form=nullptr;
+        const Cut cut=attack ? cutOf(actor.action) : Cut{.085f,1,shell || keeper ? .62f : .78f};
+        const float start=attack ? swingStart(*attack) : -.09f, end=attack ? attack->activeEnd : .09f;
+        // There is no trail until the weapon moves, nor once it has come to rest.
+        if (actor.timer<=start || actor.timer-cut.span>=end) return;
+        const float length=(wisp ? 40.f : keeper || regent ? 66.f : knight || warden ? 50.f : raker ? 27.f : 46.f)*cut.stretch;
+        const Color hue=actor.charged ? teal : !player ? threatColor(cv.accessible) : actor.action==Action::Finisher ? amber
+            : heroHue(style);
+        constexpr int samples=25;
+        std::array<Swipe,samples> path;
+        for (int i=0;i<samples;++i) {
+            Fighter then=actor;
+            then.timer=std::clamp(actor.timer-cut.span*i/(samples-1),start,end);
+            const Pose q=pose(then,0,poseStyle);
+            const Vec since=attack ? actor.aim*(swingTravel(*attack,actor.timer)-swingTravel(*attack,then.timer)) : Vec{};
+            const float hold=q.drop*(1-collapse)+bounce-(q.air-p.air);
+            const auto at=[&](float reach) {
+                return held(q.hand.x+std::cos(q.blade)*reach,q.hand.y+hold+std::sin(q.blade)*reach*q.plane)-since;
+            };
+            path[static_cast<std::size_t>(i)]={at(length),at(0),q.plane<1 && std::sin(q.blade)<0};
+        }
+        if (actor.action==Action::Lunge || actor.action==Action::Thrust) {
+            const bool quick=actor.action==Action::Thrust;
+            const float since=(actor.timer-attack->impact)/(quick ? .11f : .16f);
+            if (!behind) thrust(bare,path[samples-1].grip,path[0].tip,hue,1-ease(since),quick ? .52f : 1.f);
+        } else if (raker) {
+            // Three claws leave three cuts.
+            for (int claw=0;claw<3;++claw) {
+                auto scratch=path;
+                for (auto& at : scratch) at.tip=interpolate(at.grip,at.tip,1.75f-claw*.52f);
+                smear(bare,scratch.data(),samples,hue,.30f,behind);
+            }
+        } else smear(bare,path.data(),samples,hue,cut.breadth,behind);
+    };
+    const bool away=p.plane<1 && std::sin(p.blade)<0;
+    trail(true);
+    if (away) {
+        arm();
+        weapon();
     }
     if (dead && wisp) {
         const float age=actor.fall/.7f;
@@ -945,7 +1225,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     } else if (knight) {
         const float tip=(-43-flutter)*(1-.42f*dodge.tuck), hem=-14-3*std::cos(clothPhase)-2*pace;
         cv.polygon({top(-17,-60),top(3,-53),joint(-8,-26),joint(tip+19,hem-4),
-                    joint(tip,hem),joint(tip+12,-35)},outline);
+                    joint(tip,hem),interpolate(joint(tip,hem),top(-17,-60),.46f)},outline);
         cv.polygon({top(-17,-56),top(-3,-53),joint(-11,-28),joint(tip+18,hem-6),joint(tip+4,hem-4)},lit(c.cloth));
         cv.polygon({top(-16,-55),top(-9,-54),joint(tip+18,hem-6),joint(tip+4,hem-4)},lit(c.shade));
         cv.segment(joint(tip+6,hem-5),joint(tip+20,hem-7),1.6f*scale,lit(c.edge));
@@ -977,8 +1257,9 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         for (int i : {-1,1}) {
             const float open=std::abs(p.bend)*.29f;
             const float step=stride*(raker ? 24.f : shell ? 14.f : 20.f)*i;
-            const float footLift=walk.lift(i)*(raker ? 13.f : 10.f);
-            const float footX=i*(9+open)+step+(i>0 ? p.step : -p.step*.55f);
+            const float footLift=walk.lift(i)*(raker ? 13.f : 10.f)+std::min(1.f,p.air/24)*(i>0 ? 19.f : 5.f)
+                +hurt.kick*(i>0 ? 24.f : 15.f);
+            const float footX=i*(9+open)+step+(i>0 ? p.step : -p.step*.55f)-hurt.kick*fallSide*front*(i>0 ? 23.f : 13.f);
             const float footY=-footLift-std::max(0.f,p.drop-12)*.48f+i*1.5f-1.5f;
             const Vec foot=joint(footX,footY);
             const Vec knee=joint(footX*.72f+6+lean*.12f,-16+p.drop*.30f-footLift*.40f);
@@ -1261,9 +1542,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.rect(lamp.x-3,lamp.y-4,6,8,amber);
         cv.line(lamp+Vec{-3,-5},lamp+Vec{3,-5},cream);
     }
-    const Vec grip=joint(p.hand.x,p.hand.y+lift);
-    const Vec elbowNear=top(18+(p.hand.x-20)*.56f,-45+(p.hand.y+39)*.40f);
-    limb(top(15,-53),elbowNear,grip,(shell || keeper ? 11.f : 8.f)*scale);
+    if (!away) arm();
     if (player || shell || keeper) {
         cv.polygon({top(8,-55),top(13,-63),top(23,-59),top(27,-52),top(18,-45)},outline);
         cv.polygon({top(11,-55),top(14,-60),top(22,-56),top(23,-52),top(18,-48)},lit(c.plate));
@@ -1272,76 +1551,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.facet(top(9,-54),top(17,-49),top(14,-46),lit(c.plate),lit(c.accent),lit(c.shade));
         cv.diamond(top(17,-53),1.5f*scale,lit(c.edge));
     }
-    if (wisp) {
-        const float pulse=.5f+.5f*std::sin(actor.gait*2.7f);
-        const float radius=8+4*pulse+(warning ? 7*actor.windup : 0);
-        cv.disk(grip,radius*scale,radius*.84f*scale,alpha(c.accent,37));
-        cv.disk(grip,radius*.6f*scale,radius*.55f*scale,alpha(c.accent,130),false);
-        cv.diamond(grip,(4+pulse)*scale,c.edge);
-    } else {
-        const float length=(keeper || regent ? 59.f : knight || warden ? 46.f : raker ? 23.f : 41.f)*(1-.42f*dodge.tuck);
-        const Vec tip=joint(p.hand.x+std::cos(p.blade)*length,p.hand.y+lift+std::sin(p.blade)*length);
-        const Vec basePoint=interpolate(grip,tip,.20f);
-        const Vec axis=unit(tip-grip), normal{-axis.y,axis.x};
-        const auto blade=[&](float x,float y) { return tip+(axis*x+normal*y)*scale; };
-        if (raker) {
-            for (float claw : {-1.f,0.f,1.f}) {
-                const Vec knuckle=grip+normal*(claw*3*scale);
-                const Vec hook=tip+normal*(claw*5*scale)+axis*((1-std::abs(claw))*4*scale);
-                cv.polygon({knuckle-normal*2,knuckle+normal*2,hook+normal*2,hook-axis*(4*scale)},outline);
-                cv.segment(knuckle,hook,2.1f*scale,lit(bone));
-            }
-        } else if (bulwark || regent || keeper) {
-            cv.segment(grip-axis*(10*scale),tip,6*scale,outline);
-            cv.segment(grip-axis*(8*scale),tip,2.6f*scale,lit(c.plate));
-            cv.segment(basePoint,basePoint+axis*(5*scale),3.7f*scale,lit(c.accent));
-            if (tideheart) {
-                cv.segment(blade(-10,-8),blade(-10,8),5*scale,outline);
-                cv.segment(blade(-10,-8),blade(-10,8),2.3f*scale,lit(c.plate));
-                for (float tine : {-1.f,0.f,1.f}) {
-                    const float y=tine*8;
-                    const Vec point=blade(6-std::abs(tine)*4,y);
-                    cv.polygon({blade(-14,y-3),point,blade(-14,y+3)},outline);
-                    cv.segment(blade(-12,y),point,1.8f*scale,lit(c.edge));
-                }
-            } else if (drowned) {
-                cv.disk(blade(-3,0),5*scale,5*scale,outline);
-                cv.disk(blade(-3,0),3*scale,3*scale,lit(c.plate),false);
-                for (float side : {-1.f,1.f}) {
-                    cv.polygon({blade(-21,side*12),blade(-14,side*14),blade(-7,side*9),blade(-5,side*3),
-                                blade(-12,side*3),blade(-14,side*9)},outline);
-                    cv.segment(blade(-18,side*11),blade(-13,side*11),2.8f*scale,lit(c.edge));
-                    cv.segment(blade(-13,side*11),blade(-8,side*4),3.3f*scale,lit(c.plate));
-                }
-            } else {
-                const float width=bulwark ? 10.f : 13.f;
-                cv.polygon({blade(-16,-width*.79f),blade(-4,-width),blade(5,-width*.61f),blade(5,width*.58f),
-                            blade(-5,width),blade(-16,width*.71f)},outline);
-                cv.polygon({blade(-13,-width*.62f),blade(-4,-width*.79f),blade(2,-width*.53f),blade(2,width*.48f),
-                            blade(-5,width*.78f),blade(-13,width*.55f)},lit(c.plate));
-                cv.polygon({blade(-12,-width*.51f),blade(-4,-width*.72f),blade(-4,width*.65f),blade(-12,width*.48f)},
-                           lit(c.shade));
-                cv.segment(blade(1,-width*.49f),blade(1,width*.45f),2*scale,lit(c.edge));
-                cv.diamond(blade(-7,0),2.5f*scale,c.accent);
-            }
-        } else {
-            const Vec wide=interpolate(basePoint,tip,.72f);
-            const float width=(princess ? 3.2f : gorgon ? 5.7f : 4.7f)*scale;
-            const Vec end=gorgon ? tip-normal*(6*scale) : tip;
-            cv.segment(grip-axis*(5*scale),basePoint,6*scale,outline);
-            cv.segment(grip-axis*(4*scale),basePoint,3*scale,lit(c.shade));
-            cv.diamond(grip-axis*(6*scale),2.8f*scale,c.accent);
-            cv.polygon({basePoint-normal*(width+2),wide-normal*(width+2),end+axis*(2*scale),
-                        wide+normal*(width+2),basePoint+normal*(width+2)},outline);
-            cv.polygon({basePoint-normal*width,wide-normal*width,end,wide+normal*width,basePoint+normal*width},lit(c.plate));
-            cv.polygon({basePoint,wide,end,wide+normal*width,basePoint+normal*width},lit(c.cloth));
-            cv.segment(basePoint-normal*(width*.7f),end,actor.charged ? 3 : 1.65f*scale,actor.charged ? teal : c.edge);
-            cv.segment(basePoint+axis*(4*scale),wide,1.1f*scale,lit(c.edge));
-            cv.segment(basePoint-normal*(8*scale),basePoint+normal*(8*scale),4.6f*scale,outline);
-            cv.segment(basePoint-normal*(7*scale),basePoint+normal*(7*scale),2.3f*scale,c.accent);
-            if (gore && actor.stainedBlade) cv.segment(wide+normal*2,end,2,alpha(blood,190));
-        }
-    }
+    if (!away) weapon();
     if (player) {
         const float tilt=-.20f+.27f*raised-.19f*rebound;
         const float cTilt=std::cos(tilt), sTilt=std::sin(tilt);
@@ -1388,44 +1598,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const auto indicators=[&]() -> FigureIndicators {
         return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
     };
-    if (!dead && !cv.posing) {
-        // Look back along the path the weapon has just taken.
-        const auto* attack=player ? attackProfile(actor.action) : nullptr;
-        const bool strike=actor.action==Action::Strike;
-        if (attack || strike) {
-            Canvas bare=cv;
-            bare.form=nullptr;
-            const float start=attack ? swingStart(*attack) : -.09f, end=attack ? attack->activeEnd : .09f;
-            const float span=attack && attack->heavy ? .115f : .085f;
-            // There is no trail until the weapon moves, nor once it has come to rest.
-            if (actor.timer<=start || actor.timer-span>=end) return indicators();
-            const float length=wisp ? 40.f : keeper || regent ? 66.f : knight || warden ? 50.f : raker ? 27.f : 46.f;
-            const Color hue=actor.charged ? teal : !player ? threatColor(cv.accessible) : actor.action==Action::Finisher ? amber
-                : heroHue(style);
-            constexpr int samples=25;
-            std::array<Swipe,samples> path;
-            for (int i=0;i<samples;++i) {
-                Fighter then=actor;
-                then.timer=std::clamp(actor.timer-span*i/(samples-1),start,end);
-                const Pose q=pose(then,0,poseStyle);
-                const float back=attack ? attack->advance*(swingGlide(*attack,actor.timer)-swingGlide(*attack,then.timer)) : 0;
-                const float hold=q.drop*(1-collapse)+bounce;
-                const Vec held=joint(q.hand.x,q.hand.y+hold)-actor.aim*back;
-                path[static_cast<std::size_t>(i)]={joint(q.hand.x+std::cos(q.blade)*length,q.hand.y+hold+std::sin(q.blade)*length)-actor.aim*back,held};
-            }
-            if (actor.action==Action::Lunge) {
-                const float since=(actor.timer-attack->impact)/.16f;
-                if (actor.timer>start) thrust(bare,path[samples-1].grip,path[0].tip,hue,1-ease(since));
-            } else if (raker) {
-                // Three claws leave three cuts.
-                for (int claw=0;claw<3;++claw) {
-                    auto cut=path;
-                    for (auto& at : cut) at.tip=interpolate(at.grip,at.tip,1.75f-claw*.52f);
-                    smear(bare,cut.data(),samples,hue,.30f);
-                }
-            } else smear(bare,path.data(),samples,hue,shell || keeper ? .62f : .78f);
-        }
-    }
+    trail(false);
     return indicators();
 }
 
