@@ -102,17 +102,20 @@ void notices(const Canvas& cv, const Battle& battle, const Options& options, int
     }
     if (battle.nextWave>0) plaque(cv,104,344,48,teal,"REINFORCEMENTS APPROACHING",cream,2,"VITALITY AND STAMINA RECOVERED",teal);
     if (lesson>=0) {
-        constexpr std::array<const char*,5> goals{
-            "MOVE TOWARD THE SENTRY","PARRY THE SENTRY","STRIKE WHILE CHARGED","LAND A THREE HIT CHAIN","FINISH THE SENTRY"
+        constexpr std::array<const char*,6> goals{
+            "MOVE TOWARD THE SENTRY","PARRY THE SENTRY","STRIKE WHILE CHARGED","LAND A THREE HIT CHAIN","STRIKE IN EVERY DIRECTION","FINISH THE SENTRY"
         };
-        const std::array<std::string,5> hints{
+        const std::array<std::string,6> hints{
             "USE YOUR MOVEMENT KEYS, ARROWS OR LEFT STICK.",
             "TAP GUARD ("+controlName(options,Binding::Guard)+") JUST BEFORE IMPACT.",
             "USE LIGHT OR HEAVY WHILE RIPOSTE READY IS LIT.",
             "LIGHT, LIGHT, HEAVY. PRESS THE NEXT ATTACK AS EACH HIT LANDS.",
+            "HOLD A DIRECTION AND PRESS LIGHT. HEAVY HAS A STRIKE FOR EACH ONE TOO.",
             "LIGHT ATTACKS ARE QUICK. HEAVY ATTACKS CAN STAGGER."
         };
-        plaque(cv,96,474,54,teal,goals[static_cast<std::size_t>(lesson)],teal,2,hints[static_cast<std::size_t>(lesson)],cream);
+        const bool ways=lesson==4;
+        plaque(cv,96,474,ways ? 88.f : 54.f,teal,goals[static_cast<std::size_t>(lesson)],teal,2,hints[static_cast<std::size_t>(lesson)],cream);
+        if (ways) strikeMarks(cv,{480,133},battle);
     }
 }
 

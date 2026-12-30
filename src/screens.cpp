@@ -154,7 +154,10 @@ void Game::practice(int step, Character character) {
     replay=false;
     Expedition supplies;
     supplies.character=character;
+    // Whoever has to start over keeps the directions already shown.
+    const auto shown=battle && step>3 ? battle->landed : decltype(Battle::landed){};
     battle=std::make_unique<Battle>(1,supplies,options.difficulty);
+    battle->landed=shown;
     battle->flares=0;
     if (step>=3) {
         auto& sentry=battle->enemies.front().body;
@@ -613,8 +616,14 @@ void Game::update(Input input) {
     if (lesson>=0) {
         if (lesson==2 && battle->riposte==0 && !battle->player.charged) lesson=1;
         if (lesson==3 && battle->bestChain>=3) lesson=4;
+        if (lesson==4) {
+            // The sentry stands up to anything until it has met every direction.
+            auto& sentry=battle->enemies.front().body;
+            if (std::all_of(battle->landed.begin()+1,battle->landed.end(),[](bool done) { return done; })) lesson=5;
+            else if (sentry.health>0) sentry.health=sentry.maxHealth;
+        }
         if (battle->aftermath>=.80f) {
-            if (battle->won && lesson==4) setScreen(Screen::Victory);
+            if (battle->won && lesson==5) setScreen(Screen::Victory);
             else practice(lesson==2 ? 1 : lesson,battle->character);
         }
         return;

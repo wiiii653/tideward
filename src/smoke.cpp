@@ -75,6 +75,37 @@ bool verifyController(View& view, Sound& sound) {
     return ok && detached;
 }
 
+// A student who does what each step of the training fight asks for.
+Input practise(Game& game) {
+    const auto& battle=*game.encounter();
+    const auto& sentry=battle.enemies.front().body;
+    const Vec gap=sentry.position-battle.player.position;
+    const auto lean=[&](Toward way) {
+        const std::array<Vec,directions.size()> held{Vec{},Vec{battle.front(),0},Vec{0,-1},Vec{0,1},Vec{-battle.front(),0}};
+        return held[static_cast<std::size_t>(way)];
+    };
+    Input input;
+    if (const auto* strike=attackProfile(battle.player.action,battle.character)) {
+        // The hand stays on its direction until the blow has landed, and then goes on with the chain.
+        if (battle.player.timer<strike->impact) input.move=lean(directionOf(battle.player.action));
+        else if (sentry.maxHealth==100 && battle.bestChain<3 && battle.canLink())
+            game.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
+        return input;
+    }
+    if (sentry.maxHealth!=100 && battle.riposte>0) game.key(Key::Heavy);
+    else if (sentry.action==Action::Windup) input.guard=sentry.windup>=.77f;
+    else if (sentry.maxHealth!=100) input.move=length(gap)>55 ? unit(gap) : Vec{};
+    else if (length(gap)>=68) input.move=unit(gap);
+    else if (battle.stamina<35) return input;
+    else if (battle.bestChain<3) game.key(Key::Light);
+    else {
+        const auto missing=std::find(battle.landed.begin()+1,battle.landed.end(),false);
+        if (missing!=battle.landed.end()) input.move=lean(static_cast<Toward>(missing-battle.landed.begin()));
+        game.key(missing!=battle.landed.end() ? Key::Light : Key::Heavy);
+    }
+    return input;
+}
+
 bool smokeCheckpointRecovery(SDL_Renderer* renderer, View& view, Sound& sound,
                              const std::filesystem::path& directory, const std::filesystem::path& captures) {
     const auto write=[](const std::filesystem::path& path, const char* data) {
@@ -452,22 +483,8 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         if (caster.screen!=Screen::CharacterSelect) return false;
         caster.key(Key::Confirm);
         if (caster.screen!=Screen::Field || caster.encounter()->character!=character) return false;
-        for (int i=0;i<120*15 && caster.screen==Screen::Field;i++) {
-            const auto& battle=*caster.encounter();
-            const auto& enemy=battle.enemies.front().body;
-            const float gap=length(enemy.position-battle.player.position);
-            Input input;
-            if (enemy.maxHealth==100) {
-                if (battle.canLink()) caster.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
-                else if (battle.player.action==Action::Idle && gap<72)
-                    caster.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
-                else if (gap>=72) input.move=unit(enemy.position-battle.player.position);
-            } else if (battle.riposte>0) caster.key(Key::Heavy);
-            else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
-            else if (gap>55) input.move=unit(enemy.position-battle.player.position);
-            caster.update(input);
-        }
-        if (caster.screen!=Screen::Victory || caster.encounter()->bestChain!=3
+        for (int i=0;i<120*20 && caster.screen==Screen::Field;i++) caster.update(practise(caster));
+        if (caster.screen!=Screen::Victory || caster.encounter()->bestChain<3
             || !load(casterPath,saved) || saved.crossings!=0) return false;
     }
     Game game(view,sound,checkpoint);
@@ -551,18 +568,18 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (game.encounter()->player.shieldRaise!=1) return false;
     game.draw();
     if (!frame("raised-shield.bmp")) return false;
-    bool showedRiposte=false, showedCrosscut=false, showedFinisher=false;
-    for (int i=0;i<120*15 && game.screen==Screen::Field;i++) {
+    bool showedRiposte=false, showedCrosscut=false, showedFinisher=false, showedSweep=false;
+    for (int i=0;i<120*20 && game.screen==Screen::Field;i++) {
         const auto& battle=*game.encounter();
-        const auto& enemy=battle.enemies.front().body;
-        Input input;
-        if (enemy.maxHealth==100) {
-            const auto pose=battle.player.action;
-            bool* shown=pose==Action::Crosscut ? &showedCrosscut : pose==Action::Finisher ? &showedFinisher : nullptr;
+        const auto pose=battle.player.action;
+        if (battle.enemies.front().body.maxHealth==100) {
+            bool* shown=pose==Action::Crosscut ? &showedCrosscut : pose==Action::Finisher ? &showedFinisher
+                : pose==Action::Sweep ? &showedSweep : nullptr;
             if (shown && !*shown && battle.player.timer>=attackProfile(pose)->impact) {
                 if (!captures.empty()) {
                     game.draw();
-                    if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : "chain-finisher.bmp")) return false;
+                    if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : pose==Action::Finisher ? "chain-finisher.bmp"
+                               : "training-directions.bmp")) return false;
                     if (pose==Action::Finisher) {
                         Options clean;
                         clean.gore=false;
@@ -572,24 +589,16 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 }
                 *shown=true;
             }
-            const float gap=length(enemy.position-battle.player.position);
-            if (battle.canLink()) game.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
-            else if (battle.player.action==Action::Idle && gap<68) game.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
-            else if (gap>=68) input.move=unit(enemy.position-battle.player.position);
-        } else if (battle.riposte>0) {
-            if (!showedRiposte) {
-                game.draw();
-                if (!frame("riposte.bmp")) return false;
-                showedRiposte=true;
-            }
-            game.key(Key::Heavy);
-        } else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
-        else if (length(enemy.position-battle.player.position)>55) input.move=unit(enemy.position-battle.player.position);
-        game.update(input);
+        } else if (battle.riposte>0 && !showedRiposte) {
+            game.draw();
+            if (!frame("riposte.bmp")) return false;
+            showedRiposte=true;
+        }
+        game.update(practise(game));
     }
-    if (game.screen!=Screen::Victory || !showedRiposte || !showedCrosscut || !showedFinisher
+    if (game.screen!=Screen::Victory || !showedRiposte || !showedCrosscut || !showedFinisher || !showedSweep
         || std::filesystem::exists(checkpoint)
-        || game.encounter()->bestChain!=3) return false;
+        || game.encounter()->bestChain<3) return false;
     game.draw();
     if (!frame("chain.bmp")) return false;
     game.key(Key::Confirm);
