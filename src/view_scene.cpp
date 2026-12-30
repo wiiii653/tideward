@@ -65,6 +65,17 @@ void Scenery::floor(const Canvas& cv, int theme, const std::vector<Light>& light
     }
 }
 
+void Scenery::postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time) {
+    auto& place=places[static_cast<std::size_t>(theme)];
+    while (place.painted<=static_cast<int>(SceneLayer::Near)) prepare(theme);
+    SDL_RenderSetClipRect(renderer,&frame);
+    Canvas through=cv;
+    through.shift=cv.shift+Vec{std::round((frame.x+frame.w*.5f-focus.x)*.5f)*2,std::round((frame.y+frame.h*.5f-focus.y)*.5f)*2};
+    for (const auto which : {SceneLayer::Sky,SceneLayer::Far,SceneLayer::Near}) draw(through,place.layers[static_cast<std::size_t>(which)],0);
+    sceneLife(through,theme,time);
+    SDL_RenderSetClipRect(renderer,nullptr);
+}
+
 void Scenery::front(const Canvas& cv, int theme, float pan) { draw(cv,layer(theme,SceneLayer::Front),-pan*14); }
 
 // The floor is painted as if fully lit, then multiplied down to what the lamps, spells and fires

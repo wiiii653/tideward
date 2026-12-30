@@ -6,7 +6,7 @@ using namespace drawing;
 
 View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r)) {
     SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
-    for (int i=0;i<regionCount;i++) charts[static_cast<std::size_t>(i)]=chartBackdrop(r,i);
+    chartSheet(0);
     while (!scenery->complete(titleTheme)) scenery->prepare(titleTheme);
     const auto canvas=[r](int w,int h) {
         auto* texture=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h);
@@ -28,15 +28,13 @@ View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r))
 }
 
 View::~View() {
-    for (auto* texture : charts) if (texture) SDL_DestroyTexture(texture);
+    for (const auto& sheet : charts) if (sheet.map) SDL_DestroyTexture(sheet.map);
     if (badge) SDL_DestroyTexture(badge);
     for (const auto& surface : {pixel,sharp,coarse})
         for (auto* texture : {surface.canvas,surface.scratch,surface.shape,surface.edge}) if (texture) SDL_DestroyTexture(texture);
 }
 
-bool View::ready() const {
-    return std::all_of(charts.begin(),charts.end(),[](auto* value) { return value != nullptr; });
-}
+bool View::ready() const { return charts[0].map!=nullptr; }
 
 bool View::setIntegerScale(bool enabled) {
     return SDL_RenderSetIntegerScale(renderer,enabled ? SDL_TRUE : SDL_FALSE)==0;

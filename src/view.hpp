@@ -46,7 +46,13 @@ public:
 private:
     SDL_Renderer* renderer;
     std::unique_ptr<drawing::Scenery> scenery;
-    std::array<SDL_Texture*, regionCount> charts{};
+    // Painted when a region is first looked at, with the places where its water can catch the light.
+    struct ChartSheet {
+        SDL_Texture* map = nullptr;
+        std::vector<Vec> water;
+    };
+    std::array<ChartSheet, regionCount> charts{};
+    SDL_Texture* chartSheet(int region);
     // The arena is drawn into one of these and then scaled onto the screen. Each carries the
     // working surfaces its figures need.
     struct Surface {

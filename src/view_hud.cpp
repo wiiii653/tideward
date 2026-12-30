@@ -11,50 +11,6 @@ namespace {
 constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
 constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
 
-using Bits=std::array<unsigned char,8>;
-constexpr Bits heart{0x66,0xff,0xff,0xff,0x7e,0x3c,0x18,0x00}, bolt{0x0c,0x18,0x30,0x7e,0x1c,0x18,0x30,0x20},
-    flame{0x10,0x18,0x3a,0x7e,0xff,0xef,0x66,0x3c}, shield{0xff,0xff,0xff,0xff,0x7e,0x7e,0x3c,0x18};
-
-void icon(const Canvas& cv, Vec p, const Bits& bits, float unit, Color c) {
-    for (int row=0;row<8;++row) for (int col=0;col<8;++col) {
-        if (!(bits[static_cast<std::size_t>(row)] & (128>>col))) continue;
-        cv.rect(p.x+col*unit,p.y+row*unit,unit,unit,row<2 ? blend(c,cream,.5f) : row>4 ? blend(c,ink,.3f) : c);
-    }
-}
-
-// Writing on a gauge: dark where it is full, pale where it has drained.
-void gaugeText(const Canvas& cv, Vec p, std::string_view value, int scale, float edge) {
-    const int split=static_cast<int>(std::round(edge));
-    const SDL_Rect full{0,0,std::max(1,split),height}, spent{split,0,std::max(1,width-split),height};
-    SDL_RenderSetClipRect(cv.r,&full);
-    text(cv,p,value,scale,{12,34,38,255});
-    SDL_RenderSetClipRect(cv.r,&spent);
-    text(cv,p,value,scale,cream);
-    SDL_RenderSetClipRect(cv.r,nullptr);
-}
-
-// Shade gathers in steps toward an edge of the screen.
-void scrim(const Canvas& cv, float edge, float reach, int strength) {
-    constexpr int steps=8;
-    const float h=std::abs(reach)/steps;
-    for (int i=0;i<steps;++i) {
-        const float y=reach>0 ? edge+i*h : edge-(i+1)*h;
-        cv.rect(0,y,width,h,alpha(ink,static_cast<Uint8>(strength*(steps-i)/steps)));
-    }
-}
-
-// A key as it looks on the board, followed by what it does. Returns where the next one starts.
-float keycap(const Canvas& cv, float x, float y, std::string_view key, std::string_view use) {
-    const float w=textWidth(key,1)+10;
-    cv.rect(x,y+2,w,14,alpha(outline,235));
-    cv.rect(x+1,y+1,w-2,12,{52,78,86,255});
-    cv.rect(x+1,y+1,w-2,1,{128,160,164,255});
-    cv.rect(x+1,y+13,w-2,2,{26,42,50,255});
-    text(cv,{x+5,y+4},key,1,cream);
-    label(cv,{x+w+5,y+4},use,1,cream);
-    return x+w+5+textWidth(use,1)+16;
-}
-
 void plaque(const Canvas& cv, float y, float w, float h, Color accent, std::string_view head, Color headHue, int scale, std::string_view line, Color lineHue) {
     panel(cv,480-w/2,y,w,h,accent,214);
     center(cv,480,y+10,head,scale,headHue);
@@ -175,7 +131,7 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
         cv.rect(width-in-b,in+b,b,height-in*2-b*2,tint);
     }
     scrim(cv,0,80,150);
-    scrim(cv,height,boss || showControls ? 72.f : 48.f,150);
+    scrim(cv,height,boss || showControls ? -72.f : -48.f,150);
 
     // The hero: a face, vitality, stamina and whatever is lending a hand.
     const Color own=heroHue(playerStyle(battle.character));
@@ -190,23 +146,23 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     }
     const Color life=faint ? (options.reduceFlashes || std::sin(battle.time*10)>0 ? coral : Color{255,92,84,255}) : teal;
     bar(cv,{94,16},204,wounded,hero.flash>0 ? blend(life,cream,.55f) : life,18);
-    icon(cv,{74,17},heart,2,life);
+    icon(cv,{74,17},heartIcon,2,life);
     const auto vitality=std::to_string(static_cast<int>(std::ceil(hero.health)));
     const auto most="/ "+std::to_string(static_cast<int>(hero.maxHealth));
     const float drained=94+204*std::clamp(wounded,0.f,1.f);
     gaugeText(cv,{100,18},vitality,2,drained);
     gaugeText(cv,{292-textWidth(most,1),22},most,1,drained);
     bar(cv,{94,42},164,battle.stamina/100,amber,10);
-    icon(cv,{74,39},bolt,2,amber);
+    icon(cv,{74,39},boltIcon,2,amber);
     float chip=76;
-    const auto lent=[&](const Bits& bits,const char* name,float left,Color hue) {
+    const auto lent=[&](const Icon& bits,const char* name,float left,Color hue) {
         icon(cv,{chip,59},bits,1,hue);
         label(cv,{chip+12,59},name,1,hue);
         bar(cv,{chip+41,60},38,left,hue,4);
         chip+=94;
     };
-    if (battle.fury>0) lent(flame,"FURY",battle.fury/7,powerColors[2]);
-    if (battle.ward>0) lent(shield,"WARD",battle.ward/14,powerColors[3]);
+    if (battle.fury>0) lent(flameIcon,"FURY",battle.fury/7,powerColors[2]);
+    if (battle.ward>0) lent(shieldIcon,"WARD",battle.ward/14,powerColors[3]);
 
     // Where this is, and what the moment asks for. A large card names the place on arrival.
     constexpr float card=2.8f;
@@ -316,7 +272,7 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     float flare=hints ? x : 16;
     const float line=hints ? floor-20 : floor;
     flare=keycap(cv,flare,line,hints ? std::string(keyName(options,Binding::Flare)) : controlName(options,Binding::Flare),"FLARE")-8;
-    for (int i=0;i<std::max(1,battle.flares);++i) icon(cv,{flare+i*18.f,line},flame,2,battle.flares>0 ? amber : Color{70,88,94,255});
+    for (int i=0;i<std::max(1,battle.flares);++i) icon(cv,{flare+i*18.f,line},flameIcon,2,battle.flares>0 ? amber : Color{70,88,94,255});
     const std::string pause=hints ? "ESC PAUSE" : "ESC / START PAUSE";
     label(cv,{944-textWidth(pause,1),floor+4},pause,1,muted);
     if (hints) {

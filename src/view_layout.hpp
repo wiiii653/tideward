@@ -5,6 +5,8 @@ namespace tideward::layout {
 inline constexpr struct {
     int tabWidth;
     int tabX;
+    int tabY;
+    int tabHeight;
     int buttonX;
     int buttonWidth;
     int crossY;
@@ -14,7 +16,7 @@ inline constexpr struct {
     int gearHeight;
     int fortifyHeight;
     int techniqueY;
-} chart{133, 25, 730, 210, 442, 360, 384, 408, 21, 29, 515};
+} chart{133, 25, 82, 28, 730, 210, 442, 360, 384, 408, 21, 29, 515};
 
 inline constexpr struct {
     int menuY;

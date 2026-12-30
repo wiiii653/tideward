@@ -540,7 +540,7 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::Chart) {
         for (int i=0;i<regionCount;i++) {
-            if (hit(layout::chart.tabX+i*layout::chart.tabWidth,93,layout::chart.tabWidth-6,29)) {
+            if (hit(layout::chart.tabX+i*layout::chart.tabWidth,layout::chart.tabY,layout::chart.tabWidth-6,layout::chart.tabHeight)) {
                 selectRegion(i);
                 sound.play(Event::Select);
                 return;

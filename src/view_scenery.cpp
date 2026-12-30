@@ -11,59 +11,6 @@ std::uint32_t hash(int x, int y) {
 }
 float random(int x, int y) { return static_cast<float>(hash(x, y) & 65535u) / 65535.f; }
 
-float noise(float x, float y) {
-    const int ix = static_cast<int>(std::floor(x)), iy = static_cast<int>(std::floor(y));
-    const auto smooth = [](float t) { return t * t * (3 - 2 * t); };
-    const float a = smooth(x - ix), b = smooth(y - iy);
-    const float top = random(ix, iy) * (1-a) + random(ix+1, iy) * a;
-    const float bottom = random(ix,iy+1) * (1-a) + random(ix+1,iy+1) * a;
-    return top * (1-b) + bottom * b;
-}
-
-float terrain(float x, float y) {
-    return .57f * noise(x, y) + .28f * noise(x*2.2f+32, y*2.1f+32) + .15f * noise(x*5, y*5);
-}
-
-Color chartPixel(int px, int py, int region) {
-    const float x = px * 2.f, y = py * 2.f;
-    const float rough = terrain(x*.011f+6+region*14, y*.013f+8);
-    const float coast = 570 + 36 * std::sin(y*.018f) - 87 * std::sin(y*.042f+.6f)
-        + 85 * std::cos(y*.007f) + (rough-.5f)*201;
-    const float island = std::min(std::hypot((x-625)*.85f,(y-231)*1.12f)-75.f,
-                                  std::hypot((x-479)*.84f,(y-403)*1.25f)-57.f);
-    float distance = std::min(x - coast, island + (rough-.5f)*84);
-    if (region==1) distance=std::min(distance, std::abs(y-300+std::sin(x*.012f)*67)-94);
-    if (region==2) distance=std::min(distance+155, std::abs(y-272+std::sin(x*.016f)*92)-54+(rough-.56f)*90);
-    if (region==3) distance=std::min(distance,(std::abs(y-283)-(92+std::sin(x*.012f)*72))*.8f);
-    constexpr std::array<Color,regionCount> landLow{{{28,61,57,255},{64,43,47,255},{32,49,78,255},{59,72,59,255}}};
-    constexpr std::array<Color,regionCount> landHigh{{{77,98,76,255},{112,77,65,255},{65,97,103,255},{136,126,82,255}}};
-    constexpr std::array<Color,regionCount> seaLow{{{15,37,48,255},{39,31,43,255},{13,27,51,255},{25,44,37,255}}};
-    constexpr std::array<Color,regionCount> seaHigh{{{24,63,69,255},{71,46,54,255},{31,64,87,255},{53,85,58,255}}};
-    if (distance < 0 && x < 722) {
-        const float elevation = .65f * rough + .35f * terrain(x*.021f, y*.028f);
-        Color land = blend(landLow[region],landHigh[region],elevation * 1.15f);
-        if (distance > -5) land = blend(land, moss, .32f);
-        if (std::fmod(elevation*24, 1.f) < .10f) land = blend(land, ink, .36f);
-        return blend(land, cream, random(px,py) * .026f);
-    }
-    Color water = blend(seaLow[region],seaHigh[region],rough);
-    if (std::fmod(y + rough*37, 14.f) < 1.3f) water = blend(water, moss, .13f);
-    if (distance >= 0 && distance < 10) water = blend(water, teal, .17f * (1 - distance/10));
-    return water;
-}
-
-SDL_Texture* chartBackdrop(SDL_Renderer* r, int region) {
-    constexpr int w=width/2, h=height/2;
-    std::vector<Color> pixels(w*h);
-    for (int y=0;y<h;++y) for (int x=0;x<w;++x) pixels[static_cast<std::size_t>(y*w+x)]=chartPixel(x,y,region);
-    auto* texture=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,w,h);
-    if (texture && SDL_UpdateTexture(texture,nullptr,pixels.data(),w*static_cast<int>(sizeof(Color)))<0) {
-        SDL_DestroyTexture(texture);
-        return nullptr;
-    }
-    return texture;
-}
-
 // Light from a small source, in flat steps like the rest of the art.
 static void flare(const Canvas& cv, Vec p, float reach, Color tint, float strength, int steps=4) {
     for (int i=steps;i>0;--i) {

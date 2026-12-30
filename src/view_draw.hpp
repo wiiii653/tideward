@@ -226,9 +226,29 @@ void label(const Canvas& cv, Vec position, std::string_view value, int scale, Co
 void centerLabel(const Canvas& cv, float x, float y, std::string_view value, int scale, Color c);
 void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height = 9);
 void panel(const Canvas& cv, float x, float y, float w, float h, Color accent = moss, Uint8 solid = 236);
+// Text broken over lines. Returns where the next line would go.
+float paragraph(const Canvas& cv, Vec position, std::string_view value, int columns, Color c, int scale = 2, float pitch = 10);
+// Dark where the gauge under it is full, pale past the edge where it has drained.
+void gaugeText(const Canvas& cv, Vec p, std::string_view value, int scale, float edge);
+void plate(const Canvas& cv, float x, float y, float w, float h, Color fill, Color rim);
+void button(const Canvas& cv, float x, float y, float w, std::string_view label, bool active, bool enabled = true);
+// A key as it looks on the board, followed by what it does. Returns where the next one starts.
+float keycap(const Canvas& cv, float x, float y, std::string_view key, std::string_view use);
+// Shade gathers in steps toward an edge of the screen.
+void scrim(const Canvas& cv, float edge, float reach, int strength);
+// Small pictures, a bit for every pixel.
+using Icon = std::array<unsigned char,8>;
+inline constexpr Icon heartIcon{0x66,0xff,0xff,0xff,0x7e,0x3c,0x18,0x00}, boltIcon{0x0c,0x18,0x30,0x7e,0x1c,0x18,0x30,0x20},
+    flameIcon{0x10,0x18,0x3a,0x7e,0xff,0xef,0x66,0x3c}, shieldIcon{0xff,0xff,0xff,0xff,0x7e,0x7e,0x3c,0x18},
+    coinIcon{0x3c,0x7e,0xe7,0xdb,0xdb,0xe7,0x7e,0x3c}, lockIcon{0x3c,0x66,0x66,0xff,0xe7,0xe7,0xff,0x7e},
+    checkIcon{0x00,0x03,0x07,0x0e,0xdc,0xf8,0x70,0x20};
+void icon(const Canvas& cv, Vec p, const Icon& bits, float unit, Color c);
+void landmark(const Canvas& cv, int site, Vec at, bool open, bool lit, float time);
 void keyIcon(const Canvas& cv, Vec p, float scale, Color color);
 void warpstoneIcon(const Canvas& cv, Vec p, float scale);
-SDL_Texture* chartBackdrop(SDL_Renderer* renderer, int region);
+// The chart is painted at the resolution of the art, up to the edge of the panel beside it.
+constexpr int artChartWidth=356;
+std::vector<Color> paintMap(int region);
 void weather(const Canvas& cv, const Battle& battle, bool subdued);
 float lightning(const Battle& battle, bool reduced);
 void lightningBolt(const Canvas& cv, const Battle& battle, float flash);
