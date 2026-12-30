@@ -238,28 +238,34 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
     if (!paused) {
         // The hero as this crossing left them, in a window onto the place.
         constexpr SDL_Rect card{94,148,160,246};
-        constexpr float ground=304, floor=344;
+        constexpr float floor=344;
+        // Someone standing is seen against the sky. Someone lying down is seen from above, on the floor.
+        const float horizon=won ? 304.f : 254.f;
         const int theme=sites[static_cast<std::size_t>(battle.node)].theme;
-        const Vec focus{theme==0 ? 330.f : 480.f,236-ground+card.y+card.h*.5f};
+        const Vec focus{theme==0 ? 330.f : 480.f,236-horizon+card.y+card.h*.5f};
         plate(cv,card.x-4.f,card.y-4.f,card.w+8.f,card.h+8.f,outline,blend(rule,hue,.6f));
         auto* stage=beginStage();
         scenery->postcard(cv,theme,card,focus,battle.time,true);
         for (int i=0;i<5;++i) cv.rect(static_cast<float>(card.x),card.y+card.h-(i+1)*10.f,static_cast<float>(card.w),10,alpha(ink,static_cast<Uint8>(150-i*28)));
-        if (!won) cv.rect(static_cast<float>(card.x),static_cast<float>(card.y),static_cast<float>(card.w),static_cast<float>(card.h),alpha({22,8,18,255},132));
-        else for (int i=0;i<3;++i) cv.disk({174,floor},64-i*17.f,17-i*4.f,alpha(teal,28));
+        if (!won) {
+            cv.rect(static_cast<float>(card.x),static_cast<float>(card.y),static_cast<float>(card.w),static_cast<float>(card.h),alpha({22,8,18,255},132));
+            for (int i=0;i<3;++i) cv.disk({170,floor-12},76-i*12.f,26-i*5.f,alpha(outline,84));
+        } else for (int i=0;i<3;++i) cv.disk({174,floor},64-i*17.f,17-i*4.f,alpha(teal,28));
         mood=sceneMood(theme);
         mood.source=mood.source-focus+Vec{card.x+card.w*.5f,card.y+card.h*.5f};
         Fighter pose;
-        pose.position={won ? 172.f : 196.f,won ? floor : floor-8};
+        // A caster in a tall hat takes up more of the floor, so step back to fit them in.
+        const bool robed=castsSpells(battle.character);
+        pose.position={won ? 172.f : robed ? 229.f : 196.f,won ? floor : floor-8};
         pose.gait=battle.player.gait;
         if (!won) {
             pose.health=0;
             pose.fall=1.6f;
-        } else if (castsSpells(battle.character)) {
+        } else if (robed) {
             pose.action=Action::Heavy;
             pose.timer=attackProfile(pose.action,battle.character)->impact*.74f;
         } else pose.shieldRaise=.55f;
-        figure(cv,pose,playerStyle(battle.character),options.gore,1.30f,false);
+        figure(cv,pose,playerStyle(battle.character),options.gore,!won && robed ? 1.02f : 1.30f,false);
         insetStage(stage,card);
     }
     panel(cv,274,147,412,paused ? 322 : 247,hue);

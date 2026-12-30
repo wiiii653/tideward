@@ -563,6 +563,8 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const float release=attack && actor.timer>=attack->impact
         ? 1-ease((actor.timer-attack->impact)/(attack->recovery-attack->impact)) : 0;
     const float guard=ease(actor.shieldRaise);
+    // The magic goes out with whoever held it.
+    const float spark=actor.health>0 ? 1.f : 1-ease(actor.fall/.55f);
     const float bend=actor.flash*actor.recoil.x*side*29+actor.pace*5-charge*5+release*14;
     const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse-4*fall.bounce)-6*glide.hop};
     const auto at=[&](float x,float y) {
@@ -744,18 +746,18 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         seam(end,focus,6,outline);
         seam(end,focus,3,c.plate);
         const Vec across{-axis.y,axis.x};
-        cv.glow(focus,(17+charge*6)*scale,(20+charge*6)*scale,alpha(c.accent,98));
+        cv.glow(focus,(17+charge*6)*scale,(20+charge*6)*scale,alpha(c.accent,static_cast<Uint8>(98*spark)));
         for (float sign : {-1.f,1.f}) {
             const Vec joint=focus-axis*(6*scale)+across*(9*scale*sign);
             seam(focus-axis*(15*scale),joint,2.8f,c.plate);
             seam(joint,focus+axis*(5*scale)+across*(8*scale*sign),1.6f,c.edge);
         }
         cv.diamond(focus,9*scale,outline);
-        cv.diamond(focus,6.6f*scale,c.accent);
-        cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,cream);
-    } else {
+        cv.diamond(focus,6.6f*scale,blend(lit(c.cloth),c.accent,spark));
+        cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,blend(lit(c.plate),cream,spark));
+    } else if (spark>.04f) {
         focus=hand+(at(14,-10)-at(0,0));
-        const float r=(5+charge*5+release*2)*scale;
+        const float r=(5+charge*5+release*2)*scale*spark;
         cv.glow(focus,r*2.5f,r*2.7f,alpha(flameAccent,130));
         const float sway=std::sin(actor.gait*1.7f);
         lick(cv,focus+Vec{-r*.5f,r*.5f},r*1.9f,r*.55f,-sway*r*.7f,.8f);
