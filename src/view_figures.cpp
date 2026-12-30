@@ -1192,9 +1192,9 @@ static Color ring(const Canvas& cv, const Fighter& actor, int style) {
     }
     if (actor.action==Action::Windup) {
         const float charge=ease(actor.windup), beat=cv.reduceFlashes ? 1.f : .82f+.18f*std::sin(actor.timer*31);
-        return alpha(hazardColor(TerrainHazard::None,cv.accessible),static_cast<Uint8>((92+163*charge)*beat));
+        return alpha(threatColor(cv.accessible),static_cast<Uint8>((92+163*charge)*beat));
     }
-    if (actor.action==Action::Breathe || airborne(actor.action)) return alpha(hazardColor(TerrainHazard::None,cv.accessible),190);
+    if (actor.action==Action::Breathe || airborne(actor.action)) return alpha(threatColor(cv.accessible),190);
     return {0,0,0,0};
 }
 

@@ -128,28 +128,38 @@ struct Canvas {
         }
     }
 
-    // A single interpolated triangle fan keeps soft local lights inexpensive.
+    // Light in flat steps, brightest in the middle, like the rest of the art.
     void glow(Vec center, float rx, float ry, Color tint) const {
-        constexpr int edges=20;
-        static const auto circle=[] {
-            std::array<Vec,edges> points{};
-            for (int i=0;i<edges;++i) {
-                const float a=2*pi*i/edges;
-                points[i]={std::cos(a),std::sin(a)};
+        constexpr std::array<float,4> reach{1,.74f,.49f,.26f}, weight{.17f,.21f,.26f,.34f};
+        for (std::size_t i=0;i<reach.size();++i)
+            disk(center,rx*reach[i],ry*reach[i],alpha(tint,static_cast<Uint8>(tint.a*weight[i])));
+    }
+
+    // Paints an area one art pixel at a time. Pick says which color belongs at a point, or a negative
+    // number for none, and runs of one color are drawn together. Patterns can follow the pixel grid.
+    template <std::size_t N, typename Pick>
+    void area(Vec low, Vec high, const std::array<Color,N>& colors, Pick pick) const {
+        const float g=grid();
+        const auto cell=[g](float v) { return static_cast<int>(std::floor(v/g)); };
+        const int left=std::max(cell(low.x+shift.x),0), right=std::min(cell(high.x+shift.x),cell(width));
+        const int top=std::max(cell(low.y+shift.y),0), bottom=std::min(cell(high.y+shift.y),cell(height));
+        std::array<std::vector<SDL_FRect>,N> runs;
+        for (int y=top;y<=bottom;++y) {
+            int held=-1, start=left;
+            for (int x=left;x<=right+1;++x) {
+                const int next=x>right ? -1 : pick(Vec{(x+.5f)*g-shift.x,(y+.5f)*g-shift.y},x,y);
+                if (next==held) continue;
+                if (held>=0) runs[static_cast<std::size_t>(held)].push_back({start*g,y*g,(x-start)*g,g});
+                held=next;
+                start=x;
             }
-            return points;
-        }();
-        center+=shift;
-        tint=paint(tint);
-        std::array<SDL_Vertex,edges+1> vertices{};
-        vertices[0]={{center.x,center.y},tint,{}};
-        std::array<int,edges*3> indices{};
-        for (int i=0;i<edges;++i) {
-            vertices[1+i]={{center.x+circle[i].x*rx,center.y+circle[i].y*ry},alpha(tint,0),{}};
-            indices[3*i+1]=1+i;
-            indices[3*i+2]=1+(i+1)%edges;
         }
-        SDL_RenderGeometry(r,nullptr,vertices.data(),edges+1,indices.data(),indices.size());
+        for (std::size_t i=0;i<N;++i) {
+            if (runs[i].empty()) continue;
+            const Color c=paint(colors[i]);
+            SDL_SetRenderDrawColor(r,c.r,c.g,c.b,c.a);
+            SDL_RenderFillRectsF(r,runs[i].data(),static_cast<int>(runs[i].size()));
+        }
     }
 
     void diamond(Vec center, float size, Color c) const {
@@ -179,6 +189,11 @@ inline Color hazardColor(TerrainHazard kind, bool accessible) {
     constexpr std::array contrast{Color{255,175,226,255},Color{169,205,255,255},Color{255,207,129,255},
         Color{255,240,136,255},Color{204,178,255,255},Color{132,241,249,255}};
     return (accessible ? contrast : standard)[static_cast<std::size_t>(kind)];
+}
+
+// The color of a body about to strike.
+inline Color threatColor(bool accessible) {
+    return accessible ? hazardColor(TerrainHazard::None,true) : Color{255,76,58,255};
 }
 
 inline Vec interpolate(Vec a, Vec b, float t) { return a + (b-a)*t; }
@@ -229,6 +244,7 @@ void fireLane(const Canvas& cv, const Surge& fire);
 void gazeLane(const Canvas& cv, const Surge& surge);
 void currentLane(const Canvas& cv, const Surge& surge);
 void surgeRing(const Canvas& cv, const Surge& surge);
+void diveRing(const Canvas& cv, const Fighter& drake);
 void spell(const Canvas& cv, const Battle& battle);
 void stains(const Canvas& cv, const Battle& battle);
 void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued);

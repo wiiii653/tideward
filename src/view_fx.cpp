@@ -139,43 +139,68 @@ void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spr
     }
 }
 
+namespace {
+
+// Every warning is built from the same parts, so one glance is enough: a dark edge to lift it off
+// any floor, a hot rim where it is safe to stand outside, and a fill that grows until the blow lands.
+enum Zone { Edge, Rim, Front, Swept, Hatch, Calm, ZoneCount };
+
+std::array<Color,ZoneCount> zoneColors(Color hue, float charge, bool live, bool accessible) {
+    const float heat=live ? 1.f : charge;
+    return {alpha(ink,230),
+            blend(hue,{255,250,224,255},live ? .85f : .14f+.62f*heat*heat*heat),
+            alpha(blend(hue,{255,250,224,255},.55f),static_cast<Uint8>(170+70*heat)),
+            alpha(hue,static_cast<Uint8>((live ? 170 : 74+66*heat)*(accessible ? 1.15f : 1.f))),
+            alpha(hue,static_cast<Uint8>(accessible ? 84 : 62)),
+            alpha(blend(hue,ink,.45f),static_cast<Uint8>(accessible ? 74 : 54))};
+}
+
+float across(Vec d, Vec axis) { return d.y*axis.x-d.x*axis.y; }
+float along(Vec d, Vec axis) { return d.x*axis.x+d.y*axis.y; }
+bool stripe(int value, int period, int width) { return ((value%period)+period)%period<width; }
+
+// Arrowheads running down a lane, pointing the way the danger will travel.
+bool chevron(float x, float y, float time, float speed, float period, float width) {
+    const float phase=(x+std::abs(y)*.9f-time*speed)/period;
+    return phase-std::floor(phase)<width;
+}
+
+} // namespace
+
 void warningArc(const Canvas& cv, const Fighter& actor) {
     if (actor.action!=Action::Windup || actor.health<=0) return;
-    const float half=std::acos(actor.warningCone), reach=actor.warningReach;
-    const float charge=ease(actor.windup);
-    const Color warning=hazardColor(TerrainHazard::None,cv.accessible);
-    const Color hot=blend(warning,cv.accessible ? cream : Color{255,226,153,255},charge);
-    const Vec origin=actor.position, side{-actor.aim.y,actor.aim.x};
-    const auto radial=[&](float a) { return actor.aim*std::cos(a)+side*std::sin(a); };
-    const float sweep=reach*(.16f+.84f*charge);
-    markerSparks(cv,origin+actor.aim*(reach-8),actor.timer,hot,9,10+12*charge);
-    Vec prior=radial(-half);
-    for (int i=1;i<=24;++i) {
-        const Vec dir=radial(half*(i/12.f-1));
-        const Vec left=origin+prior*reach, right=origin+dir*reach;
-        cv.facet(origin,left,right,alpha(warning,11),alpha(warning,65),alpha(warning,65));
-        cv.segment(left,right,4,alpha(ink,204));
-        cv.segment(left,right,cv.accessible ? 2.8f : 1.8f,hot);
-        cv.polygon({origin+prior*(sweep-5),origin+prior*sweep,origin+dir*sweep,origin+dir*(sweep-5)},
-                   alpha(hot,static_cast<Uint8>(82+102*charge)));
-        if (i%4==0 && i<24) cv.segment(right,origin+dir*(reach-(i==12 ? 10 : 5)),2,hot);
-        prior=dir;
-    }
-    for (float a : {-half,half}) cv.segment(origin,origin+radial(a)*reach,1.7f,warning);
+    const float half=std::acos(actor.warningCone), reach=actor.warningReach, charge=ease(actor.windup);
+    const float line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
+    const Color hue=threatColor(cv.accessible);
+    const Vec origin=actor.position, room{reach+6,reach+6};
+    const float sweep=16+(reach-16)*charge;
+    const int scroll=static_cast<int>(actor.timer*26);
+    cv.area(origin-room,origin+room,zoneColors(hue,charge,false,cv.accessible),[&](Vec p,int x,int y) {
+        const Vec d=p-origin;
+        const float r=length(d);
+        if (r>reach+line || r<12) return -1;
+        const float gap=(std::abs(std::atan2(across(d,actor.aim),along(d,actor.aim)))-half)*r;
+        if (gap>line) return -1;
+        if (gap>0 || r>reach) return static_cast<int>(Edge);
+        if (r>reach-line*1.5f || gap>-line) return static_cast<int>(Rim);
+        if (r<=sweep) return static_cast<int>(r>sweep-line*2 ? Front : Swept);
+        return static_cast<int>(stripe(x+y+scroll,6,2) ? Hatch : Calm);
+    });
 }
 
 void attackCrest(const Canvas& cv, Vec p, float progress) {
     p.y=std::max(108.f,p.y);
-    const Color rim=blend(coral,cream,ease(progress));
-    cv.diamond(p,14,alpha(coral,46));
-    cv.diamond(p,11,rim);
-    cv.diamond(p,9,ink);
-    cv.polygon({p+Vec{-2,-6},p+Vec{2,-6},p+Vec{1,2},p+Vec{-1,2}},cream);
-    cv.diamond(p+Vec{0,5},1.6f,rim);
-    for (float side : {-1.f,1.f}) {
-        const Vec tip=p+Vec{side*(11+7*(1-progress)),0};
-        cv.facet(tip,tip+Vec{side*5,-3},tip+Vec{side*5,3},cream,alpha(coral,50),alpha(coral,50));
-    }
+    const float charge=ease(progress);
+    // The mark jumps as the wind-up starts and burns white just before the blow.
+    const float pop=1+.5f*std::max(0.f,1-progress/.14f);
+    const bool last=progress>.78f;
+    const Color hue=threatColor(cv.accessible);
+    const Color body=last ? Color{255,246,214,255} : blend(hue,fireGold,charge*.7f), mark=last ? Color{150,24,28,255} : cream;
+    cv.diamond(p,17*pop,alpha(ink,235));
+    cv.diamond(p,14*pop,body);
+    cv.diamond(p,10.5f*pop,last ? cream : blend(hue,ink,.42f));
+    cv.rect(p.x-2,p.y-7*pop,4,8*pop,mark);
+    cv.rect(p.x-2,p.y+3*pop,4,4,mark);
 }
 
 void fireReflection(const Canvas& cv, const Surge& surge) {
@@ -211,158 +236,192 @@ void fireReflection(const Canvas& cv, const Surge& surge) {
     }
 }
 
+// Beams share one lane: chevrons run down it while it charges and it floods with light when live.
+static void beamLane(const Canvas& cv, const Surge& beam, Color hue) {
+    const bool live=beam.age>=beam.warning();
+    const float charge=ease(beam.age/beam.warning()), radius=beam.radius;
+    const float line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
+    const float fill=radius*(.10f+.90f*charge);
+    Vec low=beam.position, high=beam.position;
+    for (const Vec p : {beam.position+beam.aim*1100}) {
+        low={std::min(low.x,p.x),std::min(low.y,p.y)};
+        high={std::max(high.x,p.x),std::max(high.y,p.y)};
+    }
+    const Vec room{radius+6,radius+6};
+    cv.area(low-room,high+room,zoneColors(hue,charge,live,cv.accessible),[&](Vec p,int,int) {
+        const Vec d=p-beam.position;
+        const float x=along(d,beam.aim), y=across(d,beam.aim), side=std::abs(y);
+        if (x<0 || x>1100 || side>radius+line) return -1;
+        if (side>radius) return static_cast<int>(Edge);
+        if (side>radius-line*1.5f) return static_cast<int>(Rim);
+        if (live) return static_cast<int>(side<radius*.3f ? Front : Swept);
+        // The two banks close in from the rim, so the safe edge is never in doubt.
+        if (side>radius-fill*.5f) return static_cast<int>(Swept);
+        return static_cast<int>(chevron(x,y,beam.age,190,46,.26f) ? Front : chevron(x,y,beam.age,190,46,.5f) ? Hatch : Calm);
+    });
+}
+
 void fireLane(const Canvas& cv, const Surge& fire) {
-    const bool lit=fire.age>=fire.warning();
-    const float warning=std::min(fire.age/fire.warning(),1.f);
-    const Vec side{-fire.aim.y,fire.aim.x};
-    const auto at=[&](float x,float y) { return fire.position+fire.aim*x+side*y; };
-    const float radius=fire.radius;
-    const Color marking=hazardColor(TerrainHazard::Fire,cv.accessible);
-    cv.polygon({at(0,-radius),at(1100,-radius),at(1100,radius),at(0,radius)},alpha(fireRed,lit ? 72 : 40));
-    for (float edge : {-radius,radius}) {
-        cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(1100,edge),lit || cv.accessible ? 3.f : 2.f,
-                   lit ? (cv.accessible ? cream : fireCore) : marking);
-    }
-    markerSparks(cv,at(80,0),fire.age,marking,radius*.7f,25);
-    if (lit) return;
-    const float charge=ease(warning);
-    for (float x=8+std::fmod(fire.age*95,56.f);x<1080;x+=56) {
-        for (float sign : {-1.f,1.f}) {
-            const float edge=sign*(radius-2);
-            cv.facet(at(x,edge),at(x+24,edge),at(x+12,edge*(.68f-.36f*charge)),
-                     alpha(fireRed,50),fireGold,alpha(fireCore,184));
-        }
-        cv.facet(at(x+7,-2),at(x+20,0),at(x+7,2),alpha(coral,55),fireCore,alpha(coral,55));
-    }
+    beamLane(cv,fire,cv.accessible ? hazardColor(TerrainHazard::Fire,true) : Color{255,104,40,255});
+    markerSparks(cv,fire.position+fire.aim*80,fire.age,fireGold,fire.radius*.7f,25);
 }
 
 void gazeLane(const Canvas& cv, const Surge& surge) {
     const Color jade=hazardColor(TerrainHazard::Gaze,cv.accessible);
-    const Color gold=cv.accessible ? cream : Color{248,234,157,255};
+    const Color gold=cv.accessible ? cream : Color{248,244,177,255};
+    beamLane(cv,surge,jade);
     const bool live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning());
     const Vec side{-surge.aim.y,surge.aim.x};
     const auto at=[&](float x,float y) { return surge.position+surge.aim*x+side*y; };
-    const float r=surge.radius;
-    cv.polygon({at(0,-r),at(1100,-r),at(1100,r),at(0,r)},alpha(jade,live ? 94 : 39));
-    for (float edge : {-r,r}) {
-        cv.segment(at(0,edge),at(1100,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(1100,edge),live || cv.accessible ? 3.f : 2.f,live ? gold : jade);
-        cv.line(at(0,edge*.90f),at(1100,edge*.90f),alpha(gold,122));
-    }
-    markerSparks(cv,at(80,0),surge.age,jade,r*.7f,22);
     if (live) {
-        cv.segment(at(0,0),at(1100,0),12,alpha(jade,161));
-        cv.segment(at(0,0),at(1100,0),3,gold);
+        const float fade=1-ease((surge.age-surge.warning())/Surge::afterglow);
+        cv.segment(at(0,0),at(1100,0),surge.radius*.9f*fade,alpha(gold,static_cast<Uint8>(235*fade)));
     }
     // The eyelids open along the beam as the gaze charges.
-    for (float x=68;x<1080;x+=102) {
-        const float h=4+charge*11;
-        for (float sign : {-1.f,1.f}) {
-            const Vec lid=at(x,sign*h);
-            cv.facet(at(x-24,0),lid,at(x+24,0),alpha(jade,91),alpha(ink,222),alpha(jade,91));
-            cv.segment(at(x-24,0),lid,1.8f,jade);
-            cv.segment(lid,at(x+24,0),1.8f,jade);
-        }
-        cv.polygon({at(x,-h*.83f),at(x+3,0),at(x,h*.83f),at(x-3,0)},gold);
+    for (float x=84;x<1080;x+=128) {
+        const float h=3+charge*13;
+        cv.polygon({at(x-27,0),at(x-9,-h-2),at(x+9,-h-2),at(x+27,0),at(x+9,h+2),at(x-9,h+2)},ink);
+        cv.polygon({at(x-23,0),at(x-8,-h),at(x+8,-h),at(x+23,0),at(x+8,h),at(x-8,h)},jade);
+        cv.polygon({at(x-7,-h*.8f),at(x+7,-h*.8f),at(x+7,h*.8f),at(x-7,h*.8f)},gold);
+        cv.segment(at(x,-h),at(x,h),4,ink);
     }
 }
 
 void currentLane(const Canvas& cv, const Surge& surge) {
     const bool live=surge.age>=surge.warning();
-    const float charge=ease(surge.age/surge.warning()), r=surge.radius;
-    const Color marking=hazardColor(TerrainHazard::Current,cv.accessible);
-    const Color crest=blend(marking,cream,charge*.8f);
-    const auto at=[&](float along,float across) {
-        return surge.vertical ? Vec{surge.position.x+across,247+along} : Vec{106+along,surge.position.y+across};
-    };
-    const float span=surge.vertical ? 197.f : 748.f;
-    cv.polygon({at(0,-r),at(span,-r),at(span,r),at(0,r)},alpha(teal,live ? 89 : 39));
-    for (float sign : {-1.f,1.f}) {
-        const float edge=sign*r;
-        cv.segment(at(0,edge),at(span,edge),5,alpha(ink,218));
-        cv.segment(at(0,edge),at(span,edge),live || cv.accessible ? 3.f : 2.f,live ? cream : marking);
-        cv.line(at(0,edge*(.23f+.77f*charge)),at(span,edge*(.23f+.77f*charge)),alpha(cream,162));
+    const float charge=ease(surge.age/surge.warning()), radius=surge.radius;
+    const float line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
+    const Color hue=cv.accessible ? hazardColor(TerrainHazard::Current,true) : Color{66,206,232,255};
+    const Vec low=surge.vertical ? Vec{surge.position.x-radius,247} : Vec{106,surge.position.y-radius};
+    const Vec high=surge.vertical ? Vec{surge.position.x+radius,444} : Vec{854,surge.position.y+radius};
+    const Vec room{line+2,line+2};
+    const float speed=live ? 520.f : 90+110*charge;
+    cv.area(low-room,high+room,zoneColors(hue,charge,live,cv.accessible),[&](Vec p,int,int) {
+        const float out=std::max({low.x-p.x,p.x-high.x,low.y-p.y,p.y-high.y});
+        if (out>line) return -1;
+        if (out>0) return static_cast<int>(Edge);
+        if (out>-line*1.5f) return static_cast<int>(Rim);
+        const float x=surge.vertical ? p.y-low.y : p.x-low.x;
+        const float y=surge.vertical ? p.x-surge.position.x : p.y-surge.position.y;
+        // Chop drifts over the crests so the lane reads as moving water, not as paint.
+        const float bend=y+5*std::sin(x*.06f+surge.age*5);
+        const float side=std::abs(y);
+        if (!live && side>radius*(1-.5f*charge)) return static_cast<int>(Swept);
+        const float reach=live ? .42f : .24f;
+        return static_cast<int>(chevron(x,bend,surge.age,speed,44,reach) ? Front : chevron(x,bend,surge.age,speed,44,reach+.24f) ? Swept : live ? Swept : Calm);
+    });
+}
+
+// Water stands up out of the floor in columns that fall back as they spread.
+static void floodBurst(const Canvas& cv, Vec center, float r, float burst, Color hue) {
+    const float height=std::sin(pi*std::min(1.f,burst*1.15f));
+    for (int i=0;i<15;++i) {
+        const float a=i*2*pi/15+random(i,811)*.3f, out=r*(.18f+.74f*random(i,812))*(.55f+.55f*burst);
+        const Vec base=center+Vec{std::cos(a)*out,std::sin(a)*out*.8f};
+        const float h=height*(34+46*random(i,813)), w=5+4*random(i,814);
+        cv.polygon({base+Vec{-w,2},base+Vec{-w*.5f,-h*.7f},base+Vec{0,-h},base+Vec{w*.5f,-h*.7f},base+Vec{w,2}},alpha(blend(hue,ink,.15f),210));
+        cv.polygon({base+Vec{-w*.5f,1},base+Vec{-w*.3f,-h*.66f},base+Vec{0,-h*.9f},base+Vec{w*.1f,1}},alpha({224,252,250,255},230));
+        const float fly=20+34*burst;
+        cv.rect(base.x+std::cos(a)*fly*.4f,base.y-h-6+20*burst,4,4,alpha(cream,static_cast<Uint8>(230*(1-burst))));
     }
-    markerSparks(cv,at(span*.5f,0),surge.age,crest,r*.8f,22);
-    cv.line(at(0,-r),at(0,r),crest);
-    cv.line(at(span,-r),at(span,r),crest);
-    // Crests travel along the current while the outer banks stay fixed.
-    for (float x=std::fmod(surge.age*72,44.f);x+17<span;x+=44) {
-        for (float side : {-1.f,1.f}) {
-            const float y=side*r*.50f;
-            cv.facet(at(x,y-7),at(x+17,y),at(x+8,y+1),alpha(teal,61),crest,alpha(teal,149));
-            cv.line(at(x+17,y),at(x+3,y+6),alpha(crest,195));
-        }
+}
+
+// White heat, then flame, then smoke, each ring breaking up as it cools.
+static void blast(const Canvas& cv, Vec center, float r, float burst) {
+    const std::array<Color,4> hues{Color{255,250,224,255},fireCore,fireGold,fireRed};
+    const float grow=std::min(1.f,burst*3.2f);
+    for (int i=0;i<16;++i) {
+        const float a=i*2*pi/16+random(i,831)*.4f, out=r*(.25f+.62f*random(i,832))*(.4f+.6f*grow);
+        const float size=(11+13*random(i,833))*(1-burst*.72f)*(.5f+.5f*grow);
+        const Vec p=center+Vec{std::cos(a)*out,std::sin(a)*out*.8f-34*burst*random(i,834)-6};
+        const int cool=std::min(3,static_cast<int>(burst*4.6f+random(i,835)*1.1f));
+        const auto fade=static_cast<Uint8>(245*(1-ease((burst-.45f)/.55f)));
+        cv.disk(p,size+3,size*.86f+3,alpha({72,26,26,255},static_cast<Uint8>(fade*.7f)));
+        cv.disk(p,size,size*.86f,alpha(hues[static_cast<std::size_t>(cool)],fade));
+        cv.disk(p+Vec{0,size*.22f},size*.5f,size*.42f,alpha(hues[static_cast<std::size_t>(std::max(0,cool-1))],fade));
+    }
+    for (int i=0;i<12;++i) {
+        const float a=i*2*pi/12+random(i,841), speed=r*(1.1f+1.1f*random(i,842));
+        const Vec p=center+Vec{std::cos(a)*speed*burst,std::sin(a)*speed*burst*.7f-90*burst*(1-burst)};
+        cv.rect(p.x,p.y,4,4,alpha(burst<.4f ? fireCore : fireGold,static_cast<Uint8>(255*(1-burst))));
     }
 }
 
 void surgeRing(const Canvas& cv, const Surge& surge) {
-    const bool cinders=surge.kind==TerrainHazard::Cinders;
-    const bool live=surge.age>=surge.warning();
-    const float progress=ease(surge.age/surge.warning());
-    const float burst=ease((surge.age-surge.warning())/Surge::afterglow);
-    const float r=surge.radius;
-    const Color hue=hazardColor(surge.kind,cv.accessible);
-    const Color rim=blend(hue,cream,.72f*progress);
-    const Vec center=surge.position;
-    cv.disk(center,r,r,alpha(hue,live ? 67 : 28));
-    markerSparks(cv,center,surge.age*2,hue,r*.4f,14+progress*15);
-    cv.disk(center,r+1,r+1,alpha(ink,209),false);
-    cv.disk(center,r,r,live ? cream : rim,false);
-    cv.disk(center,r-1,r-1,live ? rim : hue,false);
-    cv.disk(center,r-3,r-3,alpha(hue,148),false);
-    if (!cinders) {
-        const float echo=r*(.52f+.42f*progress);
-        cv.disk(center,echo,echo,alpha(hue,86),false);
+    const bool cinders=surge.kind==TerrainHazard::Cinders, live=surge.age>=surge.warning();
+    const float charge=ease(surge.age/surge.warning());
+    const float burst=std::clamp((surge.age-surge.warning())/Surge::afterglow,0.f,1.f);
+    const float r=surge.radius, line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
+    const Color hue=cv.accessible ? hazardColor(surge.kind,true) : cinders ? Color{255,122,40,255} : Color{74,190,240,255};
+    const Vec center=surge.position, room{r+6,r+6};
+    const float sweep=r*(.10f+.90f*charge);
+    auto colors=zoneColors(hue,charge,live,cv.accessible);
+    if (cinders) {
+        // Scorched ground under the ring keeps it legible on a floor that already burns.
+        colors[Calm]=alpha({22,8,12,255},168);
+        colors[Hatch]=alpha({120,34,18,255},170);
     }
-    const float sweep=r*(live ? 1-.67f*burst : .12f+.88f*progress);
-    cv.disk(center,sweep,sweep,alpha(rim,static_cast<Uint8>(190-130*burst)),false);
-    for (int i=0;i<8;++i) {
-        const float a=i*pi/4;
-        const Vec dir{std::cos(a),std::sin(a)}, side{-dir.y,dir.x};
-        const Vec tip=center+dir*(r-8);
-        if (cinders) cv.facet(tip,center+dir*(r-1)+side*3,center+dir*(r-1)-side*3,cream,hue,alpha(hue,75));
-        else cv.segment(center+dir*(r-4)-side*4,center+dir*(r-4)+side*4,1.5f,rim);
+    if (live) for (auto& c : colors) c.a=static_cast<Uint8>(c.a*(1-burst*burst));
+    const float spin=surge.age*(cinders ? .9f : 2.6f);
+    cv.area(center-room,center+room,colors,[&](Vec p,int,int) {
+        const Vec d=p-center;
+        const float q=length(d);
+        if (q>r+line) return -1;
+        if (q>r) return static_cast<int>(Edge);
+        const float turn=(std::atan2(d.y,d.x)+spin)/(2*pi)+2;
+        // Notches in the rim turn faster the closer it comes.
+        const float notch=turn*8-std::floor(turn*8);
+        if (q>r-line*2) return static_cast<int>(q>r-line || notch<.5f+.5f*charge ? Rim : Hatch);
+        if (q<=sweep) return static_cast<int>(q>sweep-line*1.6f ? Front : Swept);
+        const float arm=turn*3+q/r*(cinders ? 0.f : 1.1f);
+        return static_cast<int>(arm-std::floor(arm)<.22f ? Hatch : Calm);
+    });
+    if (live) {
+        if (cinders) blast(cv,center,r,burst);
+        else floodBurst(cv,center,r,burst,hue);
+        return;
     }
     if (cinders) {
-        if (!live) {
-            const Vec head=center+Vec{20,-80}*(1-progress);
-            const Vec tail=head+Vec{11,-33}*(.45f+.55f*progress);
-            cv.facet(tail,head+Vec{-5,1},head+Vec{5,0},alpha(coral,0),fireGold,fireRed);
-            cv.facet(interpolate(tail,head,.36f),head+Vec{-2,1},head+Vec{2,2},alpha(fireGold,72),cream,fireCore);
-            cv.diamond(head,3.8f,fireCore);
+        // The cinder itself comes down on a slant and arrives with the last of the fill.
+        const float height=1-charge;
+        const Vec head=center+Vec{96,-330}*height;
+        for (int i=9;i>0;--i) {
+            const float t=i/9.f, size=11*(1-t)+3;
+            const Vec p=head+Vec{30,-103}*(t*(.25f+.75f*height));
+            cv.disk(p,size,size,alpha(t<.34f ? fireCore : t<.67f ? fireGold : fireRed,static_cast<Uint8>(235*(1-t)+20)));
         }
-        for (int i=0;i<7;++i) {
-            const float a=i*2*pi/7+.32f;
-            const Vec dir{std::cos(a),std::sin(a)};
-            const Vec target=center+dir*(r*(live ? .16f+.64f*burst : .49f-.27f*progress));
-            const Vec ember=target+Vec{8,-27}*(1-progress);
-            cv.facet(ember+Vec{-2,1},ember+Vec{2,1},ember+Vec{6,-14},hue,cream,alpha(coral,8));
-            cv.diamond(ember,2+progress,fireCore);
-        }
+        cv.diamond(head,11,{60,20,22,255});
+        cv.diamond(head+Vec{-2,2},7,fireCore);
     } else {
-        for (int i=0;i<3;++i) {
-            Vec previous=center;
-            for (int j=0;j<=10;++j) {
-                const float t=j/10.f, a=i*(2*pi/3)+progress*1.6f+t*1.8f;
-                const Vec end=center+Vec{std::cos(a),std::sin(a)}*(r*(.16f+.53f*t));
-                if (j>0) cv.segment(previous,end,1+2*t,alpha(rim,static_cast<Uint8>(60+140*t)));
-                previous=end;
-            }
-        }
-        if (live) {
-            const float height=std::sin(pi*burst);
-            for (int i=0;i<9;++i) {
-                const Vec dir{std::cos(i*2*pi/9),std::sin(i*2*pi/9)};
-                const Vec base=center+dir*r*(.30f+burst*.42f);
-                const Vec tip=base+dir*(10*height)+Vec{0,-height*(16+14*random(i,813))};
-                cv.facet(base+Vec{-4,0},base+Vec{4,0},tip,alpha(hue,25),alpha(hue,97),alpha(cream,219));
-                cv.diamond(tip+Vec{0,-3}*height,2*height,rim);
-            }
+        for (int i=0;i<6;++i) {
+            const float life=surge.age*1.6f+random(i,821), up=life-std::floor(life);
+            const Vec p=center+Vec{(random(i,822)-.5f)*r*1.3f,(random(i,823)-.5f)*r*1.1f-up*22*charge};
+            cv.ring(p,2+3*up,2+3*up,2,alpha({214,250,255,255},static_cast<Uint8>(210*(1-up)*charge)));
         }
     }
+}
+
+// Where the Drake will land: open while it hunts for a spot, filling once it commits.
+void diveRing(const Canvas& cv, const Fighter& drake) {
+    const bool locked=drake.action==Action::Dive;
+    const float r=DrakeDive::radius, line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
+    const float charge=locked ? ease(drake.timer/DrakeDive::warning) : 0;
+    const Color hue=threatColor(cv.accessible);
+    const Vec center=drake.position, room{r+6,r+6};
+    const float sweep=locked ? r*(.12f+.88f*charge) : 0;
+    cv.area(center-room,center+room,zoneColors(hue,locked ? charge : .2f,false,cv.accessible),[&](Vec p,int x,int y) {
+        const Vec d=p-center;
+        const float q=length(d);
+        if (q>r+line) return -1;
+        if (q>r) return static_cast<int>(Edge);
+        const float turn=std::atan2(d.y,d.x)/(2*pi)+2+drake.timer*.35f, dash=turn*10-std::floor(turn*10);
+        if (q>r-line*2) return static_cast<int>(locked || dash<.6f ? Rim : Hatch);
+        if (q<=sweep) return static_cast<int>(q>sweep-line*1.6f ? Front : Swept);
+        // A cross-hair marks the center until the dive is committed.
+        if (!locked && std::min(std::abs(d.x),std::abs(d.y))<line && q>r*.24f && q<r*.62f) return static_cast<int>(Rim);
+        return static_cast<int>(stripe(x+y,6,2) ? Hatch : Calm);
+    });
 }
 
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {

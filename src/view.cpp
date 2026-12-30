@@ -159,7 +159,7 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
         if (fighter.impactFlash>0) lights.push_back({fighter.position,240,hue,flash*fighter.impactFlash/Fighter::impactFlashDuration});
     };
     struck(player,{255,150,130,255});
-    const Color threat=hazardColor(TerrainHazard::None,options.accessibleColors);
+    const Color threat=threatColor(options.accessibleColors);
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();++i) {
         const auto& body=battle.enemies[i].body;
         struck(body,{255,244,214,255});
@@ -357,14 +357,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         const auto& body=enemy.body;
         warningArc(world,body);
         if (!airborne(body.action)) continue;
-        const bool locked=body.action==Action::Dive;
-        const float r=DrakeDive::radius;
-        const Color edge=hazardColor(locked ? TerrainHazard::Cinders : TerrainHazard::None,cv.accessible);
-        world.disk(body.position,r,r,alpha(edge,32));
-        markerSparks(world,body.position,body.timer,edge,r*.4f,26);
-        world.disk(body.position,r,r,edge,false);
-        const float clock=locked ? std::max(2.f,r*(1-body.timer/DrakeDive::warning)) : r-4;
-        world.disk(body.position,clock,clock,alpha(cream,200),false);
+        diveRing(world,body);
     }
     spell(world,battle);
     if (!collecting) drawPickups();
