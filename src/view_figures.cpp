@@ -179,6 +179,7 @@ constexpr Costume wizardCostume{
 constexpr Costume sorceressCostume{
     {145,47,63,255}, {65,26,47,255}, {196,117,91,255}, {246,180,140,255}, flameAccent, 1.08f
 };
+constexpr Color brass{228,172,92,255};
 constexpr Costume chargerCostume{
     {111,66,50,255},{57,33,40,255},{163,122,89,255},{229,191,131,255},coral,1.22f
 };
@@ -597,16 +598,22 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
             cv.facet(root,at(-15-length,-28-i*6),tip,lit(c.shade),lit(c.cloth),lit(c.edge));
         }
     }
-    const Vec collar=at(-4,-69), leftHem=at(-32-hem,-15), rightHem=at(21-hem,-13);
+    const Vec leftHem=at(-32-hem,-15), rightHem=at(21-hem,-13);
     cv.polygon({at(-20,-69),at(15,-67),at(11,-44),rightHem,at(-1-hem,-6),leftHem,at(-18,-45)},outline);
     cv.polygon({at(-18,-67),at(13,-65),at(8,-43),at(17-hem,-15),at(-1-hem,-9),at(-28-hem,-16),at(-15,-45)},lit(c.cloth));
-    cv.facet(collar,at(-28-hem,-16),at(-8-hem,-12),lit(c.shade),lit(c.shade),lit(c.plate));
-    cv.facet(collar,at(8,-43),at(17-hem,-15),lit(c.plate),lit(c.cloth),lit(c.shade));
-    seam(at(-28-hem,-16),at(-1-hem,-9),1.5f,c.plate);
-    seam(at(-1-hem,-9),at(17-hem,-15),1.5f,c.plate);
-    seam(at(-15,-44),at(9,-43),3,c.shade);
-    cv.diamond(at(1,-44),3.7f*scale,c.accent);
-    seam(collar,at(1,-47),1.4f,c.edge);
+    const Color fold=blend(c.cloth,c.shade,.62f), ridge=blend(c.cloth,c.plate,.34f);
+    const Color skin=wizard ? Color{222,176,142,255} : Color{240,202,172,255}, dusk=wizard ? Color{152,100,92,255} : Color{188,120,112,255};
+    const Color hoar=blend(c.edge,c.plate,.55f);
+    const float trail=hem*.6f;
+    // The back of the robe falls into shadow. The front opens on a lining, and folds gather at the belt.
+    cv.polygon({at(-18,-67),at(-9,-66),at(-9,-44),at(-18-hem,-13),at(-28-hem,-16),at(-15,-45)},lit(fold));
+    cv.polygon({at(-4,-43),at(-10-hem,-11),at(-5-hem,-10)},lit(fold));
+    cv.polygon({at(-1,-43),at(-4-hem,-10),at(1-hem,-10)},lit(ridge));
+    cv.polygon({at(5,-43),at(9,-43),at(17-hem,-15),at(5-hem,-11)},lit(wizard ? c.plate : c.shade));
+    seam(at(5,-43),at(5-hem,-11),1.8f,wizard ? brass : c.plate);
+    if (wizard) seam(at(10,-39),at(12-hem,-15),1.6f,blend(c.plate,c.shade,.5f));
+    seam(at(-28-hem,-17),at(-1-hem,-10),3,wizard ? brass : c.plate);
+    seam(at(-1-hem,-10),at(17-hem,-16),3,wizard ? brass : c.edge);
 
     if (wizard) {
         // Star chart embroidered down the indigo stole.
@@ -615,48 +622,120 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         seam(starA,starB,1,c.plate);
         seam(starB,starC,1,c.plate);
         for (Vec star : {starA,starB,starC}) cv.diamond(star,2.1f*scale,lit(c.edge));
-        cv.polygon({at(-15,-92),at(12,-94),at(17,-80),at(9,-70),at(-9,-70)},outline);
-        cv.polygon({at(-10,-91),at(10,-92),at(14,-80),at(6,-76),at(-7,-78)},lit(bone));
-        cv.polygon({at(-8,-81),at(4,-81),at(15,-82),at(14,-71),at(6,-62),at(-7,-73)},lit(c.edge));
-        seam(at(-3,-75),at(5,-66),1.8f,c.plate);
-        seam(at(8,-85),at(11,-85),1.4f,outline);
-        cv.polygon({at(-26,-89),at(-14,-95),at(-11,-111),at(4,-123),at(3,-106),
-                    at(15,-95),at(27,-91),at(14,-86),at(-13,-85)},outline);
-        cv.polygon({at(-12,-94),at(-9,-109),at(2,-120),at(0,-105),at(12,-94)},lit(c.cloth));
-        cv.facet(at(-9,-109),at(2,-120),at(0,-98),lit(c.plate),lit(c.edge),lit(c.cloth));
-        seam(at(-23,-89),at(24,-91),3,c.plate);
-        seam(at(-11,-96),at(11,-97),2,c.accent);
+        seam(at(-15,-44),at(9,-43),4,Color{98,62,48,255});
+        cv.diamond(at(1,-44),5*scale,lit(brass));
+        cv.diamond(at(1,-44),3*scale,c.accent);
+        // A short mantle squares the shoulders.
+        cv.polygon({at(-20,-68),at(-8,-73),at(12,-69),at(16,-62),at(8,-56),at(-4,-54),at(-16,-57),at(-23,-61)},lit(c.shade));
+        seam(at(-22,-61),at(-15,-57),2,c.plate);
+        seam(at(-15,-57),at(-4,-54.5f),2,c.plate);
+        seam(at(-4,-54.5f),at(9,-57),2,c.plate);
+
+        cv.polygon({at(-14,-92),at(12,-94),at(14,-86),at(20,-80),at(14,-72),at(-6,-64),at(-15,-67)},outline);
+        cv.polygon({at(-12,-90),at(-3,-90),at(-3,-74),at(-7,-67),at(-13,-70)},lit(hoar));
+        seam(at(-10,-89),at(-11,-71),1.8f,c.edge);
+        seam(at(-6,-88),at(-7,-70),1.6f,c.plate);
+        cv.polygon({at(-5,-91),at(11,-92),at(13,-85),at(13,-76),at(-5,-76)},lit(skin));
+        cv.polygon({at(-5,-91),at(-1,-91),at(0,-76),at(-5,-76)},lit(dusk));
+        seam(at(-1,-88),at(12,-89),2.6f,dusk);
+        seam(at(5.5f,-82.6f),at(10.4f,-83),2.8f,cream);
+        seam(at(8.8f,-82.7f),at(10.5f,-83),2.8f,Color{30,46,92,255});
+        seam(at(3.5f,-86),at(12.5f,-86.6f),2.8f,c.edge);
+
+        // The crown of the hat folds over, and its tip lags behind.
+        cv.polygon({at(-15,-93),at(-13,-108),at(-8,-120),at(6,-123),at(9,-110),at(15,-94)},outline);
+        cv.polygon({at(0,-114),at(-9,-115),at(-20-trail,-113),at(-20-trail,-120),at(-7,-127),at(6,-122)},outline);
+        cv.polygon({at(-12.5f,-94),at(-10.5f,-108),at(-6,-118),at(4,-120),at(6.5f,-109),at(12,-94)},lit(c.cloth));
+        cv.polygon({at(-12.5f,-94),at(-10.5f,-108),at(-6,-118),at(-3,-108),at(-4,-94)},lit(fold));
+        cv.polygon({at(3,-119),at(4,-120),at(6.5f,-109),at(12,-94),at(5,-94)},lit(c.plate));
+        cv.polygon({at(-1,-117),at(-8,-117.5f),at(-18-trail,-115),at(-18-trail,-118.5f),at(-6,-124.5f),at(4,-120.5f)},lit(ridge));
+        cv.polygon({at(-1,-117),at(-8,-117.5f),at(-18-trail,-115),at(-8,-119.5f)},lit(c.shade));
+        cv.diamond(at(1,-107),3.4f*scale,lit(c.edge));
+        cv.polygon({at(-28,-88),at(-14,-97),at(15,-98),at(30,-92),at(15,-87),at(-12,-85.5f)},outline);
+        cv.polygon({at(-25,-88.5f),at(-13,-94.5f),at(14,-96),at(27,-92),at(14,-90),at(-12,-88.5f)},lit(c.plate));
+        cv.polygon({at(-25,-88.5f),at(-12,-90),at(14,-91.5f),at(27,-92),at(14,-88.5f),at(-12,-87)},lit(c.shade));
+        cv.polygon({at(-12.8f,-94),at(-12,-99.5f),at(10.5f,-101),at(12.4f,-95.5f)},lit(Color{98,62,48,255}));
+        cv.diamond(at(5,-97.5f),4.2f*scale,lit(brass));
+        cv.diamond(at(5,-97.5f),2.2f*scale,c.accent);
     } else {
+        cv.polygon({at(-13,-62),at(9,-62),at(9,-44),at(-14,-44)},lit(c.shade));
+        for (int i=0;i<3;++i) {
+            seam(at(-1,-58+i*5.f),at(6,-55+i*5.f),1.3f,brass);
+            seam(at(6,-58+i*5.f),at(-1,-55+i*5.f),1.3f,brass);
+        }
         // Overlapping copper petals open into a split overskirt.
         for (int i=0;i<3;++i) {
             const float x=-13+i*8.f;
-            const Vec root=at(x,-46), fold=at(x+5,-36), tip=at(x-9-hem,-18-i*2);
-            cv.facet(root,fold,tip,lit(c.plate),lit(c.cloth),lit(c.shade));
+            const Vec root=at(x,-46), crease=at(x+5,-36), tip=at(x-9-hem,-18-i*2);
+            cv.facet(root,crease,tip,lit(c.plate),lit(c.cloth),lit(c.shade));
             seam(root,tip,1,c.plate);
         }
-        cv.polygon({at(-19,-67),at(-11,-71),at(4,-62),at(-3,-54)},lit(c.plate));
-        cv.facet(at(-18,-66),at(-10,-69),at(-3,-56),lit(c.edge),lit(c.plate),lit(c.shade));
+        seam(at(-15,-44),at(9,-43),3.4f,c.plate);
+        cv.diamond(at(2,-43.5f),4.6f*scale,lit(brass));
+        cv.diamond(at(2,-43.5f),2.8f*scale,c.accent);
+        // Two copper scales cover the shoulder.
+        cv.polygon({at(-22,-62),at(-12,-66),at(1,-60),at(-5,-51),at(-17,-52)},outline);
+        cv.polygon({at(-20,-61.5f),at(-12,-64),at(-1,-59),at(-6,-53),at(-16,-54)},lit(blend(c.plate,c.shade,.42f)));
+        seam(at(-16,-54),at(-6,-53),1.8f,brass);
+        cv.polygon({at(-20,-67),at(-11,-71),at(4,-64),at(-3,-57),at(-16,-59)},lit(c.plate));
+        seam(at(-16,-59),at(-3,-57),1.8f,c.edge);
         cv.polygon({at(-16,-83),at(-10,-99),at(6,-105),at(21,-90),at(17,-75),
                     at(21,-62),at(6,-67),at(-12,-64),at(-22,-59)},outline);
         cv.polygon({at(-14,-83),at(-7,-97),at(5,-101),at(18,-89),at(13,-76),
                     at(17,-66),at(5,-70),at(-9,-67),at(-18,-64)},lit(c.shade));
         cv.facet(at(-9,-89),at(-18,-67),at(-3,-73),lit(c.plate),lit(c.cloth),lit(c.shade));
-        cv.polygon({at(-3,-90),at(11,-92),at(13,-85),at(16,-81),at(10,-78),at(6,-72),at(-4,-77)},lit(bone));
-        cv.polygon({at(-16,-86),at(-21,-98),at(-7,-93),at(-4,-108),at(4,-96),
-                    at(13,-106),at(12,-94),at(17,-91),at(3,-91)},lit(c.plate));
-        seam(at(-15,-87),at(13,-92),2,c.edge);
-        cv.diamond(at(4,-94),3.8f*scale,c.accent);
-        seam(at(9,-84),at(12,-84),1.5f,outline);
+        const Color hair{54,24,42,255};
+        cv.polygon({at(-4,-90),at(11,-92),at(12.5f,-86),at(16.5f,-81.5f),at(13,-80),at(13.6f,-77.5f),at(11,-73.5f),at(4,-72),at(-4,-77)},lit(skin));
+        cv.polygon({at(-4,-90),at(2,-91),at(1.5f,-80),at(7,-73.5f),at(4,-72),at(-4,-77)},lit(dusk));
+        seam(at(6.5f,-84),at(11,-84.2f),2.4f,cream);
+        seam(at(8.8f,-84),at(10.6f,-84.1f),2.4f,Color{204,88,40,255});
+        seam(at(4.5f,-85.8f),at(11.6f,-86.2f),1.7f,outline);
+        seam(at(5,-89),at(11.5f,-89.6f),1.4f,hair);
+        seam(at(9.6f,-77.4f),at(13,-78),2.1f,Color{190,50,66,255});
+        // Dark hair escapes the hood and falls over the shoulder.
+        cv.polygon({at(-5,-92),at(4,-92),at(0,-85),at(-1,-76),at(-3,-66),at(-8-hem*.4f,-56),at(-11,-66),at(-8,-78)},lit(hair));
+        seam(at(-2,-89),at(-4.5f,-77),1.6f,Color{132,48,66,255});
+        seam(at(-4.5f,-77),at(-7,-64),1.6f,Color{132,48,66,255});
+        // Each point of the crown has a lit side and a dark one, and an ember at its tip.
+        const Color bronze=blend(c.plate,c.shade,.42f);
+        cv.polygon({at(-16,-86),at(-15,-93),at(13,-97),at(17,-91),at(3,-90)},lit(c.plate));
+        cv.polygon({at(-15.5f,-90),at(-21,-99),at(-7,-93)},lit(bronze));
+        cv.polygon({at(-8,-93),at(-4,-109),at(-2,-94)},lit(c.edge));
+        cv.polygon({at(-2,-94),at(-4,-109),at(4,-95)},lit(bronze));
+        cv.polygon({at(3,-95),at(13,-107),at(8,-94.5f)},lit(c.edge));
+        cv.polygon({at(8,-94.5f),at(13,-107),at(13,-94)},lit(bronze));
+        for (Vec tip : {at(-21,-99),at(-4,-109),at(13,-107)}) cv.diamond(tip,2.2f*scale,c.accent);
+        seam(at(-15,-87),at(14,-92),2.4f,brass);
+        cv.diamond(at(4,-92.5f),4.4f*scale,lit(c.shade));
+        cv.diamond(at(4,-92.5f),3*scale,c.accent);
         cv.diamond(at(-3,-75),2.3f*scale,c.accent);
     }
 
-    const Vec hand=at(23-guard*10-charge*8+release*21,-41-guard*13-charge*12+release*4);
+    const float reach=23-guard*10-charge*8+release*21, raise=-41-guard*13-charge*12+release*4;
+    const Vec hand=at(reach,raise);
     const Vec elbow=at(15+release*6,-46);
     seam(at(8,-63),elbow,13,outline);
     seam(elbow,hand,11,outline);
+    cv.polygon({at(11+release*6,-53),at(reach-2,raise-7),at(reach-1,raise+12),at(12+release*4,-37)},outline);
     seam(at(8,-62),elbow,9,c.cloth);
-    seam(elbow,hand,7,c.plate);
-    cv.disk(hand,4*scale,4*scale,lit(bone));
+    cv.polygon({at(11+release*6,-51),at(reach-4,raise-5),at(reach-3,raise+9),at(12+release*4,-39)},lit(c.cloth));
+    cv.polygon({at(12+release*5,-46),at(reach-4,raise+3),at(reach-3,raise+9),at(12+release*4,-39)},lit(fold));
+    seam(at(reach-4,raise-5),at(reach-3.4f,raise+8.5f),2.4f,brass);
+    if (wizard) {
+        // The beard hangs over the sleeve in locks and swings a little behind the step.
+        cv.polygon({at(-6,-76),at(-10,-70),at(-6,-61),at(2,-55),at(8-trail,-46),at(13,-58),at(17.5f,-69),at(16,-76)},outline);
+        cv.polygon({at(3,-79),at(-5,-77),at(-8,-70),at(-4,-62),at(3,-57),at(8-trail,-50),at(11.5f,-60),at(15.5f,-70),at(14,-78)},lit(c.edge));
+        cv.polygon({at(-5,-77),at(-8,-70),at(-4,-62),at(3,-57),at(5,-60),at(0,-68),at(0,-77)},lit(hoar));
+        seam(at(5,-72),at(6.5f-trail*.6f,-56),1.7f,hoar);
+        seam(at(10.5f,-72),at(9.5f-trail*.6f,-58),1.7f,hoar);
+        seam(at(8,-75),at(12.5f,-75.4f),1.8f,Color{112,62,66,255});
+        seam(at(11,-79),at(3,-75.5f),2.8f,cream);
+        seam(at(11,-79),at(16,-75.5f),2.8f,cream);
+        cv.polygon({at(11.5f,-86),at(18.5f,-80.5f),at(16.5f,-78.5f),at(11,-79.5f)},lit(blend(skin,cream,.25f)));
+        seam(at(12,-79),at(16.5f,-78.6f),1.3f,dusk);
+    }
+    cv.disk(hand,4.4f*scale,4.4f*scale,outline);
+    cv.disk(hand,3.6f*scale,3.6f*scale,lit(skin));
     Vec focus;
     if (wizard) {
         const Vec axis=unit(at(17+release*33,-100+release*31)-at(16,-42));

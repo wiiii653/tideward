@@ -91,17 +91,19 @@ void View::paintBadge(const Battle& battle) {
     const Color hue=heroHue(style);
     cv.disk({22,26},24,24,blend({20,34,44,255},hue,.20f));
     cv.disk({22,26},16,16,blend({20,34,44,255},hue,.34f));
-    constexpr std::array<float,4> brow{71,72,90,84};
-    constexpr float size=1.32f;
+    // Where each face sits above the feet, and how close to stand so a hat still fits.
+    struct Pose { float x, brow, size; };
+    constexpr std::array<Pose,4> poses{{{20,71,1.32f},{20,72,1.32f},{18,87,.98f},{18,83,1.22f}}};
+    const Pose& pose=poses[static_cast<std::size_t>(battle.character)];
     Fighter face;
-    face.position={20,22+brow[static_cast<std::size_t>(battle.character)]*figureScale(style)*size};
+    face.position={pose.x,22+pose.brow*figureScale(style)*pose.size};
     face.gait=battle.player.gait*.6f;
     face.flash=battle.player.flash;
     face.recoil={-1,0};
     face.impactFlash=battle.player.impactFlash;
     Canvas close=cv;
     close.posing=true;
-    figure(close,face,style,false,size,false);
+    figure(close,face,style,false,pose.size,false);
     drawing::stage={};
     toFrame();
 }
