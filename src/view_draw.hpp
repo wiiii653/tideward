@@ -170,6 +170,7 @@ struct DeferredText {
 };
 extern std::vector<DeferredText>* deferredText;
 
+std::uint32_t hash(int x, int y);
 float random(int x, int y);
 void text(const Canvas& cv, Vec position, std::string_view value, int scale, Color c);
 float textWidth(std::string_view text, int scale);
@@ -177,13 +178,12 @@ void center(const Canvas& cv, float x, float y, std::string_view value, int scal
 void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height = 9);
 void keyIcon(const Canvas& cv, Vec p, float scale, Color color);
 void warpstoneIcon(const Canvas& cv, Vec p, float scale);
-SDL_Texture* backdrop(SDL_Renderer* renderer, int slot);
-void lighthouse(const Canvas& cv, float x, float y, float scale, bool lit);
-void reeds(const Canvas& cv, Vec ground, float size, int seed);
-void scenery(const Canvas& cv, int theme);
+SDL_Texture* chartBackdrop(SDL_Renderer* renderer, int region);
 void weather(const Canvas& cv, const Battle& battle, bool subdued);
+float lightning(const Battle& battle, bool reduced);
+void lightningBolt(const Canvas& cv, const Battle& battle, float flash);
+void fog(const Canvas& cv, float time);
 void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height);
-void atmosphere(const Canvas& cv, float time, int theme);
 const char* enemyName(EnemyType value);
 int playerStyle(Character character);
 int enemyStyle(EnemyType type);

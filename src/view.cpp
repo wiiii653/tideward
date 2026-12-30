@@ -1,12 +1,13 @@
-#include "view_draw.hpp"
+#include "view_scene.hpp"
 #include "input_bindings.hpp"
 
 namespace tideward {
 using namespace drawing;
 
-View::View(SDL_Renderer* r) : renderer(r) {
+View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r)) {
     SDL_SetRenderDrawBlendMode(r,SDL_BLENDMODE_BLEND);
-    for (int i=0;i<static_cast<int>(backdrops.size());i++) backdrops[i]=backdrop(r,i);
+    for (int i=0;i<regionCount;i++) charts[static_cast<std::size_t>(i)]=chartBackdrop(r,i);
+    while (!scenery->complete(titleTheme)) scenery->prepare(titleTheme);
     const auto canvas=[r](int w,int h) {
         auto* texture=SDL_CreateTexture(r,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,w,h);
         if (texture) SDL_SetTextureScaleMode(texture,SDL_ScaleModeNearest);
@@ -22,13 +23,13 @@ View::View(SDL_Renderer* r) : renderer(r) {
 }
 
 View::~View() {
-    for (auto* texture : backdrops) if (texture) SDL_DestroyTexture(texture);
+    for (auto* texture : charts) if (texture) SDL_DestroyTexture(texture);
     for (auto* texture : {pixelCanvas,sharpCanvas,pixelScratch,sharpScratch,coarseCanvas,coarseScratch})
         if (texture) SDL_DestroyTexture(texture);
 }
 
 bool View::ready() const {
-    return std::all_of(backdrops.begin(),backdrops.end(),[](auto* value) { return value != nullptr; });
+    return std::all_of(charts.begin(),charts.end(),[](auto* value) { return value != nullptr; });
 }
 
 bool View::setIntegerScale(bool enabled) {
@@ -115,6 +116,19 @@ void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     stagedText.clear();
 }
 
+// A place with nobody in it, for screens that sit in front of one.
+void View::vista(int theme, float time, Uint8 shade) {
+    auto* stage=beginStage();
+    const Canvas cv{renderer};
+    const float pan=.4f*std::sin(time*.13f);
+    scenery->sky(cv,theme,pan);
+    scenery->near(cv,theme,pan,time);
+    if (theme!=titleTheme) scenery->floor(cv,theme,time);
+    scenery->front(cv,theme,pan);
+    cv.rect(0,0,width,height,alpha(ink,shade));
+    endStage(stage);
+}
+
 static void bossWarnings(const Canvas& cv, const Battle& battle, const Enemy& boss) {
     const auto warning=[&](int row, const char* label, Color hue, float remaining, const char* state) {
         const float y=13.f+row*35.f;
@@ -179,25 +193,18 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
     const Canvas world{renderer,shake,options.accessibleColors,options.reduceFlashes};
-    const SDL_FRect background{-3+shake.x*.42f,-3+shake.y*.42f,width+6.f,height+6.f};
-    SDL_RenderCopyF(renderer,backdrops[sites[battle.node].theme],nullptr,&background);
     const int theme=sites[battle.node].theme;
-    scenery(cv,theme);
+    // The view leans after the hero, so distance slides behind the floor.
+    const float pan=std::clamp((battle.player.position.x-480)/374,-1.f,1.f);
+    const float storm=lightning(battle,options.reduceFlashes);
     const bool bossPressure=(sites[battle.node].kind==Kind::Boss || battle.drakeIntercepted)
         && (!battle.surges.empty() || std::any_of(battle.enemies.begin(),battle.enemies.end(),[](const Enemy& enemy) {
             return enemy.body.health>0 && (airborne(enemy.body.action) || enemy.body.action==Action::Windup);
         }));
-    if (!bossPressure) atmosphere(cv,battle.time,theme);
-    weather(cv,battle,bossPressure);
-    if (sites[battle.node].modifier==SiteModifier::Mist && battle.fightingSite()) {
-        for (int i=0;i<7;++i) {
-            const float x=-180+std::fmod(i*173.f+battle.time*(11+i),1320.f);
-            const float y=242+i*19.f;
-            const Vec near{x,y}, far{x+210,y+3}, crest{x+86,y-12};
-            cv.facet(near,far,crest,alpha(currentBlue,0),alpha(currentBlue,0),alpha(currentBlue,56));
-            cv.facet(near,far,crest+Vec{8,28},alpha(currentBlue,0),alpha(currentBlue,0),alpha(currentBlue,37));
-        }
-    }
+    scenery->sky(cv,theme,pan);
+    lightningBolt(cv,battle,storm);
+    scenery->near(world,theme,pan,battle.time);
+    scenery->floor(world,theme,battle.time);
     for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
     debris(world,battle,options.gore,bossPressure);
@@ -344,6 +351,9 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(p,22,22,alpha(ink,220));
         warpstoneIcon(world,p,1.35f);
     }
+    if (sites[battle.node].modifier==SiteModifier::Mist && battle.fightingSite()) fog(cv,battle.time);
+    scenery->front(world,theme,pan);
+    weather(cv,battle,bossPressure);
     if (pulse > 0) {
         cv.disk(battle.player.position,180*(1.15f-pulse),125*(1.15f-pulse),alpha(amber,static_cast<Uint8>(100*pulse)),false);
         if (!options.reduceFlashes) cv.rect(0,0,960,462,alpha(amber,static_cast<Uint8>(pulse*31)));
@@ -502,11 +512,14 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     switch (screen) {
     case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
-    case Screen::Chart: chart(expedition,selected,time,challenge); break;
-    case Screen::Chapter: chapter(sites[selected].region); break;
-    case Screen::Ending: ending(expedition); break;
-    case Screen::Settings: settings(options,menu); break;
-    case Screen::Bindings: bindings(options,menu,awaitingBinding); break;
+    case Screen::Chart:
+        chart(expedition,selected,time,challenge);
+        scenery->prepare(sites[selected].theme);
+        break;
+    case Screen::Chapter: chapter(sites[selected].region,time); break;
+    case Screen::Ending: ending(expedition,time); break;
+    case Screen::Settings: settings(options,menu,time); break;
+    case Screen::Bindings: bindings(options,menu,awaitingBinding,time); break;
     case Screen::Field:
     case Screen::Paused:
     case Screen::Victory:

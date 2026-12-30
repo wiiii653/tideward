@@ -1,4 +1,4 @@
-#include "view_draw.hpp"
+#include "view_scene.hpp"
 #include "input_bindings.hpp"
 
 namespace tideward::drawing {
@@ -131,22 +131,36 @@ using namespace drawing;
 void View::title(int menu, bool hasExpedition, Character character, float time) {
     const Canvas cv{renderer};
     auto* stage=beginStage();
-    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
-    lighthouse(cv,764,374,1.26f,true);
-    atmosphere(cv,time,4);
-    for (int i=0;i<12;i++) reeds(cv,{528.f+i*45,463+random(i,71)*52},.7f+random(i,80),i+400);
-    for (int i=0;i<32;i++) {
-        const float x=493+random(i,11)*455;
-        const float y=135+std::fmod(random(i,43)*300+time*(4+random(i,81)*8),278.f);
-        cv.rect(x,y,1+(i%3==0),1,alpha(cream,65+i%5*20));
+    const float pan=.5f*std::sin(time*.13f);
+    scenery->sky(cv,titleTheme,pan);
+    // The beam goes round behind the tower; it is brightest as it crosses the viewer.
+    const Vec lamp{804+pan*6,146};
+    const float turn=time*.42f, reach=std::cos(turn);
+    for (float way : {-1.f,1.f}) {
+        const float side=way*reach, width=.10f+.08f*std::abs(std::sin(turn));
+        const Vec along{side*900,-26-20*std::sin(turn+way)}, across{0,900*width*(.35f+.65f*std::abs(side))};
+        const auto light=static_cast<Uint8>(34+52*std::abs(side));
+        cv.facet(lamp,lamp+along-across,lamp+along+across,alpha({255,226,158,255},light),alpha(amber,0),alpha(amber,0));
+        cv.facet(lamp,lamp+along-across*.4f,lamp+along+across*.4f,alpha({255,240,200,255},light),alpha(amber,0),alpha(amber,0));
     }
-    for (int i=0;i<28;i++) cv.rect(i*17.f,0,17,height,alpha(ink,static_cast<Uint8>(185-i*6)));
+    scenery->near(cv,titleTheme,pan,time);
+    for (int i=5;i>0;--i) cv.disk(lamp,i*11.f,i*11.f,alpha(amber,static_cast<Uint8>(15+3*std::sin(time*2.3f))));
+    Canvas shore=cv;
+    shore.shift=cv.snap({-pan*4,0});
+    SDL_FRect ground{shore.shift.x-2.f*sceneMargin,0,2.f*layerWidth,2.f*layerHeight};
+    if (auto* ledge=scenery->painted(titleTheme,SceneLayer::Floor)) SDL_RenderCopyF(renderer,ledge,nullptr,&ground);
+    for (int i=0;i<40;i++) {
+        const float x=std::fmod(random(i,11)*1000+time*(5+random(i,81)*9),1000.f)-20;
+        const float y=560-std::fmod(random(i,43)*420+time*(9+random(i,81)*14),420.f);
+        cv.rect(x,y,2,2,alpha(i%4==0 ? amber : cream,static_cast<Uint8>(70+110*std::max(0.f,std::sin(time*1.4f+i)))));
+    }
+    // Darkness gathers in steps behind the menu.
+    for (int i=0;i<24;i++) cv.rect(i*20.f,0,20,height,alpha(ink,static_cast<Uint8>(176-i*7)));
     Fighter keeper;
-    keeper.position={651,477};
+    keeper.position={651,480};
     keeper.gait=time*1.8f;
     keeper.facing={-1,0};
     figure(cv,keeper,playerStyle(character),false);
-    cv.line({492,477},{930,477},alpha(muted,59));
     endStage(stage);
     cv.frame(22,22,916,496,alpha(moss,100));
     cv.line({52,95},{270,95},moss);
@@ -164,8 +178,8 @@ void View::title(int menu, bool hasExpedition, Character character, float time) 
 void View::characterSelect(int menu, float time) {
     const Canvas cv{renderer};
     auto* stage=beginStage();
-    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
-    atmosphere(cv,time,4);
+    scenery->sky(cv,titleTheme,0);
+    scenery->near(cv,titleTheme,0,time);
     cv.rect(0,0,width,height,alpha(ink,172));
     cv.frame(22,22,916,496,alpha(moss,100));
     center(cv,480,53,"CHOOSE YOUR CHARACTER",4,cream);
@@ -209,7 +223,7 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
     const auto& chapter=regions[region];
     const auto trail=run.drake();
     const bool carrying=run.carryingWarpstone();
-    SDL_RenderCopy(renderer,backdrops[firstChartTexture+region],nullptr,nullptr);
+    SDL_RenderCopy(renderer,charts[static_cast<std::size_t>(region)],nullptr,nullptr);
     cv.rect(0,0,960,78,pane);
     cv.line({0,77},{960,77},rule);
     cv.rect(712,78,248,405,pane);
@@ -462,10 +476,9 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
     center(cv,480,paused ? 450 : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
 }
 
-void View::settings(const Options& options, int menu) {
+void View::settings(const Options& options, int menu, float time) {
     const Canvas cv{renderer};
-    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
-    cv.rect(0,0,width,height,alpha(ink,125));
+    vista(titleTheme,time,125);
     cv.rect(208,57,544,460,pane);
     cv.frame(208,57,544,460,rule);
     text(cv,{235,92},"OPTIONS",4,cream);
@@ -495,10 +508,9 @@ void View::settings(const Options& options, int menu) {
     text(cv,{235,491},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
 }
 
-void View::bindings(const Options& options, int menu, bool awaitingBinding) {
+void View::bindings(const Options& options, int menu, bool awaitingBinding, float time) {
     const Canvas cv{renderer};
-    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
-    cv.rect(0,0,width,height,alpha(ink,125));
+    vista(titleTheme,time,125);
     cv.rect(208,57,544,460,pane);
     cv.frame(208,57,544,460,rule);
     text(cv,{235,87},"CONTROLS",4,cream);
@@ -520,11 +532,9 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding) {
         : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);
 }
 
-void View::chapter(int region) {
+void View::chapter(int region, float time) {
     const Canvas cv{renderer};
-    const int theme=sites[regions[region].first].theme;
-    SDL_RenderCopy(renderer,backdrops[theme],nullptr,nullptr);
-    scenery(cv,theme);
+    vista(sites[regions[region].first].theme,time,0);
     cv.rect(35,119,650,291,alpha(ink,232));
     cv.frame(35,119,650,291,rule);
     text(cv,{59,142},"CHAPTER "+std::to_string(region+1),2,teal);
@@ -533,10 +543,9 @@ void View::chapter(int region) {
     button(cv,61,332,260,"OPEN CHART [ENTER]",true);
 }
 
-void View::ending(const Expedition& expedition) {
+void View::ending(const Expedition& expedition, float time) {
     const Canvas cv{renderer};
-    SDL_RenderCopy(renderer,backdrops[4],nullptr,nullptr);
-    lighthouse(cv,721,369,1.24f,true);
+    vista(titleTheme,time,0);
     cv.rect(35,119,520,291,alpha(ink,221));
     cv.frame(35,119,520,291,rule);
     text(cv,{58,153},"THE CURSE BREAKS",4,cream);
