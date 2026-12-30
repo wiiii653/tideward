@@ -168,6 +168,15 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
         const float w=textWidth(sites[i].name,2)+(mark(i) ? 21.f : 0.f);
         names.push_back({std::round(std::clamp(sites[i].chart.x-w/2,10.f,mapEdge-10-w)),sites[i].chart.y+30,w,14});
     }
+    for (std::size_t n=0;n<order.size();++n) for (const int beside : order) {
+        // A name stays clear of the landmark and the flag of the place next to it.
+        auto& name=names[n];
+        const Vec place=sites[beside].chart;
+        const bool before=name.x+name.w*.5f<place.x;
+        const float over=before ? name.x+name.w+30-place.x : place.x+42-name.x;
+        if (beside==order[n] || over<=0 || name.y>place.y+20 || name.y+name.h<place.y-24) continue;
+        name.x=std::clamp(name.x+(before ? -over : over),10.f,mapEdge-10-name.w);
+    }
     for (auto& one : names) for (auto& other : names) {
         const float lacking=20-(other.x-one.x-one.w);
         if (std::abs(one.y-other.y)>=18 || other.x<=one.x || lacking<=0) continue;
