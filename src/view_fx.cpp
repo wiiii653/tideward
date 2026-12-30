@@ -535,24 +535,27 @@ static void floodBurst(const Canvas& cv, Vec center, float r, float burst, Color
     }
 }
 
-// White heat, then flame, then smoke, each ring breaking up as it cools.
-static void blast(const Canvas& cv, Vec center, float r, float burst) {
-    const std::array<Color,4> hues{Color{255,250,224,255},fireCore,fireGold,fireRed};
-    const float grow=std::min(1.f,burst*3.2f);
-    for (int i=0;i<16;++i) {
-        const float a=i*2*pi/16+random(i,831)*.4f, out=r*(.25f+.62f*random(i,832))*(.4f+.6f*grow);
-        const float size=(11+13*random(i,833))*(1-burst*.72f)*(.5f+.5f*grow);
-        const Vec p=center+Vec{std::cos(a)*out,std::sin(a)*out*.8f-34*burst*random(i,834)-6};
-        const int cool=std::min(3,static_cast<int>(burst*4.6f+random(i,835)*1.1f));
-        const auto fade=static_cast<Uint8>(245*(1-ease((burst-.45f)/.55f)));
-        cv.disk(p,size+3,size*.86f+3,alpha({72,26,26,255},static_cast<Uint8>(fade*.7f)));
-        cv.disk(p,size,size*.86f,alpha(hues[static_cast<std::size_t>(cool)],fade));
-        cv.disk(p+Vec{0,size*.22f},size*.5f,size*.42f,alpha(hues[static_cast<std::size_t>(std::max(0,cool-1))],fade));
-    }
-    for (int i=0;i<12;++i) {
-        const float a=i*2*pi/12+random(i,841), speed=r*(1.1f+1.1f*random(i,842));
-        const Vec p=center+Vec{std::cos(a)*speed*burst,std::sin(a)*speed*burst*.7f-90*burst*(1-burst)};
-        cv.rect(p.x,p.y,4,4,alpha(burst<.4f ? fireCore : fireGold,static_cast<Uint8>(255*(1-burst))));
+// One ball of fire that rolls upward and is torn apart, cooling from its skin inward until only smoke is left.
+void blast(const Canvas& cv, Vec center, float r, float burst) {
+    const float grow=ease(burst*3.4f+.42f), climb=burst*(2-burst);
+    const Vec heart=center+Vec{0,-r*(.24f+.46f*climb)}, size{r*(.52f+.52f*grow),r*(.48f+.40f*grow)};
+    const std::array<Color,6> hues{cv.reduceFlashes ? fireCore : Color{255,250,224,255},fireCore,fireGold,fireRed,Color{150,38,34,255},Color{62,26,32,190}};
+    constexpr std::array<float,6> burns{.86f,.66f,.42f,.20f,.06f,-.10f};
+    cv.area(heart-size*1.3f,heart+size*1.3f,hues,[&](Vec p,int,int) {
+        const Vec d=p-heart;
+        // It is flat underneath, where the floor holds it back.
+        const float q=length({d.x/size.x,d.y/size.y*(d.y>0 ? 1.35f : 1.f)});
+        if (q>1.3f) return -1;
+        const float curl=.62f*noise(d.x/(r*.30f)+9,(d.y+climb*r*.9f)/(r*.27f),871)+.38f*noise(d.x/(r*.13f)+5,(d.y+climb*r*1.7f)/(r*.12f),873);
+        const float heat=1.36f-q*q*.62f-(1-curl)*(.34f+.72f*q)-1.12f*burst;
+        for (std::size_t i=0;i<burns.size();++i) if (heat>burns[i]) return static_cast<int>(i);
+        return -1;
+    });
+    for (int i=0;i<14;++i) {
+        const float a=i*2*pi/14+random(i,841), speed=r*(1.1f+1.2f*random(i,842));
+        const Vec way{std::cos(a),std::sin(a)*.7f}, p=center+way*(speed*ease(burst*1.5f+.1f))+Vec{0,-r*2.1f*burst*(1-burst)};
+        const float g=cv.grid();
+        cv.segment(p-way*(r*.30f*(1-burst)),p,i%3 ? g : g*2,alpha(burst<.4f ? fireCore : fireGold,static_cast<Uint8>(255*(1-burst))));
     }
 }
 
@@ -594,11 +597,7 @@ void surgeRing(const Canvas& cv, const Surge& surge) {
         // The cinder itself comes down on a slant and arrives with the last of the fill.
         const float height=1-charge;
         const Vec head=center+Vec{96,-330}*height;
-        for (int i=9;i>0;--i) {
-            const float t=i/9.f, size=11*(1-t)+3;
-            const Vec p=head+Vec{30,-103}*(t*(.25f+.75f*height));
-            cv.disk(p,size,size,alpha(t<.34f ? fireCore : t<.67f ? fireGold : fireRed,static_cast<Uint8>(235*(1-t)+20)));
-        }
+        comet(cv,head,unit({96,-330}),30+82*height,13,surge.age);
         cv.diamond(head,11,{60,20,22,255});
         cv.diamond(head+Vec{-2,2},7,fireCore);
     } else {
