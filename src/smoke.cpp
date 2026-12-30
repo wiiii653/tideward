@@ -376,6 +376,28 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             if ((move==1 || move==4) && !execute(1,move,.3f,false,"execution-"+id+"-clean.bmp")) return false;
         }
         if (!execute(finalNode,7,.2f,true,"execution-medusa.bmp")) return false;
+
+        // The Drake's burst and a body cut apart on the scratch target both follow Character Pixels.
+        Expedition hunted;
+        for (const int node : {1,4,2}) hunted.complete(node,100,0);
+        Battle slain(hunted.drake().site,hunted);
+        slain.time=3.2f;
+        slain.player.position={250,350};
+        slain.enemies.push_back({});
+        for (auto& enemy : slain.enemies) {
+            auto& body=enemy.body;
+            body.health=0;
+            body.fall=.3f;
+            body.recoil={1,0};
+            body.death=Death::Cleave;
+            body.execution=2;
+        }
+        slain.enemies.front().body.position={470,352};
+        slain.enemies.back().body.position={730,380};
+        Options coarse;
+        coarse.characterPixels=CharacterPixels::Four;
+        view.draw(Screen::Field,hunted,slain.node,0,true,&slain,coarse,-1,false,slain.time,0,"",SaveIssue::None);
+        if (!frame("execution-drake-coarse.bmp")) return false;
     }
     for (const auto character : {Character::Wizard,Character::Sorceress}) {
         const bool wizard=character==Character::Wizard;

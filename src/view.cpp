@@ -313,10 +313,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     setCharacterPixels(options.characterPixels);
     for (const auto& layer : layers) {
         const bool showHealth=!boss || layer.fighter!=&boss->body;
-        if (layer.style==drakeStyle) {
-            drake(world,*layer.fighter,fire,showHealth);
-            if (layer.fighter->health<=0 && layer.fighter->execution) executionAftermath(world,*layer.fighter,drakeStyle,options.gore);
-        }
+        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,options.gore,showHealth);
         else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
     }
     finisherWindup(world,battle,cue,playerStyle(battle.character));

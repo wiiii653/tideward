@@ -115,7 +115,7 @@ void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& c
             flash.silhouetteColor=Color{255,250,236,128};
         }
         for (std::size_t i=0;i<struckCount;++i) {
-            if (styles[i]==drakeStyle) drake(flash,*struck[i],nullptr,false);
+            if (styles[i]==drakeStyle) drake(flash,*struck[i],nullptr,gore,false);
             else figure(flash,*struck[i],styles[i],gore,1.f,false);
         }
     }

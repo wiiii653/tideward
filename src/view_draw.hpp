@@ -195,7 +195,7 @@ const char* enemyName(EnemyType value);
 int playerStyle(Character character);
 int enemyStyle(EnemyType type);
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
-void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth);
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth);
 void slash(const Canvas& cv, const Fighter& fighter, bool player);
 void attackCrest(const Canvas& cv, Vec p, float progress);
 void warningArc(const Canvas& cv, const Fighter& actor);

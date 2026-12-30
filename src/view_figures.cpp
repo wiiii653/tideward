@@ -1079,8 +1079,12 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
 }
 
-void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth) {
-    const auto indicators=drawCharacter(cv,[&] { return drawDrake(cv,actor,fire); });
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth) {
+    const auto indicators=drawCharacter(cv,[&] {
+        const auto drawn=drawDrake(cv,actor,fire);
+        if (actor.health<=0 && actor.execution) executionAftermath(cv,actor,drakeStyle,gore);
+        return drawn;
+    });
     if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
     if (showHealth && indicators.health)
         bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
