@@ -92,7 +92,7 @@ private:
     void hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls, bool covered);
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu, float time);
-    void bindings(const Options& options, int menu, bool awaitingBinding, float time);
+    void bindings(const Options& options, Character character, int menu, bool awaitingBinding, float time);
     void chapter(int region, Character character, float time);
     void ending(const Expedition& expedition, float time);
 };

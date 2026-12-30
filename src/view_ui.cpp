@@ -306,9 +306,9 @@ void View::banner(Screen overlay, const Battle& battle, const Options& options, 
         center(cv,480,396,controlName(options,Binding::Light)+" LIGHT   "+controlName(options,Binding::Heavy)
             +" HEAVY   "+controlName(options,Binding::Guard)+" GUARD",1,cream);
         center(cv,480,412,controlName(options,Binding::Dodge)+" DODGE   "+controlName(options,Binding::Flare)+" FLARE",1,cream);
-        const char* moves= battle.character==Character::Wizard ? "FROST BOLT   /   LIGHTNING LANCE"
-            : battle.character==Character::Sorceress ? "FLAME FAN   /   FIRE RING" : "FORWARD + HEAVY TO LUNGE";
-        center(cv,480,428,moves,1,teal);
+        center(cv,480,428,"HOLD A DIRECTION WITH AN ATTACK FOR ANOTHER STRIKE",1,teal);
+        strikeSheet(cv,22,battle.character,false,options);
+        strikeSheet(cv,698,battle.character,true,options);
     }
     keycap(cv,keycap(cv,396,paused ? 445.f : 364.f,"ENTER","SELECT"),paused ? 445.f : 364.f,"ARROWS","MOVE");
 }
@@ -344,7 +344,7 @@ void View::settings(const Options& options, int menu, float time) {
     text(cv,{235,491},"ESC BACK   /   OPTIONS SAVE AUTOMATICALLY",1,muted);
 }
 
-void View::bindings(const Options& options, int menu, bool awaitingBinding, float time) {
+void View::bindings(const Options& options, Character character, int menu, bool awaitingBinding, float time) {
     const Canvas cv{renderer};
     vista(titleTheme,time,125);
     panel(cv,208,57,544,460);
@@ -363,6 +363,13 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding, floa
         text(cv,{474,y+7},keyName(options,static_cast<Binding>(i)),1,cream);
         text(cv,{624,y+7},i<static_cast<int>(padBindingCount) ? padName(options,static_cast<Binding>(i)) : "STICK / D-PAD",1,cream);
     }
+    cv.rect(235,411,490,1,rule);
+    text(cv,{249,418},"DIRECTION + ATTACK",1,teal);
+    text(cv,{474,418},"LIGHT",1,teal);
+    text(cv,{624,418},"HEAVY",1,teal);
+    strikeTable(cv,{249,431},474,624,character,nullptr);
+    constexpr std::array ways{"NO DIRECTION","TOWARD A FOE","UP","DOWN","AWAY FROM IT"};
+    for (std::size_t i=0;i<ways.size();++i) text(cv,{264,431+i*11.f},ways[i],1,cream);
     text(cv,{235,490},awaitingBinding ? "PRESS A NEW KEY OR BUTTON   /   ESC OR START CANCEL"
         : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);
 }

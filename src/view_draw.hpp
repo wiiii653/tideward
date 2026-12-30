@@ -253,6 +253,14 @@ void plate(const Canvas& cv, float x, float y, float w, float h, Color fill, Col
 void button(const Canvas& cv, float x, float y, float w, std::string_view label, bool active, bool enabled = true);
 // A key as it looks on the board, followed by what it does. Returns where the next one starts.
 float keycap(const Canvas& cv, float x, float y, std::string_view key, std::string_view use);
+// What the strikes are called and do: a live table, a live line for each button, a page for the pause screen and
+// the marks of the lesson that asks for all of them.
+void strikeTable(const Canvas& cv, Vec at, float light, float heavy, Character character, const Battle* battle);
+void strikeReadout(const Canvas& cv, Vec at, const Battle& battle, const Options& options);
+void strikeSheet(const Canvas& cv, float x, Character character, bool heavy, const Options& options);
+void strikeMarks(const Canvas& cv, Vec middle, const Battle& battle);
+void strikeCard(const Canvas& cv, Vec top, Character character, Color accent, bool active, Action shown);
+std::vector<Action> repertoire(Character character);
 // Shade gathers in steps toward an edge of the screen.
 void scrim(const Canvas& cv, float edge, float reach, int strength);
 // Small pictures, a bit for every pixel.

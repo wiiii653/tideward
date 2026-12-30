@@ -177,7 +177,7 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     // Pale stone needs a deeper shade behind the names than a night sky does.
     const bool pale=site.theme==9 && lesson<0;
     scrim(cv,0,pale ? 104.f : 80.f,pale ? 232 : 150);
-    scrim(cv,height,boss || showControls ? -72.f : -48.f,pale ? 226 : 150);
+    scrim(cv,height,-72,pale ? 226 : 150);
 
     // The hero: a face, vitality, stamina and whatever is lending a hand.
     const Color own=heroHue(playerStyle(battle.character));
@@ -271,9 +271,8 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
     const bool hints=showControls && !boss;
     float x=16;
     if (hints) {
+        label(cv,{x,floor-36},"HOLD A DIRECTION WITH AN ATTACK FOR ANOTHER STRIKE.  LIGHT, LIGHT, HEAVY MAKES A CHAIN.",1,teal);
         x=keycap(cv,x,floor-20,"ARROWS","MOVE");
-        x=keycap(cv,x,floor-20,keyName(options,Binding::Light),"LIGHT");
-        x=keycap(cv,x,floor-20,keyName(options,Binding::Heavy),"HEAVY");
         x=keycap(cv,x,floor-20,keyName(options,Binding::Guard),"GUARD");
         x=keycap(cv,x,floor-20,keyName(options,Binding::Dodge),"DODGE");
     } else if (showControls) {

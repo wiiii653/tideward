@@ -550,7 +550,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     case Screen::Chapter: chapter(sites[selected].region,expedition.character,time); break;
     case Screen::Ending: ending(expedition,time); break;
     case Screen::Settings: settings(options,menu,time); break;
-    case Screen::Bindings: bindings(options,menu,awaitingBinding,time); break;
+    case Screen::Bindings: bindings(options,battle ? battle->character : expedition.character,menu,awaitingBinding,time); break;
     case Screen::Field:
     case Screen::Paused:
     case Screen::Victory:
