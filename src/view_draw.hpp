@@ -25,6 +25,16 @@ inline Color impactLight(Color base, const Fighter& fighter, bool reduced) {
     return blend(base,{255,246,223,255},(reduced ? .12f : .76f)*fighter.impactFlash/Fighter::impactFlashDuration);
 }
 
+// The stage the arena is drawn on, and a scratch target where a dying figure is drawn
+// whole so an execution can cut it apart.
+struct Stage {
+    SDL_Texture* target = nullptr;
+    SDL_Texture* scratch = nullptr;
+    float scale = 1;
+};
+extern Stage stage;
+extern Stage characterStage;
+
 struct Canvas {
     SDL_Renderer* r;
     Vec shift{};
@@ -43,24 +53,17 @@ struct Canvas {
 
     void color(Color c) const { c=paint(c); SDL_SetRenderDrawColor(r, c.r, c.g, c.b, c.a); }
 
-    void rect(float x, float y, float w, float h, Color c) const {
-        color(c);
-        const SDL_FRect bounds{x+shift.x, y+shift.y, w, h};
-        SDL_RenderFillRectF(r, &bounds);
-    }
+    // One art pixel on the current target, in logical units: 2 on the pixel-art stage, 1 when sharp.
+    float grid() const { return 1/stage.scale; }
+    float snap(float v) const { return std::floor(v*stage.scale+.5f)/stage.scale; }
+    Vec snap(Vec p) const { return {snap(p.x),snap(p.y)}; }
 
-    void frame(float x, float y, float w, float h, Color c) const {
-        color(c);
-        const SDL_FRect bounds{x+shift.x, y+shift.y, w, h};
-        SDL_RenderDrawRectF(r, &bounds);
-    }
-
-    void line(Vec a, Vec b, Color c) const {
-        color(c);
-        a+=shift;
-        b+=shift;
-        SDL_RenderDrawLineF(r, a.x, a.y, b.x, b.y);
-    }
+    // These land on whole art pixels, never thinner than one, on every renderer.
+    void rect(float x, float y, float w, float h, Color c) const;
+    void frame(float x, float y, float w, float h, Color c) const;
+    void line(Vec a, Vec b, Color c) const;
+    void disk(Vec center, float rx, float ry, Color c, bool filled = true) const;
+    void ring(Vec center, float rx, float ry, float thickness, Color c) const;
 
     void facet(Vec a, Vec b, Vec c, Color light, Color mid, Color dark) const {
         const SDL_Vertex vertices[]{
@@ -94,26 +97,6 @@ struct Canvas {
         }
     }
 
-    void disk(Vec center, float rx, float ry, Color c, bool filled = true) const {
-        color(c);
-        center+=shift;
-        if (filled) {
-            for (int y = -static_cast<int>(ry); y <= static_cast<int>(ry); ++y) {
-                const float f = static_cast<float>(y) / ry;
-                const float x = rx * static_cast<float>(std::sqrt(std::max(0.0, 1.0 - f * f)));
-                SDL_RenderDrawLineF(r, center.x - x, center.y + y, center.x + x, center.y + y);
-            }
-            return;
-        }
-        Vec previous{center.x + rx, center.y};
-        for (int i = 1; i <= 48; ++i) {
-            const float a = i * (2 * pi / 48);
-            const Vec next{center.x + rx * std::cos(a), center.y + ry * std::sin(a)};
-            SDL_RenderDrawLineF(r, previous.x, previous.y, next.x, next.y);
-            previous = next;
-        }
-    }
-
     // A single interpolated triangle fan keeps soft local lights inexpensive.
     void glow(Vec center, float rx, float ry, Color tint) const {
         constexpr int edges=20;
@@ -139,11 +122,21 @@ struct Canvas {
     }
 
     void diamond(Vec center, float size, Color c) const {
+        if (size<grid()*.75f) {
+            const float g=grid();
+            rect(center.x-g*.5f,center.y-g*.5f,g,g,c);
+            return;
+        }
         polygon({{center.x, center.y-size}, {center.x+size, center.y},
                  {center.x, center.y+size}, {center.x-size, center.y}}, c);
     }
 
     void segment(Vec a, Vec b, float thickness, Color c) const {
+        // A sliver thinner than an art pixel would miss pixel centers and break up.
+        if (thickness<=grid()*1.1f) {
+            line(a,b,c);
+            return;
+        }
         const Vec d = unit(b - a) * (thickness * .5f);
         const Vec n{-d.y, d.x};
         polygon({a + n, b + n, b - n, a - n}, c);
@@ -220,15 +213,6 @@ float finisherZoom(const FinisherCue& cue);
 void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& cue, int style);
 void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& cue, const Fighter* const* struck,
                     std::size_t struckCount, int playerStyle, const int* styles, bool gore);
-// The stage the arena is drawn on, and a scratch target where a dying figure is drawn
-// whole so an execution can cut it apart.
-struct Stage {
-    SDL_Texture* target = nullptr;
-    SDL_Texture* scratch = nullptr;
-    float scale = 1;
-};
-extern Stage stage;
-extern Stage characterStage;
 float figureScale(int style);
 bool bleeds(int style);
 bool execution(const Canvas& cv, const Fighter& actor, int style, bool gore, float size);

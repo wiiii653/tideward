@@ -105,6 +105,8 @@ void paragraph(const Canvas& cv, Vec position, std::string_view value, int colum
 }
 
 void bar(const Canvas& cv, Vec point, float width, float ratio, Color fill, float height) {
+    // Bars follow moving fighters. Anchoring them to the art grid keeps their thickness steady.
+    point=cv.snap(point);
     cv.rect(point.x,point.y,width,height,{20,38,44,255});
     cv.rect(point.x,point.y,width*std::clamp(ratio,0.f,1.f),height,fill);
     cv.frame(point.x-1,point.y-1,width+2,height+2,rule);

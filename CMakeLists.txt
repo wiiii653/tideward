@@ -12,6 +12,7 @@ add_executable(tideward WIN32
     src/save.cpp
     src/game_checks.cpp
     src/view.cpp
+    src/view_canvas.cpp
     src/view_scenery.cpp
     src/view_figures.cpp
     src/view_execution.cpp
