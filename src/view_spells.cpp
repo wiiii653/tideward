@@ -552,6 +552,9 @@ void spell(const Canvas& cv, const Battle& battle, Turn turn) {
     // Where the staff or the fingers point as each spell leaves them.
     Vec hand=wizard ? Vec{90,-88} : Vec{60,-64};
     switch (player.action) {
+    case Action::Heavy: hand=wizard ? Vec{109,-57} : Vec{54,-78}; break;
+    case Action::Crosscut: hand=wizard ? Vec{96,-65} : Vec{62,-52}; break;
+    case Action::Finisher: hand=wizard ? Vec{103,-51} : Vec{64,-44}; break;
     case Action::Thrust: hand=wizard ? Vec{110,-61} : Vec{68,-67}; break;
     case Action::Parting: hand=wizard ? Vec{84,-88} : Vec{52,-66}; break;
     case Action::Whirl: hand=wizard ? Vec{78,-108} : Vec{50,-72}; break;
