@@ -322,6 +322,6 @@ bool execution(const Canvas& cv, const Fighter& actor, int style, bool gore, flo
 void executionAftermath(const Canvas& cv, const Fighter& actor, int style, bool gore);
 const Fighter* finalVictim(const Battle& battle);
 float finalBlowFall(float fall);
-void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue);
+void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue, float middle);
 
 } // namespace tideward::drawing

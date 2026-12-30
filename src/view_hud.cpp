@@ -17,7 +17,7 @@ void plaque(const Canvas& cv, float y, float w, float h, Color accent, std::stri
     center(cv,480,y+h-15,line,1,lineHue);
 }
 
-// What the moment asks for, on a little shade of its own, with the time left to answer it.
+// One line on a little shade of its own, with the time left to answer it.
 void prompt(const Canvas& cv, std::string_view value, Color hue, float left=-1) {
     const float w=std::max(154.f,static_cast<float>(textWidth(value,2)));
     for (int i=0;i<3;++i) cv.rect(480-w/2-22+i*8,46+i*2.f,w+44-i*16.f,(left<0 ? 24.f : 34.f)-i*4.f,alpha(ink,72));
@@ -76,6 +76,46 @@ void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss) {
     }
 }
 
+// What the moment asks for, across the middle of the screen.
+void notices(const Canvas& cv, const Battle& battle, const Options& options, int lesson, bool collecting) {
+    if (collecting) prompt(cv,"AREA CLEAR",teal);
+    else if (battle.riposte>0) prompt(cv,"RIPOSTE READY",teal,battle.riposte/2.5f);
+    else if (battle.followTime>0 && (battle.canLink() || battle.chainHits>1))
+        prompt(cv,battle.chainHits>1 ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",amber,battle.followTime/.47f);
+    else if (battle.challenge!=Challenge::None) {
+        auto terms=std::string(challengeNames[static_cast<std::size_t>(battle.challenge)]);
+        if (battle.challenge==Challenge::Timed)
+            terms="TIME LEFT  "+std::to_string(static_cast<int>(std::ceil(std::max(0.f,challengeTime-battle.time))))+"S";
+        prompt(cv,terms,amber);
+    }
+
+    if (collecting) {
+        const auto remaining=battle.collectiblesRemaining();
+        const bool onlyKey=battle.keyPickup && remaining==1;
+        const auto message=battle.warpstonePickup ? "COLLECT THE WARPSTONE" : onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
+            : std::to_string(remaining)+(remaining==1 ? " COLLECTIBLE LEFT" : " COLLECTIBLES LEFT");
+        const Color hue=battle.warpstonePickup ? warpstoneColor : onlyKey ? courtKeyColors[static_cast<std::size_t>(sites[battle.node].region)] : amber;
+        plaque(cv,96,330,50,hue,message,hue,2,"WALK OVER THE MARKED ITEMS",cream);
+    } else if (battle.powerNotice>0) {
+        const auto i=static_cast<std::size_t>(battle.lastPower);
+        centerLabel(cv,480,100,std::string(powerNames[i])+" COLLECTED",2,powerColors[i]);
+    }
+    if (battle.nextWave>0) plaque(cv,104,344,48,teal,"REINFORCEMENTS APPROACHING",cream,2,"VITALITY AND STAMINA RECOVERED",teal);
+    if (lesson>=0) {
+        constexpr std::array<const char*,5> goals{
+            "MOVE TOWARD THE SENTRY","PARRY THE SENTRY","STRIKE WHILE CHARGED","LAND A THREE HIT CHAIN","FINISH THE SENTRY"
+        };
+        const std::array<std::string,5> hints{
+            "USE YOUR MOVEMENT KEYS, ARROWS OR LEFT STICK.",
+            "TAP GUARD ("+controlName(options,Binding::Guard)+") JUST BEFORE IMPACT.",
+            "USE LIGHT OR HEAVY WHILE RIPOSTE READY IS LIT.",
+            "LIGHT, LIGHT, HEAVY. PRESS THE NEXT ATTACK AS EACH HIT LANDS.",
+            "LIGHT ATTACKS ARE QUICK. HEAVY ATTACKS CAN STAGGER."
+        };
+        plaque(cv,96,474,54,teal,goals[static_cast<std::size_t>(lesson)],teal,2,hints[static_cast<std::size_t>(lesson)],cream);
+    }
+}
+
 } // namespace
 
 // The hero's face, drawn small enough to share the arena's pixels.
@@ -108,7 +148,8 @@ void View::paintBadge(const Battle& battle) {
     toFrame();
 }
 
-void View::hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls) {
+// A panel covers the middle of the screen while the fight is paused or over.
+void View::hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls, bool covered) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const auto& site=sites[battle.node];
     const auto& hero=battle.player;
@@ -169,48 +210,13 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
 
     // Where this is, and what the moment asks for. A large card names the place on arrival.
     constexpr float card=2.8f;
-    const bool arriving=lesson<0 && !collecting && !closing && battle.wave==1 && battle.time<card;
+    const bool arriving=lesson<0 && !covered && !collecting && !closing && battle.wave==1 && battle.time<card;
     if (!arriving) centerLabel(cv,480,14,lesson>=0 ? "TRAINING YARD" : site.name,2,cream);
     std::string where=lesson>=0 ? "" : battle.rising ? "HIGH TIDE" : "LOW TIDE";
     if (replay) where="REPLAY / "+where;
     if (battle.totalWaves>1) where+=(where.empty() ? "WAVE " : "  /  WAVE ")+std::to_string(battle.wave)+" OF "+std::to_string(battle.totalWaves);
     if (!where.empty()) centerLabel(cv,480,arriving ? 18.f : 34.f,where,1,battle.rising ? coral : teal);
-    if (collecting) prompt(cv,"AREA CLEAR",teal);
-    else if (battle.riposte>0) prompt(cv,"RIPOSTE READY",teal,battle.riposte/2.5f);
-    else if (battle.followTime>0 && (battle.canLink() || battle.chainHits>1))
-        prompt(cv,battle.chainHits>1 ? std::to_string(battle.chainHits)+" HIT CHAIN" : "CHAIN READY",amber,battle.followTime/.47f);
-    else if (battle.challenge!=Challenge::None) {
-        auto terms=std::string(challengeNames[static_cast<std::size_t>(battle.challenge)]);
-        if (battle.challenge==Challenge::Timed)
-            terms="TIME LEFT  "+std::to_string(static_cast<int>(std::ceil(std::max(0.f,challengeTime-battle.time))))+"S";
-        prompt(cv,terms,amber);
-    }
-
-    if (collecting) {
-        const auto remaining=battle.collectiblesRemaining();
-        const bool onlyKey=battle.keyPickup && remaining==1;
-        const auto message=battle.warpstonePickup ? "COLLECT THE WARPSTONE" : onlyKey ? std::string("COLLECT THE ")+battle.courtKey->name
-            : std::to_string(remaining)+(remaining==1 ? " COLLECTIBLE LEFT" : " COLLECTIBLES LEFT");
-        const Color hue=battle.warpstonePickup ? warpstoneColor : onlyKey ? courtKeyColors[static_cast<std::size_t>(site.region)] : amber;
-        plaque(cv,96,330,50,hue,message,hue,2,"WALK OVER THE MARKED ITEMS",cream);
-    } else if (battle.powerNotice>0) {
-        const auto i=static_cast<std::size_t>(battle.lastPower);
-        centerLabel(cv,480,100,std::string(powerNames[i])+" COLLECTED",2,powerColors[i]);
-    }
-    if (battle.nextWave>0) plaque(cv,104,344,48,teal,"REINFORCEMENTS APPROACHING",cream,2,"VITALITY AND STAMINA RECOVERED",teal);
-    if (lesson>=0) {
-        constexpr std::array<const char*,5> goals{
-            "MOVE TOWARD THE SENTRY","PARRY THE SENTRY","STRIKE WHILE CHARGED","LAND A THREE HIT CHAIN","FINISH THE SENTRY"
-        };
-        const std::array<std::string,5> hints{
-            "USE YOUR MOVEMENT KEYS, ARROWS OR LEFT STICK.",
-            "TAP GUARD ("+controlName(options,Binding::Guard)+") JUST BEFORE IMPACT.",
-            "USE LIGHT OR HEAVY WHILE RIPOSTE READY IS LIT.",
-            "LIGHT, LIGHT, HEAVY. PRESS THE NEXT ATTACK AS EACH HIT LANDS.",
-            "LIGHT ATTACKS ARE QUICK. HEAVY ATTACKS CAN STAGGER."
-        };
-        plaque(cv,96,474,54,teal,goals[static_cast<std::size_t>(lesson)],teal,2,hints[static_cast<std::size_t>(lesson)],cream);
-    }
+    if (!covered) notices(cv,battle,options,lesson,collecting);
 
     // Arrival: the name of the place, then what is known about it.
     if (arriving) {

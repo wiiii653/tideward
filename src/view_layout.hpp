@@ -45,6 +45,6 @@ inline constexpr struct {
     int width;
     int height;
     int retryX;
-} saveStatus{512, 472, 424, 20, 755};
+} saveStatus{512, 479, 424, 20, 755};
 
 } // namespace tideward::layout

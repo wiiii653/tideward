@@ -269,7 +269,7 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
     return lights;
 }
 
-void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
+void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls, bool covered) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const FinisherCue cue=finisherCue(battle);
     paintBadge(battle);
@@ -356,6 +356,19 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
             center(world,label.x+label.w*.5f,label.y+2,powerNames[i],1,powerColors[i]);
         }
     };
+    // A key or the warpstone springs out of the last blow, hangs above the fighters for a moment
+    // and comes down to be taken.
+    const float since=closing ? victim->fall : .7f;
+    const float spring=96*ease(since/.18f)*(1-ease((since-.5f)/.2f));
+    const bool rewarded=since>0 && (battle.keyPickup || battle.warpstonePickup);
+    const Vec rewardFloor=battle.keyPickup ? *battle.keyPickup : battle.warpstonePickup.value_or(Vec{});
+    const Vec rewardSpot=rewardFloor+Vec{0,-28-spring-std::sin(battle.time*5)*4};
+    const Color rewardHue=battle.keyPickup ? courtKeyColors[sites[battle.node].region] : warpstoneColor;
+    if (rewarded) {
+        markerSparks(world,rewardFloor,battle.time,rewardHue,25,48);
+        world.disk(rewardFloor,27,9,alpha(rewardHue,185),false);
+        world.segment(rewardFloor,rewardSpot,5,alpha(rewardHue,80));
+    }
     const Surge* fire=nullptr;
     for (const auto& surge : battle.surges) {
         if (surge.age<0) continue;
@@ -422,25 +435,10 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         center(world,hero.position.x,hero.position.y-82,"PETRIFIED",1,cream);
     }
     if (collecting) drawPickups();
-    const bool collectKey=battle.keyPickup.has_value();
-    if (collectKey) {
-        const Vec floor=*battle.keyPickup;
-        const Vec p=floor+Vec{0,-26-std::sin(battle.time*5)*4};
-        const auto color=courtKeyColors[sites[battle.node].region];
-        markerSparks(world,floor,battle.time,color,25,48);
-        world.disk(floor,27,9,alpha(color,180),false);
-        world.segment(floor,p,5,alpha(color,72));
-        world.disk(p,25,17,alpha(ink,220));
-        keyIcon(world,p,2.1f,color);
-    }
-    if (battle.warpstonePickup) {
-        const Vec floor=*battle.warpstonePickup;
-        const Vec p=floor+Vec{0,-29-std::sin(battle.time*5)*4};
-        markerSparks(world,floor,battle.time,warpstoneColor,25,48);
-        world.disk(floor,27,9,alpha(warpstoneColor,190),false);
-        world.segment(floor,p,5,alpha(warpstoneColor,90));
-        world.disk(p,22,22,alpha(ink,220));
-        warpstoneIcon(world,p,1.35f);
+    if (rewarded) {
+        world.disk(rewardSpot,battle.keyPickup ? 25 : 22,battle.keyPickup ? 17 : 22,alpha(ink,220));
+        if (battle.keyPickup) keyIcon(world,rewardSpot,2.1f,rewardHue);
+        else warpstoneIcon(world,rewardSpot,1.35f);
     }
     if (sites[battle.node].modifier==SiteModifier::Mist && battle.fightingSite()) fog(cv,battle.time);
     scenery->front(world,theme,pan);
@@ -459,8 +457,13 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
     }
     endStage(drawing::stage.target,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
-    hud(battle,options,lesson,replay,showControls);
-    if (closing) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
+    hud(battle,options,lesson,replay,showControls,covered);
+    if (closing && !covered) {
+        // The banner keeps clear of heads, and of a reward in the air.
+        const float highest=std::min(hero.position.y,victim->position.y), lowest=std::max(hero.position.y,victim->position.y);
+        const bool low=(rewarded || highest<322) && lowest<384;
+        finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber,low ? 414.f : 196.f);
+    }
 }
 
 void View::draw(Screen screen, const Expedition& expedition, int selected, int menu,
@@ -479,7 +482,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
     case Screen::Chart:
-        chart(expedition,selected,time,challenge);
+        chart(expedition,selected,time,challenge,!message.empty());
         scenery->prepare(sites[selected].theme);
         break;
     case Screen::Chapter: chapter(sites[selected].region,expedition.character,time); break;
@@ -491,7 +494,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     case Screen::Victory:
     case Screen::Defeat:
         if (battle) {
-            field(*battle,options,lesson,replay,pulse,lesson>=0 || expedition.crossings<3);
+            field(*battle,options,lesson,replay,pulse,lesson>=0 || expedition.crossings<3,screen!=Screen::Field);
             if (screen!=Screen::Field) banner(screen,*battle,options,menu,lesson>=0,replay);
         }
         break;
@@ -499,9 +502,10 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     if (curtain>0) cv.rect(0,0,width,height,alpha(ink,static_cast<Uint8>(ease(curtain)*166)));
     if (!message.empty()) {
         const float w=textWidth(message,1)+20;
-        const float y=screen==Screen::Paused ? 476 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : 446;
-        panel(cv,480-w/2,y,w,20,amber,232);
-        center(cv,480,y+7,message,1,amber);
+        const float x=screen==Screen::Chart ? 418 : 480;
+        const float y=screen==Screen::Paused ? 476 : screen==Screen::Settings || screen==Screen::Bindings ? 513 : screen==Screen::Chart ? 482 : 446;
+        panel(cv,x-w/2,y,w,20,amber,232);
+        center(cv,x,y+7,message,1,amber);
     }
     if (canRetry(saveIssue) || (saveIssue==SaveIssue::Unreadable
         && (screen==Screen::Title || screen==Screen::CharacterSelect))) {

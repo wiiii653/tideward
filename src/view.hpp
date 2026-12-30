@@ -86,10 +86,10 @@ private:
     float shownSince = 0;
     void title(int menu, bool hasExpedition, Character character, float time);
     void characterSelect(int menu, float time);
-    void chart(const Expedition& expedition, int selected, float time, Challenge challenge);
-    void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls);
+    void chart(const Expedition& expedition, int selected, float time, Challenge challenge, bool told);
+    void field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls, bool covered);
     void paintBadge(const Battle& battle);
-    void hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls);
+    void hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls, bool covered);
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu, float time);
     void bindings(const Options& options, int menu, bool awaitingBinding, float time);

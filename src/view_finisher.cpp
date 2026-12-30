@@ -181,7 +181,7 @@ float finalBlowFall(float fall) {
     return fall<.4f ? fall*.5f : std::min(.7f,.2f+(fall-.4f)*(.5f/.3f));
 }
 
-void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue) {
+void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue, float middle) {
     const float t=victim.fall;
     const float in=ease(t/.12f), out=1-ease((t-.55f)/.15f);
     const float shown=in*out;
@@ -193,7 +193,7 @@ void finalBlowBanner(const Canvas& cv, const Fighter& victim, Color hue) {
     cv.rect(0,538-bar,960,2,alpha(hue,static_cast<Uint8>(200*shown)));
     const int scale=t<.05f ? 7 : t<.1f ? 6 : 5;
     const std::string_view label="FINAL BLOW";
-    const float y=196-scale*3.5f;
+    const float y=middle-scale*3.5f;
     const float w=textWidth(label,scale);
     const float slide=(1-in)*-90;
     cv.rect(480-w/2-24+slide,y-12,w+48,scale*7+24.f,alpha(ink,static_cast<Uint8>(200*shown)));

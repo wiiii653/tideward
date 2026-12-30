@@ -127,7 +127,7 @@ SDL_Texture* View::chartSheet(int region) {
     return sheet.map;
 }
 
-void View::chart(const Expedition& run, int selected, float time, Challenge challenge) {
+void View::chart(const Expedition& run, int selected, float time, Challenge challenge, bool told) {
     const int region=sites[selected].region;
     const auto& chapter=regions[region];
     const auto trail=run.drake();
@@ -344,9 +344,11 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
 
     const char* chartHint=carrying ? "ENTER DELIVER STONE" : open ? "ENTER CROSS"
         : replay ? "ENTER REPLAY" : "ARROWS SELECT SITE";
-    label(cv,{25,487},chartHint,2,cream);
+    label(cv,{25,490},chartHint,2,cream);
+    // A message takes the place of the hint in the middle.
     float x=300;
-    if (replay && run.warpstoneDelivered) x=keycap(cv,x,485,"C / LS",challengeNames[static_cast<std::size_t>(challenge)]);
+    if (told) x=0;
+    else if (replay && run.warpstoneDelivered) x=keycap(cv,x,485,"C / LS",challengeNames[static_cast<std::size_t>(challenge)]);
     else if (run.salvage>=2 && run.health<run.maxHealth()) x=keycap(cv,x,485,"R","FIELD KIT - 2 SALVAGE");
     keycap(cv,std::max(x,596.f),485,"Q / E","REGION");
     const auto technique=static_cast<std::size_t>(run.technique);

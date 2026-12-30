@@ -719,7 +719,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                     }
                 }
             }
-            if (battle.keyPickup && !capturedKey) {
+            // By now the reward has sprung clear of the last blow, and nobody has reached it yet.
+            const bool sprung=battle.enemies.back().body.fall>=.2f;
+            if (battle.keyPickup && sprung && !capturedKey) {
                 Expedition progress;
                 if (!battle.collecting() || !load(checkpoint,progress) || progress.done(battle.node)) return false;
                 crossing.draw();
@@ -731,7 +733,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 if (!frame("medusa-phase-three.bmp")) return false;
                 capturedMedusaPhase=true;
             }
-            if (battle.warpstonePickup && !capturedWarpstone) {
+            if (battle.warpstonePickup && sprung && !capturedWarpstone) {
                 Expedition progress;
                 if (!load(checkpoint,progress) || progress.done(finalNode) || !battle.collecting()) return false;
                 crossing.draw();
