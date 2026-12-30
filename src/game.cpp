@@ -760,12 +760,24 @@ void Battle::update(float dt, const Input& input) {
         return;
     }
     updateEffects(dt);
+    const auto animate = [&](Fighter& fighter, Vec before) {
+        const Vec movement = fighter.position - before;
+        const float distance = fighter.action == Action::Idle ? length(movement) : 0;
+        const float target = std::min(1.f, distance / (dt * 130.f));
+        fighter.pace += (target - fighter.pace) * std::min(1.f, dt * 18.f);
+        fighter.gait += dt * (5.f + 10.f * fighter.pace);
+        if (distance > 0) {
+            const float direction = dot(movement, fighter.facing) < 0 ? -1.f : 1.f;
+            // Shorter strides cover less ground per radian of the walk cycle.
+            fighter.walkPhase += direction * distance / (14.f * std::max(.25f,target));
+        }
+    };
     if (won || lost) {
         aftermath += dt;
         bossDefeat=std::max(0.f,bossDefeat-dt);
         if (won) {
             player.timer += dt;
-            player.gait += dt * 5;
+            animate(player, player.position);
             if (player.action != Action::Idle && player.timer >= .60f) action(player, Action::Idle);
         }
         return;
@@ -774,12 +786,6 @@ void Battle::update(float dt, const Input& input) {
     petrified=std::max(0.f,petrified-dt);
     player.flash = std::max(0.f, player.flash - dt);
     player.cooldown = std::max(0.f, player.cooldown - dt);
-    const auto animate = [&](Fighter& fighter, Vec before) {
-        const float speed = fighter.action == Action::Idle ? length(fighter.position - before) / dt : 0;
-        const float target = std::min(1.f, speed / 130.f);
-        fighter.pace += (target - fighter.pace) * std::min(1.f, dt * 18.f);
-        fighter.gait += dt * (5.f + 10.f * fighter.pace);
-    };
     const Vec previousPlayer = player.position;
     updatePlayer(dt, input);
     commandTime = std::max(0.f, commandTime - dt);
