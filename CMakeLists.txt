@@ -25,6 +25,7 @@ add_executable(tideward WIN32
     src/view_landmarks.cpp
     src/view_chart.cpp
     src/view_ui.cpp
+    src/view_title.cpp
     src/sound.cpp
 )
 target_compile_features(tideward PRIVATE cxx_std_17)

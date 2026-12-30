@@ -31,7 +31,7 @@ inline constexpr struct {
     int pitch;
     int backY;
     int backWidth;
-} characters{44, 114, 206, 298, 222, 480, 112};
+} characters{44, 112, 206, 350, 222, 480, 112};
 
 inline constexpr struct {
     int rowY;

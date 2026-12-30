@@ -65,14 +65,21 @@ void Scenery::floor(const Canvas& cv, int theme, const std::vector<Light>& light
     }
 }
 
-void Scenery::postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time) {
+void Scenery::postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time, bool ground) {
     auto& place=places[static_cast<std::size_t>(theme)];
-    while (place.painted<=static_cast<int>(SceneLayer::Near)) prepare(theme);
+    while (place.painted<=static_cast<int>(ground ? SceneLayer::Floor : SceneLayer::Near)) prepare(theme);
     SDL_RenderSetClipRect(renderer,&frame);
     Canvas through=cv;
     through.shift=cv.shift+Vec{std::round((frame.x+frame.w*.5f-focus.x)*.5f)*2,std::round((frame.y+frame.h*.5f-focus.y)*.5f)*2};
     for (const auto which : {SceneLayer::Sky,SceneLayer::Far,SceneLayer::Near}) draw(through,place.layers[static_cast<std::size_t>(which)],0);
     sceneLife(through,theme,time);
+    if (auto* floor=ground ? place.layers[static_cast<std::size_t>(SceneLayer::Floor)] : nullptr) {
+        // Seen without its lamps, so it only holds the color of the place.
+        const Color dusk=sceneLight(theme).ambient;
+        SDL_SetTextureColorMod(floor,dusk.r,dusk.g,dusk.b);
+        draw(through,floor,0);
+        SDL_SetTextureColorMod(floor,255,255,255);
+    }
     SDL_RenderSetClipRect(renderer,nullptr);
 }
 

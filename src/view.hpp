@@ -25,6 +25,7 @@ enum class Setting { Music, Effects, Warnings, Fullscreen, Shake, Gore, Difficul
 
 namespace drawing {
 class Scenery;
+struct Canvas;
 struct Light;
 }
 
@@ -64,10 +65,16 @@ private:
     SDL_Texture* beginStage();
     void setCharacterPixels(CharacterPixels pixels);
     void endStage(SDL_Texture* stage, float zoom=1, Vec focus={width*.5f,height*.5f});
+    // Puts one part of the stage on the screen and leaves the rest of the screen alone.
+    void insetStage(SDL_Texture* stage, SDL_Rect area);
+    void place(const drawing::Canvas& cv, int theme, float time);
+    void coast(const drawing::Canvas& cv, float time, bool dawn);
     void vista(int theme, float time, Uint8 shade);
     int drakeMarkerSite = -1;
     Vec drakeMarkerFrom{};
     float drakeMarkerSince = 0, lastChartDraw = 0;
+    int shownCharacter = -1;
+    float shownSince = 0;
     void title(int menu, bool hasExpedition, Character character, float time);
     void characterSelect(int menu, float time);
     void chart(const Expedition& expedition, int selected, float time, Challenge challenge);
@@ -77,7 +84,7 @@ private:
     void banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay);
     void settings(const Options& options, int menu, float time);
     void bindings(const Options& options, int menu, bool awaitingBinding, float time);
-    void chapter(int region, float time);
+    void chapter(int region, Character character, float time);
     void ending(const Expedition& expedition, float time);
 };
 

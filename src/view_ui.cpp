@@ -224,157 +224,96 @@ static void menuRow(const Canvas& cv, float y, float h, int index, bool active) 
     } else if (index%2==0) cv.rect(235,y,490,h,alpha(ink,110));
 }
 
-constexpr std::array characterNames{"KNIGHT","WAR PRINCESS","WIZARD","SORCERESS"};
-
 } // namespace tideward::drawing
 
 namespace tideward {
 using namespace drawing;
 
-void View::title(int menu, bool hasExpedition, Character character, float time) {
-    const Canvas cv{renderer};
-    auto* stage=beginStage();
-    const float pan=.5f*std::sin(time*.13f);
-    scenery->sky(cv,titleTheme,pan);
-    // The beam goes round behind the tower; it is brightest as it crosses the viewer.
-    const Vec lamp{804+pan*6,146};
-    const float turn=time*.42f, reach=std::cos(turn);
-    for (float way : {-1.f,1.f}) {
-        const float side=way*reach, width=.10f+.08f*std::abs(std::sin(turn));
-        const Vec along{side*900,-26-20*std::sin(turn+way)}, across{0,900*width*(.35f+.65f*std::abs(side))};
-        const auto light=static_cast<Uint8>(34+52*std::abs(side));
-        cv.facet(lamp,lamp+along-across,lamp+along+across,alpha({255,226,158,255},light),alpha(amber,0),alpha(amber,0));
-        cv.facet(lamp,lamp+along-across*.4f,lamp+along+across*.4f,alpha({255,240,200,255},light),alpha(amber,0),alpha(amber,0));
-    }
-    scenery->near(cv,titleTheme,pan,time);
-    for (int i=5;i>0;--i) cv.disk(lamp,i*11.f,i*11.f,alpha(amber,static_cast<Uint8>(15+3*std::sin(time*2.3f))));
-    Canvas shore=cv;
-    shore.shift=cv.snap({-pan*4,0});
-    SDL_FRect ground{shore.shift.x-2.f*sceneMargin,0,2.f*layerWidth,2.f*layerHeight};
-    if (auto* ledge=scenery->painted(titleTheme,SceneLayer::Floor)) SDL_RenderCopyF(renderer,ledge,nullptr,&ground);
-    for (int i=0;i<40;i++) {
-        const float x=std::fmod(random(i,11)*1000+time*(5+random(i,81)*9),1000.f)-20;
-        const float y=560-std::fmod(random(i,43)*420+time*(9+random(i,81)*14),420.f);
-        cv.rect(x,y,2,2,alpha(i%4==0 ? amber : cream,static_cast<Uint8>(70+110*std::max(0.f,std::sin(time*1.4f+i)))));
-    }
-    // Darkness gathers in steps behind the menu.
-    for (int i=0;i<24;i++) cv.rect(i*20.f,0,20,height,alpha(ink,static_cast<Uint8>(176-i*7)));
-    Fighter keeper;
-    keeper.position={651,480};
-    keeper.gait=time*1.8f;
-    keeper.facing={-1,0};
-    figure(cv,keeper,playerStyle(character),false);
-    endStage(stage);
-    cv.frame(22,22,916,496,alpha(moss,100));
-    cv.line({52,95},{270,95},moss);
-    text(cv,{52,77},"THE DROWNED COAST",2,teal);
-    text(cv,{57,126},"TIDEWARD",8,alpha(ink,230));
-    text(cv,{52,120},"TIDEWARD",8,cream);
-    paragraph(cv,{54,198},"Carry the last light through a flooded coast. Find what keeps the waters rising.",34,cream);
-    constexpr std::array<std::string_view,5> labels{"CONTINUE","NEW EXPEDITION","TRAINING","OPTIONS","QUIT"};
-    for (int i=0;i<(hasExpedition ? 5 : 4);i++) {
-        button(cv,53,layout::title.menuY+i*layout::title.menuPitch,267,labels[i+(hasExpedition ? 0 : 1)],menu==i);
-    }
-    text(cv,{53,494},"ENTER SELECT  /  ARROWS MOVE",1,muted);
-}
-
-void View::characterSelect(int menu, float time) {
-    const Canvas cv{renderer};
-    auto* stage=beginStage();
-    scenery->sky(cv,titleTheme,0);
-    scenery->near(cv,titleTheme,0,time);
-    cv.rect(0,0,width,height,alpha(ink,172));
-    cv.frame(22,22,916,496,alpha(moss,100));
-    center(cv,480,53,"CHOOSE YOUR CHARACTER",4,cream);
-    cv.line({layout::characters.x,95},{width-layout::characters.x,95},rule);
-
-    constexpr std::array accents{teal,amber,frostAccent,flameAccent};
-    constexpr std::array lightAttacks{"SWORD SLASH","SWORD SLASH","FROST BOLT","FLAME FAN"};
-    constexpr std::array heavyAttacks{"HEAVY SWEEP","HEAVY SWEEP","LIGHTNING LANCE","FIRE RING"};
-    for (int i=0;i<static_cast<int>(playableCharacters.size());i++) {
-        const auto character=playableCharacters[i];
-        const bool active=menu==i;
-        const float x=layout::characters.x+i*layout::characters.pitch;
-        const float middle=x+layout::characters.width*.5f;
-        const Color accent=accents[i];
-        cv.rect(x,layout::characters.y,layout::characters.width,layout::characters.height,pane);
-        cv.disk({middle,224},75,75,alpha(accent,active ? 25 : 14));
-        cv.disk({middle,224},82,82,alpha(accent,active ? 92 : 51),false);
-        cv.disk({middle,224},85,85,alpha(accent,31),false);
-
-        Fighter preview;
-        preview.position={middle,322};
-        preview.facing={i%2==0 ? 1.f : -1.f,0};
-        preview.gait=time*1.7f+i;
-        figure(cv,preview,playerStyle(character),false,1.43f);
-
-        cv.rect(x,339,layout::characters.width,73,active ? blend(pane,accent,.13f) : pane);
-        cv.line({x,339},{x+layout::characters.width,339},active ? accent : rule);
-        center(cv,middle,349,characterNames[i],2,active ? accent : cream);
-        center(cv,middle,375,std::string("LIGHT / ")+lightAttacks[i],1,muted);
-        center(cv,middle,391,std::string("HEAVY / ")+heavyAttacks[i],1,muted);
-        cv.frame(x,layout::characters.y,layout::characters.width,layout::characters.height,active ? accent : rule);
-    }
-    endStage(stage);
-    button(cv,layout::characters.x,layout::characters.backY,layout::characters.backWidth,"BACK",false);
-    text(cv,{414,495},"ARROWS / D-PAD MOVE   ENTER / A SELECT   ESC / B BACK",1,muted);
-}
-
 void View::banner(Screen overlay, const Battle& battle, const Options& options, int menu, bool practice, bool replay) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
-    cv.rect(0,0,960,540,alpha(ink,171));
     const bool paused=overlay==Screen::Paused;
     const bool won=overlay==Screen::Victory;
-    panel(cv,274,147,412,paused ? 322 : 247,won ? teal : paused ? moss : coral);
+    const Color hue=won ? teal : paused ? moss : coral;
+    cv.rect(0,0,width,height,alpha(paused || won ? ink : Color{26,8,14,255},176));
     if (!paused) {
+        // The hero as this crossing left them, in a window onto the place.
+        constexpr SDL_Rect card{94,148,160,246};
+        constexpr float ground=304, floor=344;
+        const int theme=sites[static_cast<std::size_t>(battle.node)].theme;
+        const Vec focus{theme==0 ? 330.f : 480.f,236-ground+card.y+card.h*.5f};
+        plate(cv,card.x-4.f,card.y-4.f,card.w+8.f,card.h+8.f,outline,blend(rule,hue,.6f));
+        auto* stage=beginStage();
+        scenery->postcard(cv,theme,card,focus,battle.time,true);
+        for (int i=0;i<5;++i) cv.rect(static_cast<float>(card.x),card.y+card.h-(i+1)*10.f,static_cast<float>(card.w),10,alpha(ink,static_cast<Uint8>(150-i*28)));
+        if (!won) cv.rect(static_cast<float>(card.x),static_cast<float>(card.y),static_cast<float>(card.w),static_cast<float>(card.h),alpha({22,8,18,255},132));
+        else for (int i=0;i<3;++i) cv.disk({174,floor},64-i*17.f,17-i*4.f,alpha(teal,28));
+        mood=sceneMood(theme);
+        mood.source=mood.source-focus+Vec{card.x+card.w*.5f,card.y+card.h*.5f};
         Fighter pose;
-        pose.position={185,379};
+        pose.position={won ? 172.f : 196.f,won ? floor : floor-8};
         pose.gait=battle.player.gait;
-        pose.shieldRaise=won && !castsSpells(battle.character) ? .55f : 0.f;
-        if (won && castsSpells(battle.character)) {
+        if (!won) {
+            pose.health=0;
+            pose.fall=1.6f;
+        } else if (castsSpells(battle.character)) {
             pose.action=Action::Heavy;
             pose.timer=attackProfile(pose.action,battle.character)->impact*.74f;
-        }
-        figure(cv,pose,playerStyle(battle.character),options.gore,1.24f,false);
+        } else pose.shieldRaise=.55f;
+        figure(cv,pose,playerStyle(battle.character),options.gore,1.30f,false);
+        insetStage(stage,card);
     }
+    panel(cv,274,147,412,paused ? 322 : 247,hue);
     const bool recovered=won && !replay && battle.node==finalNode;
     const auto victory=practice ? "TRAINING COMPLETE" : replay ? "REPLAY CLEARED"
         : recovered ? "WARPSTONE RECOVERED" : "CROSSING SECURED";
-    center(cv,480,183,paused ? "EXPEDITION PAUSED" : won ? victory : battle.challenge==Challenge::Timed && battle.player.health>0 ? "TIME EXPIRED" : "LAMP EXTINGUISHED",3,won ? teal : cream);
-    center(cv,480,222,paused ? (practice ? "TRAINING YARD" : sites[battle.node].name)
+    centerLabel(cv,480,176,paused ? "EXPEDITION PAUSED" : won ? victory : battle.challenge==Challenge::Timed && battle.player.health>0 ? "TIME EXPIRED" : "LAMP EXTINGUISHED",3,
+                won ? teal : paused ? cream : Color{255,172,150,255});
+    center(cv,480,212,paused ? (practice ? "TRAINING YARD" : sites[static_cast<std::size_t>(battle.node)].name)
         : recovered ? "TAKE THE WARPSTONE TO LANTERN"
-        : won && !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[battle.node].reward)
-        : "THE CHART CHECKPOINT IS INTACT",1,muted);
-    if (won && battle.courtKey)
-        center(cv,480,238,std::string(battle.courtKey->name)+" RECOVERED",1,courtKeyColors[sites[battle.node].region]);
+        : won && !replay ? (practice ? "YOUR EXPEDITION IS READY" : sites[static_cast<std::size_t>(battle.node)].reward)
+        : "THE CHART CHECKPOINT IS INTACT",2,won ? amber : muted);
+    if (won && battle.courtKey) {
+        const auto found=std::string(battle.courtKey->name)+" RECOVERED";
+        const Color own=courtKeyColors[static_cast<std::size_t>(sites[static_cast<std::size_t>(battle.node)].region)];
+        center(cv,490,236,found,1,own);
+        keyIcon(cv,{476-textWidth(found,1)/2,239},.8f,own);
+    }
     button(cv,320,256,320,paused ? "RESUME" : recovered ? "RETURN TO THE COAST"
         : won ? "CONTINUE" : "RETRY CROSSING",menu==0);
     if (!won) button(cv,320,301,320,practice ? "RETURN TO TITLE" : "RETURN TO CHART",menu==1);
     if (paused) button(cv,320,346,320,"OPTIONS",menu==2);
     if (won) {
-        const std::string summary=std::to_string(static_cast<int>(std::ceil(battle.time)))+"S   /   PARRIES "
-            +std::to_string(battle.parries)+"   /   DAMAGE TAKEN "
-            +std::to_string(static_cast<int>(std::ceil(battle.damageTaken)));
-        center(cv,480,311,summary,1,teal);
-        center(cv,480,335,"BEST CHAIN  "+std::to_string(battle.bestChain),1,amber);
+        const std::array<std::pair<const char*,std::string>,4> tally{{
+            {"TIME",std::to_string(static_cast<int>(std::ceil(battle.time)))+"S"},
+            {"PARRIES",std::to_string(battle.parries)},
+            {"DAMAGE TAKEN",std::to_string(static_cast<int>(std::ceil(battle.damageTaken)))},
+            {"BEST CHAIN",std::to_string(battle.bestChain)}}};
+        cv.rect(300,302,360,48,alpha(ink,120));
+        for (std::size_t i=0;i<tally.size();++i) {
+            const float x=345+i*90.f;
+            if (i>0) cv.rect(x-46,308,1,36,rule);
+            center(cv,x,309,tally[i].second,2,i==3 ? amber : cream);
+            center(cv,x,332,tally[i].first,1,muted);
+        }
     }
     if (paused) {
-        center(cv,480,398,controlName(options,Binding::Light)+" LIGHT   "+controlName(options,Binding::Heavy)
+        center(cv,480,396,controlName(options,Binding::Light)+" LIGHT   "+controlName(options,Binding::Heavy)
             +" HEAVY   "+controlName(options,Binding::Guard)+" GUARD",1,cream);
-        center(cv,480,414,controlName(options,Binding::Dodge)+" DODGE   "+controlName(options,Binding::Flare)+" FLARE",1,cream);
+        center(cv,480,412,controlName(options,Binding::Dodge)+" DODGE   "+controlName(options,Binding::Flare)+" FLARE",1,cream);
         const char* moves= battle.character==Character::Wizard ? "FROST BOLT   /   LIGHTNING LANCE"
             : battle.character==Character::Sorceress ? "FLAME FAN   /   FIRE RING" : "FORWARD + HEAVY TO LUNGE";
-        center(cv,480,430,moves,1,teal);
+        center(cv,480,428,moves,1,teal);
     }
-    center(cv,480,paused ? 450 : 367,"ENTER SELECT  /  ARROWS MOVE",1,muted);
+    keycap(cv,keycap(cv,396,paused ? 445.f : 364.f,"ENTER","SELECT"),paused ? 445.f : 364.f,"ARROWS","MOVE");
 }
 
 void View::settings(const Options& options, int menu, float time) {
     const Canvas cv{renderer};
     vista(titleTheme,time,125);
     panel(cv,208,57,544,460);
-    text(cv,{235,92},"OPTIONS",4,cream);
-    text(cv,{235,132},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
+    label(cv,{235,80},"OPTIONS",4,cream);
+    cv.rect(235,119,490,2,rule);
+    text(cv,{725-textWidth("UP / DOWN SELECT   LEFT / RIGHT ADJUST",1),103},"UP / DOWN SELECT   LEFT / RIGHT ADJUST",1,muted);
     constexpr std::array labels{"MUSIC VOLUME","EFFECTS VOLUME","WARNING VOLUME","FULLSCREEN","CAMERA SHAKE","GORE",
         "DIFFICULTY","INTEGER SCALING","VSYNC","HAZARD COLORS","REDUCE FLASHES","PIXEL ART","CHARACTER PIXELS","REMAP CONTROLS","BACK"};
     const std::array<std::string,static_cast<int>(Setting::Count)> values{std::to_string(options.music*10)+"%",
@@ -403,9 +342,10 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding, floa
     const Canvas cv{renderer};
     vista(titleTheme,time,125);
     panel(cv,208,57,544,460);
-    text(cv,{235,87},"CONTROLS",4,cream);
-    text(cv,{474,126},"KEYBOARD",1,muted);
-    text(cv,{624,126},"CONTROLLER",1,muted);
+    label(cv,{235,80},"CONTROLS",4,cream);
+    cv.rect(235,119,490,2,rule);
+    text(cv,{474,128},"KEYBOARD",1,teal);
+    text(cv,{624,128},"CONTROLLER",1,teal);
     for (int i=0;i<static_cast<int>(bindingCount)+2;++i) {
         const float y=layout::bindings.rowY+i*layout::bindings.rowPitch;
         const bool active=i==menu;
@@ -421,23 +361,54 @@ void View::bindings(const Options& options, int menu, bool awaitingBinding, floa
         : "ENTER / A CHANGE   /   ARROW KEYS ALWAYS MOVE",1,awaitingBinding ? amber : muted);
 }
 
-void View::chapter(int region, float time) {
+// Darkness gathers in steps from the left, so writing can stand on the scene itself.
+static void aside(const Canvas& cv, float reach, int strength) {
+    constexpr int steps=24;
+    for (int i=0;i<steps;++i) cv.rect(i*reach/steps,0,reach/steps,height,alpha(ink,static_cast<Uint8>(strength*(steps-i)/steps)));
+}
+
+void View::chapter(int region, Character character, float time) {
     const Canvas cv{renderer};
-    vista(sites[regions[region].first].theme,time,0);
-    panel(cv,35,119,650,291);
-    text(cv,{59,142},"CHAPTER "+std::to_string(region+1),2,teal);
-    text(cv,{58,172},regions[region].name,4,cream);
-    paragraph(cv,{61,227},regions[region].arrival,46,cream);
+    const int theme=sites[static_cast<std::size_t>(regions[static_cast<std::size_t>(region)].first)].theme;
+    const Color hue=courtKeyColors[static_cast<std::size_t>(region)];
+    auto* stage=beginStage();
+    place(cv,theme,time);
+    aside(cv,800,214);
+    // The traveler stops to take the place in.
+    mood=sceneMood(theme);
+    Fighter traveler;
+    traveler.position={742,414};
+    traveler.gait=time*1.7f;
+    figure(cv,traveler,playerStyle(character),false,1.6f,false);
+    scenery->front(cv,theme,0);
+    endStage(stage);
+    label(cv,{62,112},"CHAPTER "+std::to_string(region+1),2,hue);
+    cv.rect(62,134,150,2,alpha(hue,150));
+    cv.diamond({222,135},4,hue);
+    label(cv,{58,150},regions[static_cast<std::size_t>(region)].name,5,cream);
+    paragraph(cv,{62,214},regions[static_cast<std::size_t>(region)].arrival,42,cream,2,11);
     button(cv,61,332,260,"OPEN CHART [ENTER]",true);
 }
 
 void View::ending(const Expedition& expedition, float time) {
     const Canvas cv{renderer};
-    vista(titleTheme,time,0);
-    panel(cv,35,119,520,291,amber);
-    text(cv,{58,153},"THE CURSE BREAKS",4,cream);
-    paragraph(cv,{61,219},"The warpstone rekindles the beacon. By dawn, the statues on the quay stir and the first boats find their way home.",35,cream);
-    text(cv,{61,304},"CROSSINGS SECURED  "+std::to_string(expedition.crossings)+" / "+std::to_string(nodeCount-1),1,teal);
+    auto* stage=beginStage();
+    coast(cv,time,true);
+    aside(cv,640,196);
+    mood=sceneMood(titleTheme);
+    mood.key={255,214,164,255};
+    Fighter keeper;
+    keeper.position={651,480};
+    keeper.gait=time*1.7f;
+    keeper.facing={-1,0};
+    figure(cv,keeper,playerStyle(expedition.character),false,1.12f,false);
+    endStage(stage);
+    label(cv,{62,112},"THE DROWNED COAST",2,amber);
+    cv.rect(62,134,196,2,alpha(amber,150));
+    cv.diamond({268,135},4,amber);
+    label(cv,{58,150},"THE CURSE BREAKS",5,cream);
+    paragraph(cv,{62,214},"The warpstone rekindles the beacon. By dawn, the statues on the quay stir and the first boats find their way home.",40,cream,2,11);
+    text(cv,{62,308},"CROSSINGS SECURED  "+std::to_string(expedition.crossings)+" / "+std::to_string(nodeCount-1),1,teal);
     button(cv,61,332,200,"TITLE [ENTER]",true);
     button(cv,276,332,250,"EXPLORE CHART [E]",false);
 }

@@ -1488,14 +1488,17 @@ void headland(Painter& p, const Look& look) {
 }
 
 void ledge(Painter& p, const Look& look) {
-    Outline rock{{216,272}};
-    for (int i=0;i<=28;++i) rock.push_back({222+i*10.f,238-1.6f*random(i,501)-(i<3 ? -9.f+i*3 : 0)});
+    Outline rock{{198,272},{201,266},{207,264},{209,258},{214,257},{217,250},{223,249},{226,243},{233,241}};
+    for (int i=2;i<=28;++i) rock.push_back({222+i*10.f,238-1.6f*random(i,501)});
     rock.push_back({510,272});
     p.shape(rock,[&](int x,int y) {
         const float face=std::floor((fractal(x*.05f,y*.10f,14)-.5f)*7)/7;
         const float path=std::max(0.f,1-std::abs(x-look.light.source.x)/90);
         return look.floor.pick((y<241 ? .52f+path*.22f : .26f)+face*.6f-(y-240)*.007f,x,y,.4f); });
-    for (int i=0;i<22;++i) grass(p,look.floor,232+i*13.f+random(i,511)*8,239,8+random(i,512)*9,i+80,.26f);
+    for (int i=1;i<22;++i) grass(p,look.floor,232+i*13.f+random(i,511)*8,239,8+random(i,512)*9,i+80,.26f);
+    boulder(p,look.floor,{193,272},9,7,1,.34f,61);
+    boulder(p,look.floor,{178,272},6,4,1,.30f,62);
+    boulder(p,look.floor,{216,262},8,8,1,.40f,63);
 }
 
 } // namespace

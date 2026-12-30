@@ -32,7 +32,7 @@ public:
     void floor(const Canvas& cv, int theme, const std::vector<Light>& lights, float flash, float time);
     void front(const Canvas& cv, int theme, float pan);
     // A window onto a place, centered on a point in it, for looking at it from the chart.
-    void postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time);
+    void postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time, bool ground = false);
     SDL_Texture* painted(int theme, SceneLayer which) { return layer(theme,which); }
 
 private:

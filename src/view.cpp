@@ -123,10 +123,22 @@ void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     stagedText.clear();
 }
 
-// A place with nobody in it, for screens that sit in front of one.
-void View::vista(int theme, float time, Uint8 shade) {
-    auto* stage=beginStage();
-    const Canvas cv{renderer};
+void View::insetStage(SDL_Texture* stage, SDL_Rect area) {
+    if (!stage) return;
+    deferredText=nullptr;
+    drawing::stage={};
+    mood={};
+    SDL_SetRenderTarget(renderer,nullptr);
+    const int unit=pixelArt ? 2 : 1;
+    const SDL_Rect from{area.x/unit,area.y/unit,area.w/unit,area.h/unit};
+    SDL_RenderCopy(renderer,stage,&from,&area);
+    if (!pixelArt) return;
+    SDL_SetRenderDrawColor(renderer,0,0,0,26);
+    for (int y=area.y+1;y<area.y+area.h;y+=2) SDL_RenderDrawLine(renderer,area.x,y,area.x+area.w-1,y);
+}
+
+// A place with nobody in it.
+void View::place(const Canvas& cv, int theme, float time) {
     const float pan=.4f*std::sin(time*.13f);
     scenery->sky(cv,theme,pan);
     scenery->near(cv,theme,pan,time);
@@ -134,7 +146,14 @@ void View::vista(int theme, float time, Uint8 shade) {
     sceneLamps(lights,theme,time,false);
     lights.push_back({{480,360},420,{255,240,220,255},.24f});
     if (theme!=titleTheme) scenery->floor(cv,theme,lights,0,time);
-    scenery->front(cv,theme,pan);
+}
+
+void View::vista(int theme, float time, Uint8 shade) {
+    auto* stage=beginStage();
+    const Canvas cv{renderer};
+    if (theme==titleTheme) coast(cv,time,false);
+    else place(cv,theme,time);
+    scenery->front(cv,theme,0);
     cv.rect(0,0,width,height,alpha(ink,shade));
     endStage(stage);
 }
@@ -406,7 +425,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
         chart(expedition,selected,time,challenge);
         scenery->prepare(sites[selected].theme);
         break;
-    case Screen::Chapter: chapter(sites[selected].region,time); break;
+    case Screen::Chapter: chapter(sites[selected].region,expedition.character,time); break;
     case Screen::Ending: ending(expedition,time); break;
     case Screen::Settings: settings(options,menu,time); break;
     case Screen::Bindings: bindings(options,menu,awaitingBinding,time); break;
