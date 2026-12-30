@@ -269,7 +269,58 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
     return lights;
 }
 
-void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls, bool covered) {
+// The rules stop with the last blow. On screen the rain keeps falling, the swing that felled the hero
+// follows through and whoever dealt it comes to rest. This is a copy: none of it reaches the rules.
+static Battle settled(Battle battle) {
+    const float since=battle.aftermath;
+    battle.time+=since;
+    battle.petrified=std::max(0.f,battle.petrified-since);
+    battle.player.flash=std::max(0.f,battle.player.flash-since);
+    for (auto& enemy : battle.enemies) {
+        auto& body=enemy.body;
+        if (body.health<=0) continue;
+        body.flash=std::max(0.f,body.flash-since);
+        body.gait+=since*5;
+        body.pace*=1-ease(since/.16f);
+        constexpr float relax=.24f, crouch=DrakeDive::recovery-DrakeDive::leapBack;
+        switch (body.action) {
+        case Action::Windup:
+            body.windup*=1-ease(since/relax);
+            if (since>=relax) body.action=Action::Idle;
+            break;
+        case Action::Strike:
+            body.timer+=since;
+            if (body.timer<=.16f) break;
+            body.timer-=.16f;
+            body.previousAction=Action::Strike;
+            body.action=Action::Recover;
+            break;
+        case Action::Breathe:
+            body.timer+=since;
+            if (body.timer>=(enemy.type==EnemyType::Caller ? .54f : Surge::fireWarning+Surge::afterglow)) body.action=Action::Idle;
+            break;
+        case Action::Landed:
+            body.timer=body.timer<crouch ? std::min(body.timer+since,crouch) : body.timer+since;
+            if (body.timer>=DrakeDive::recovery) body.action=Action::Idle;
+            break;
+        case Action::Takeoff:
+        case Action::Dive:
+            break;
+        default:
+            body.timer+=since;
+        }
+    }
+    for (auto& surge : battle.surges) surge.age+=since;
+    battle.surges.erase(std::remove_if(battle.surges.begin(),battle.surges.end(),[](const Surge& surge) {
+        return surge.age>=surge.warning()+Surge::afterglow;
+    }),battle.surges.end());
+    return battle;
+}
+
+void View::field(const Battle& fight, const Options& options, int lesson, bool replay, float pulse, bool showControls, bool covered) {
+    std::optional<Battle> rest;
+    if (fight.aftermath>0) rest=settled(fight);
+    const Battle& battle=rest ? *rest : fight;
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const FinisherCue cue=finisherCue(battle);
     paintBadge(battle);
@@ -457,7 +508,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
     }
     endStage(drawing::stage.target,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
-    hud(battle,options,lesson,replay,showControls,covered);
+    hud(fight,options,lesson,replay,showControls,covered);
     if (closing && !covered) {
         // The banner keeps clear of heads, and of a reward in the air.
         constexpr std::array<float,4> heights{100,96,142,118};

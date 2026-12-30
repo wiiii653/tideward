@@ -6,6 +6,7 @@
 - Lamps, spells, fire, and warnings light the floor. Fighters throw shadows, catch the light of the scene on their edges, and have a pale rim that sets them apart from the ground.
 - Attack arcs, landing rings, hazards, and beams are now solid zones with a bright edge. Arcs and rings fill outward, beams close in from both sides, and the blow lands when they are full.
 - Attacks leave a colored sweep and a burst where they connect, and struck bodies are thrown back. Dodges tuck into a roll, falls have weight, and footsteps match the ground covered.
+- When a hero falls, the blow follows through, hazards play out, and the weather keeps moving. The scene used to freeze until the defeat screen opened.
 - Rebuilt fire, frost, and lightning, and redrew the Wizard, the Sorceress, and Medusa with readable faces, hair, and layered clothes.
 - The arena fills the whole screen. A portrait, gauges, and boss bar sit on top of it, and a title card names each place on arrival.
 - The chart is a painted map of each region with a landmark for every site, marks for relics, court keys, and guardians, and a view of the selected place.
