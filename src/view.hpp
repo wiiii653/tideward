@@ -62,6 +62,15 @@ private:
     Surface pixel, sharp, coarse;
     SDL_Texture* badge = nullptr;
     bool pixelArt = true;
+    // A window that is not a whole multiple of the canvas would show art pixels of uneven widths.
+    // The picture is then gathered at the next whole multiple and filtered down to the window.
+    SDL_Texture* frame = nullptr;
+    int frameScale = 0;
+    bool software = false, framed = false, scanlines = true;
+    void openFrame();
+    void closeFrame();
+    void toFrame();
+    void scan(SDL_Rect area);
     SDL_Texture* beginStage();
     void setCharacterPixels(CharacterPixels pixels);
     void endStage(SDL_Texture* stage, float zoom=1, Vec focus={width*.5f,height*.5f});

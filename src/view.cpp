@@ -25,11 +25,13 @@ View::View(SDL_Renderer* r) : renderer(r), scenery(std::make_unique<Scenery>(r))
     pixel=surface(2);
     coarse=surface(4);
     badge=canvas(44,44);
+    SDL_RendererInfo info{};
+    software=SDL_GetRendererInfo(r,&info)!=0 || (info.flags&SDL_RENDERER_SOFTWARE)!=0;
 }
 
 View::~View() {
     for (const auto& sheet : charts) if (sheet.map) SDL_DestroyTexture(sheet.map);
-    if (badge) SDL_DestroyTexture(badge);
+    for (auto* texture : {badge,frame}) if (texture) SDL_DestroyTexture(texture);
     for (const auto& surface : {pixel,sharp,coarse})
         for (auto* texture : {surface.canvas,surface.scratch,surface.shape,surface.edge}) if (texture) SDL_DestroyTexture(texture);
 }
@@ -47,6 +49,50 @@ bool View::setVSync(bool enabled) {
 bool View::vsyncEnabled() const {
     SDL_RendererInfo info{};
     return SDL_GetRendererInfo(renderer,&info)==0 && (info.flags&SDL_RENDERER_PRESENTVSYNC)!=0;
+}
+
+void View::openFrame() {
+    framed=false;
+    float scale=1;
+    SDL_RenderGetScale(renderer,&scale,nullptr);
+    const bool whole=std::abs(scale-std::round(scale))<.01f;
+    // Between one and two window pixels per line, scanlines would only beat against the window.
+    scanlines=whole || scale>=2;
+    if (whole) return;
+    // The software renderer pays for every pixel, so it only goes as far as the canvas itself.
+    const int unit=software ? 1 : static_cast<int>(std::ceil(scale));
+    if (!frame || unit!=frameScale) {
+        if (frame) SDL_DestroyTexture(frame);
+        frame=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA8888,SDL_TEXTUREACCESS_TARGET,width*unit,height*unit);
+        frameScale=unit;
+        if (!frame) return;
+        SDL_SetTextureBlendMode(frame,SDL_BLENDMODE_NONE);
+        SDL_SetTextureScaleMode(frame,SDL_ScaleModeLinear);
+    }
+    framed=true;
+    toFrame();
+}
+
+void View::toFrame() {
+    SDL_SetRenderTarget(renderer,framed ? frame : nullptr);
+    if (framed) SDL_RenderSetScale(renderer,static_cast<float>(frameScale),static_cast<float>(frameScale));
+}
+
+void View::closeFrame() {
+    if (!framed) return;
+    framed=false;
+    toFrame();
+    SDL_RenderCopy(renderer,frame,nullptr,nullptr);
+}
+
+// Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail.
+void View::scan(SDL_Rect area) {
+    if (!pixelArt || !scanlines) return;
+    std::array<SDL_Rect,height/2> lines;
+    int count=0;
+    for (int y=area.y+1;y<area.y+area.h;y+=2) lines[static_cast<std::size_t>(count++)]={area.x,y,area.w,1};
+    SDL_SetRenderDrawColor(renderer,0,0,0,26);
+    SDL_RenderFillRects(renderer,lines.data(),count);
 }
 
 namespace {
@@ -99,7 +145,7 @@ void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     drawing::stage={};
     characterStage={};
     mood={};
-    SDL_SetRenderTarget(renderer,nullptr);
+    toFrame();
     const int stageWidth=pixelArt ? width/2 : width;
     const int stageHeight=pixelArt ? height/2 : height;
     const float k=static_cast<float>(stageWidth)/width;
@@ -112,11 +158,7 @@ void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     const SDL_Rect crop{source.x*upscale,source.y*upscale,source.w*upscale,source.h*upscale};
     SDL_RenderCopy(renderer,stage,&crop,nullptr);
     const Canvas cv{renderer};
-    if (pixelArt) {
-        // Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail.
-        cv.color({0,0,0,26});
-        for (int y=1;y<height;y+=2) SDL_RenderDrawLine(renderer,0,y,width,y);
-    }
+    scan({0,0,width,height});
     const float sx=static_cast<float>(stageWidth)/w, sy=static_cast<float>(stageHeight)/h;
     for (const auto& label : stagedText)
         text(cv,{(label.position.x-source.x/k)*sx,(label.position.y-source.y/k)*sy},label.value,label.scale,label.color);
@@ -128,13 +170,11 @@ void View::insetStage(SDL_Texture* stage, SDL_Rect area) {
     deferredText=nullptr;
     drawing::stage={};
     mood={};
-    SDL_SetRenderTarget(renderer,nullptr);
+    toFrame();
     const int unit=pixelArt ? 2 : 1;
     const SDL_Rect from{area.x/unit,area.y/unit,area.w/unit,area.h/unit};
     SDL_RenderCopy(renderer,stage,&from,&area);
-    if (!pixelArt) return;
-    SDL_SetRenderDrawColor(renderer,0,0,0,26);
-    for (int y=area.y+1;y<area.y+area.h;y+=2) SDL_RenderDrawLine(renderer,area.x,y,area.x+area.w-1,y);
+    scan(area);
 }
 
 // A place with nobody in it.
@@ -418,6 +458,11 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
     pixelArt=options.pixelArt;
     cv.color(ink);
     SDL_RenderClear(renderer);
+    openFrame();
+    if (framed) {
+        cv.color(ink);
+        SDL_RenderClear(renderer);
+    }
     switch (screen) {
     case Screen::Title: title(menu,hasExpedition,expedition.character,time); break;
     case Screen::CharacterSelect: characterSelect(menu,time); break;
@@ -459,6 +504,7 @@ void View::draw(Screen screen, const Expedition& expedition, int selected, int m
             text(cv,{layout::saveStatus.retryX+9,y},"RETRY SAVE [F5 / LS CLICK]",1,teal);
         }
     }
+    closeFrame();
 }
 
 }

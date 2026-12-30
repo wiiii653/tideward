@@ -103,7 +103,7 @@ void View::paintBadge(const Battle& battle) {
     close.posing=true;
     figure(close,face,style,false,size,false);
     drawing::stage={};
-    SDL_SetRenderTarget(renderer,nullptr);
+    toFrame();
 }
 
 void View::hud(const Battle& battle, const Options& options, int lesson, bool replay, bool showControls) {
