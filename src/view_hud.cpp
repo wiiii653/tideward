@@ -174,8 +174,10 @@ void View::hud(const Battle& battle, const Options& options, int lesson, bool re
         cv.rect(in,in+b,b,height-in*2-b*2,tint);
         cv.rect(width-in-b,in+b,b,height-in*2-b*2,tint);
     }
-    scrim(cv,0,80,150);
-    scrim(cv,height,boss || showControls ? -72.f : -48.f,150);
+    // Pale stone needs a deeper shade behind the names than a night sky does.
+    const bool pale=site.theme==9 && lesson<0;
+    scrim(cv,0,pale ? 104.f : 80.f,pale ? 232 : 150);
+    scrim(cv,height,boss || showControls ? -72.f : -48.f,pale ? 226 : 150);
 
     // The hero: a face, vitality, stamina and whatever is lending a hand.
     const Color own=heroHue(playerStyle(battle.character));

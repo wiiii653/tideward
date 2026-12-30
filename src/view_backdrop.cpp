@@ -1314,6 +1314,8 @@ void foreground(Painter& p, const Look& look, int theme) {
                 crystal(p,{mirror(bank,18+i*8.f),268},-pi*.5f+(i-1.5f)*.18f*(bank ? -1 : 1),30-i*4.f,7,
                         violet ? rgb(0x4c2378) : rgb(0x174e78),violet ? rgb(0x9a4fd0) : rgb(0x37a3bd),violet ? rgb(0xd59af5) : rgb(0x9ceee4));
             }
+            // Dark rock around their feet, where the keys are written.
+            if (theme==8) boulder(p,stone,{mirror(bank,30),279},62,24,bank ? -1.f : 1.f,.02f,bank+71);
         }
         break;
     case 9:
