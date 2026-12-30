@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Repainted every arena as layered pixel art, with its own sky, landmark, floor, light source, and foreground: a moonlit quay, a dead orchard, a drowned abbey, and the floodgate on the Coast, a kiln road and a forge hall in the Ashen Reach, sunken steps and a crystal court in the Deep, and a marble arcade and Medusa's temple in the Ivory Expanse. Layers drift apart as you move.
+- Lamps, spells, fire, and warnings light the floor. Fighters throw shadows, catch the light of the scene on their edges, and have a pale rim that sets them apart from the ground.
+- Attack arcs, landing rings, hazards, and beams are now solid zones with a bright edge. Arcs and rings fill outward, beams close in from both sides, and the blow lands when they are full.
+- Attacks leave a colored sweep and a burst where they connect, and struck bodies are thrown back. Dodges tuck into a roll, falls have weight, and footsteps match the ground covered.
+- Rebuilt fire, frost, and lightning, and redrew the Wizard, the Sorceress, and Medusa with readable faces, hair, and layered clothes.
+- The arena fills the whole screen. A portrait, gauges, and boss bar sit on top of it, and a title card names each place on arrival.
+- The chart is a painted map of each region with a landmark for every site, marks for relics, court keys, and guardians, and a view of the selected place.
+- The title, character cards, chapters, results, options, and ending are set inside the world of the game. Each character card shows that hero's light attack.
+- Fixed diagonal lines and rings that were missing from most of the screen while Pixel Art was on, including the edges of hazards and the Drake's landing ring.
+- Art pixels keep one size at any window size. The default window used to mix 2 and 3 pixel steps and lose strokes of small text.
 - Added Character Pixels to Options, which sets how finely heroes and enemies are drawn in battle: Match Arena (the default), Off for full detail, 2 px, or 4 px. It works with Pixel Art on or off and never coarsens health bars, attack warnings, or text.
 - Options now use the `TIDEWARD-OPTIONS-7` format. Earlier option files still load, with Character Pixels set to Match Arena.
 

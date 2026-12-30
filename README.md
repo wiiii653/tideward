@@ -14,7 +14,7 @@ Choose **Fortify Vitality** on the chart to raise your maximum and current vital
 
 ## The four court keys
 
-Look for key icons on the regional charts. The Copper, Cinder, Pearl, and Ivory keys are guarded in caches, one per region. Clear a cache and walk over the revealed key to collect it and save the crossing. Select Medusa's Court on the chart to see which keys you still need. Caches cleared in older saves count toward the four keys, and completed campaigns stay accessible.
+Look for key icons on the regional charts, beside the names of the caches. The Copper, Cinder, Pearl, and Ivory keys are guarded in caches, one per region. Clear a cache and walk over the revealed key to collect it and save the crossing. Select Medusa's Court on the chart to see which keys you still need. Caches cleared in older saves count toward the four keys, and completed campaigns stay accessible.
 
 After defeating Medusa, collect the warpstone from her body. The chart returns to the Drowned Coast with **Lantern** selected. Choose **Deliver Stone** to light the beacon and finish the quest. If you quit while carrying the warpstone, **Continue** takes you back to Lantern. Expeditions completed in earlier versions keep their ending.
 
@@ -56,13 +56,13 @@ Select **Training** to try any character without affecting your expedition. Use 
 
 After three crossings, a winged marker appears over an open route on the regional chart. It moves after each victory. A red marker means the drake is hunting and will intercept that crossing. Beat the drake and the site's defenders to drive it off and earn three extra salvage. When the drake plants its feet and its jaws start to glow, sidestep the marked lane before it breathes fire. A flare can interrupt the wind-up if you're close enough.
 
-Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Weapon trails and spell effects show where an attack lands. Each attack damages an enemy at most once.
+Rakers sometimes commit to a long pounce, Bulwarks protect their front, and Wisps retreat after striking. Weapon trails and spell effects show where an attack lands. A warning on the ground fills up as the blow approaches, and the blow lands when it is full. Each attack damages an enemy at most once.
 
 Shell chargers commit to longer rushes, reef stalkers circle and retreat, and brine callers summon flood rings. Check the chart for site conditions such as mist, swift patrols, and currents that drift during the warning before locking in place.
 
 The Drake has 240 health. Its frontal scales absorb 55% of ordinary attack damage while it advances or attacks. Heavy blows alone cannot stagger it. Strike its flank, parry for a riposte, or punish its recovery for full damage. Blocking its claws drains stamina quickly. Below half health it moves faster and can follow a pounce with a wide swipe if you stay close.
 
-The Drake can take flight at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the inner circle closes. Land a hit as its claws touch down, then watch for fire as it bounds away.
+The Drake can take flight at two-thirds and one-third health. Its shadow tracks you until the landing ring turns gold. Move outside the ring or dodge as the glow inside reaches its edge. Land a hit as its claws touch down, then watch for fire as it bounds away.
 
 Boss vitality appears at the bottom of the arena, with phase thresholds marked during the Medusa fight. Hazard timers in the upper right count down to impact. If two hazards of the same kind overlap, the timer shows the next one to strike.
 
