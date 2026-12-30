@@ -82,10 +82,10 @@ const Attack* attackProfile(Action action, Character character = Character::Knig
 enum class Toward { Neutral, Forward, Up, Down, Back };
 constexpr std::array directions{Toward::Neutral, Toward::Forward, Toward::Up, Toward::Down, Toward::Back};
 
-// Every direction has a strike of its own on both buttons. A caster's heavy already reaches straight ahead.
-constexpr Action strikeFor(Toward way, bool heavy, Character character = Character::Knight) {
+// Every direction has a strike of its own on both buttons.
+constexpr Action strikeFor(Toward way, bool heavy) {
     switch (way) {
-    case Toward::Forward: return !heavy ? Action::Thrust : castsSpells(character) ? Action::Heavy : Action::Lunge;
+    case Toward::Forward: return heavy ? Action::Lunge : Action::Thrust;
     case Toward::Up: return heavy ? Action::Upheaval : Action::Rise;
     case Toward::Down: return heavy ? Action::Hammerfall : Action::Sweep;
     case Toward::Back: return heavy ? Action::Whirl : Action::Parting;

@@ -260,7 +260,6 @@ void strikeReadout(const Canvas& cv, Vec at, const Battle& battle, const Options
 void strikeSheet(const Canvas& cv, float x, Character character, bool heavy, const Options& options);
 void strikeMarks(const Canvas& cv, Vec middle, const Battle& battle);
 void strikeCard(const Canvas& cv, Vec top, Character character, Color accent, bool active, Action shown);
-std::vector<Action> repertoire(Character character);
 // Shade gathers in steps toward an edge of the screen.
 void scrim(const Canvas& cv, float edge, float reach, int strength);
 // Small pictures, a bit for every pixel.

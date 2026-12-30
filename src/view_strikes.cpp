@@ -32,7 +32,8 @@ const char* effect(Action strike, bool heavy, Character character) {
     case Action::Rise: return "LIFTS SMALL FOES INTO THE AIR";
     case Action::Sweep: return "GOES UNDER SHELLS AND TRIPS";
     case Action::Parting: return "STRIKES AND HOPS BACK";
-    case Action::Lunge: return "LEAPS AT A FOE FARTHER OFF";
+    case Action::Lunge: return character==Character::Wizard ? "DRIVES A WALL OF ICE AHEAD"
+        : character==Character::Sorceress ? "POURS FIRE DOWN A LONG LANE" : "LEAPS AT A FOE FARTHER OFF";
     case Action::Upheaval: return "HURLS FOES INTO THE AIR";
     case Action::Hammerfall: return "SLOW, BUT FLOORS WHAT IT HITS";
     case Action::Whirl: return character==Character::Sorceress ? "HITS ALL AROUND, LEAPS CLEAR" : "HITS ALL AROUND, THROWS BACK";
@@ -49,7 +50,7 @@ std::array<int,3> rating(Action strike, Character character) {
     const auto own=measure(strike);
     auto least=own, most=own;
     for (const bool heavy : {false,true}) for (const Toward way : directions) {
-        const auto other=measure(strikeFor(way,heavy,character));
+        const auto other=measure(strikeFor(way,heavy));
         for (std::size_t i=0;i<own.size();++i) {
             least[i]=std::min(least[i],other[i]);
             most[i]=std::max(most[i],other[i]);
@@ -83,8 +84,6 @@ void strikeTable(const Canvas& cv, Vec at, float light, float heavy, Character c
     if (battle) {
         ready={battle->next(false),battle->next(true)};
         held={directionOf(ready[0]),directionOf(ready[1])};
-        // A caster throws the same heavy spell with and without a push forward.
-        if (ready[1]==Action::Heavy) held[1]=held[0]==Toward::Forward ? Toward::Forward : Toward::Neutral;
         mirrored=battle->front()<0;
     }
     for (std::size_t row=0;row<directions.size();++row) {
@@ -95,7 +94,7 @@ void strikeTable(const Canvas& cv, Vec at, float light, float heavy, Character c
         icon(cv,{at.x,y},arrow(way,mirrored),1,lit ? amber : Color{112,132,136,255});
         for (const bool strong : {false,true}) {
             const auto column=static_cast<std::size_t>(strong);
-            Action strike=strikeFor(way,strong,character);
+            Action strike=strikeFor(way,strong);
             if (way==Toward::Neutral) {
                 if (linked(current) && (current==Action::Finisher)==strong) strike=current;
                 else if (linked(ready[column])) strike=ready[column];
@@ -149,13 +148,11 @@ void strikeSheet(const Canvas& cv, float x, Character character, bool heavy, con
     cv.rect(x+16,y+36,w-32,1,rule);
     for (std::size_t i=0;i<directions.size();++i) {
         const Toward way=directions[i];
-        const Action strike=strikeFor(way,heavy,character);
+        const Action strike=strikeFor(way,heavy);
         const float top=y+45+i*54.f;
-        const bool same=way==Toward::Forward && strike==strikeFor(Toward::Neutral,heavy,character);
-        icon(cv,{x+15,top-1},arrow(way),2,same ? muted : hue);
-        text(cv,{x+42,top},strikeName(strike,character),2,same ? muted : cream);
-        text(cv,{x+42,top+19},same ? "THE SAME WITH A PUSH FORWARD" : effect(strike,heavy,character),1,same ? muted : hue);
-        if (same) continue;
+        icon(cv,{x+15,top-1},arrow(way),2,hue);
+        text(cv,{x+42,top},strikeName(strike,character),2,cream);
+        text(cv,{x+42,top+19},effect(strike,heavy,character),1,hue);
         constexpr std::array names{"POWER","REACH","SPEED"};
         const auto levels=rating(strike,character);
         for (std::size_t k=0;k<names.size();++k) {
@@ -166,20 +163,10 @@ void strikeSheet(const Canvas& cv, float x, Character character, bool heavy, con
     }
 }
 
-// Every strike a hero has, each once, in the order a card shows them.
-std::vector<Action> repertoire(Character character) {
-    std::vector<Action> strikes;
-    for (const Toward way : directions) for (const bool heavy : {false,true}) {
-        const Action strike=strikeFor(way,heavy,character);
-        if (std::find(strikes.begin(),strikes.end(),strike)==strikes.end()) strikes.push_back(strike);
-    }
-    return strikes;
-}
-
 // A card names the two plain strikes, and below them the one its hero is showing or how many more there are.
 void strikeCard(const Canvas& cv, Vec top, Character character, Color accent, bool active, Action shown) {
     for (const bool heavy : {false,true}) {
-        const Action strike=strikeFor(Toward::Neutral,heavy,character);
+        const Action strike=strikeFor(Toward::Neutral,heavy);
         const char* button=heavy ? "HEAVY" : "LIGHT";
         const float x=top.x-(textWidth(button,1)+textWidth(strikeName(strike,character),1)+10)*.5f, y=top.y+(heavy ? 14.f : 0.f);
         text(cv,{x,y},button,1,active ? accent : muted);
@@ -187,7 +174,7 @@ void strikeCard(const Canvas& cv, Vec top, Character character, Color accent, bo
         else text(cv,{x+textWidth(button,1)+10,y},strikeName(strike,character),1,active ? cream : muted);
     }
     if (shown==Action::Idle || directionOf(shown)==Toward::Neutral) {
-        center(cv,top.x,top.y+28,std::to_string(repertoire(character).size()-2)+" MORE WITH A DIRECTION",1,active ? accent : muted);
+        center(cv,top.x,top.y+28,std::to_string(2*directions.size()-2)+" MORE WITH A DIRECTION",1,active ? accent : muted);
         return;
     }
     const char* button=attackProfile(shown,character)->heavy ? "+ HEAVY" : "+ LIGHT";

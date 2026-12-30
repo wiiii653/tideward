@@ -126,7 +126,7 @@ float frontOf(const Cast& cast) {
 void frostFloor(const Canvas& cv, const Cast& cast) {
     const float life=cast.life, charge=cast.charge, reach=cast.extent(), front=frontOf(cast), line=cast.edge(cv);
     const float deep=cast.lane() ? cast.attack.laneWidth : reach*(cast.spot() ? .7f : .45f);
-    const float marked=cast.spot() ? 1.7f : 1.f;
+    const float marked=cast.spot() ? 1.7f : cast.lane() ? 1.5f : 1.f;
     const std::array<Color,4> hues{Color{232,250,255,255},alpha(frostAccent,static_cast<Uint8>(cast.released ? 205*(1-life) : (60+60*charge)*marked)),
         alpha({66,122,214,255},static_cast<Uint8>(cast.released ? 175*(1-life) : 40*marked*marked)),alpha({16,30,70,255},static_cast<Uint8>(cast.released ? 120*(1-life) : 40*charge))};
     const Vec heart=cast.heart(), end=cast.lane() ? cast.origin+cast.dir*reach : heart;
@@ -233,6 +233,28 @@ void frostAir(const Canvas& cv, const Cast& cast, bool over) {
             const Vec p=origin+way*(reach*(.14f+.86f*ease(t)))+Vec{0,-12-40*random(i,687)};
             if (i%2) splinter(cv,p-way*(20*(1-.5f*t)),p,3.2f*(1-.5f*t));
             else cv.diamond(p,3.4f*(1-t)+1,i%4 ? frostAccent : rime);
+        }
+        return;
+    }
+    case Action::Lunge: {
+        // A wall of ice ploughs down the lane. It stands highest where it has got to and sinks behind.
+        const float crest=reach*(.34f+.66f*ease((since+.05f)/.13f)), sunk=1-ease((since-.17f)/.13f);
+        for (int i=0;i<21;++i) {
+            const float out=(i/3+.3f+.4f*random(i,741))/7, y=(i%3-1)*.64f+(random(i,742)-.5f)*.34f;
+            feet[static_cast<std::size_t>(i)]={origin+dir*(30+(reach-36)*out)+side*(lane*y),i};
+        }
+        standing(feet,21,origin.y-4,over,[&](Vec base,int i) {
+            const float behind=crest-along(base-origin,dir);
+            const float up=ease((behind+14)/24)*(.34f+.66f*std::exp(-std::max(0.f,behind-12)/40))*sunk;
+            crystal(cv,base,(58+24*random(i,743))*up*(over ? .72f : 1.f),9+5*random(i,744),dir.x*(16+14*random(i,745))*up);
+        });
+        if (!over) return;
+        for (int i=0;i<9;++i)
+            puff(cv,origin+dir*(crest*(.30f+.70f*random(i,747)))+side*((random(i,748)-.5f)*lane*1.9f)+Vec{0,-4},8+6*random(i,749),(since-.012f*i)/.30f,mist);
+        for (int i=0;i<13;++i) {
+            const Vec v=dir*(150+190*random(i,751))+side*((random(i,752)-.5f)*130);
+            const Vec p=origin+dir*(reach*(.45f+.35f*random(i,753)))+v*since+Vec{0,-30-(130+170*random(i,754))*since+470*since*since};
+            splinter(cv,p-unit(v)*(9+8*random(i,755)),p,(2.6f+2*random(i,756))*(1-life));
         }
         return;
     }
@@ -506,6 +528,20 @@ void fireAir(const Canvas& cv, const Cast& cast, bool over) {
         embers(cv,cast,origin+dir*(reach*.5f)+Vec{0,-24},46,110,20,839);
         return;
     }
+    case Action::Lunge: {
+        // The breath of a wyrm goes out from both hands. The lane it licks stays alight for a moment.
+        for (int i=0;i<14;++i)
+            feet[static_cast<std::size_t>(i)]={origin+dir*(54+(reach-66)*(i+.5f)/14)+side*((i%2 ? 1.f : -1.f)*cast.attack.laneWidth*(.60f+.32f*random(i,861))),i};
+        standing(feet,14,origin.y-4,over,[&](Vec base,int i) {
+            flame(cv,base,i,since+.02f-.05f*i/14,.15f,15+15*random(i,862),7+4*random(i,863),dir,cast.timer,life);
+        });
+        if (!over) return;
+        // It sinks to the floor slowly, but finds its line at once if the foe is above or below.
+        flameJet(cv,{origin,dir,hand,cast.attack.laneWidth,reach-along(hand-origin,dir),reach*(.95f-.60f*std::abs(dir.y))},since,
+                 1-ease((since-.11f)/(cast.span-.11f)));
+        embers(cv,cast,origin+dir*(reach-10)+Vec{0,-12},26,150,12,865);
+        return;
+    }
     case Action::Upheaval: {
         for (int i=0;i<16;++i) {
             const float a=(i+.5f*random(i,841))*2*pi/16, out=radius*(.60f+.32f*random(i,842));
@@ -553,6 +589,7 @@ void spell(const Canvas& cv, const Battle& battle, Turn turn) {
     Vec hand=wizard ? Vec{90,-88} : Vec{60,-64};
     switch (player.action) {
     case Action::Heavy: hand=wizard ? Vec{109,-57} : Vec{54,-78}; break;
+    case Action::Lunge: if (!wizard) hand={56,-50}; break;
     case Action::Crosscut: hand=wizard ? Vec{96,-65} : Vec{62,-52}; break;
     case Action::Finisher: hand=wizard ? Vec{103,-51} : Vec{64,-44}; break;
     case Action::Thrust: hand=wizard ? Vec{110,-61} : Vec{68,-67}; break;

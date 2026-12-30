@@ -76,7 +76,10 @@ const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
 bool opensDirection(Action action) { return action>=Action::Thrust && action<=Action::Whirl; }
 
 Event swingSound(Action action, const Attack& attack, Character character) {
-    if (character==Character::Wizard) return attack.heavy && attack.blow!=Blow::Slam ? Event::Lightning : Event::Frost;
+    if (character==Character::Wizard) {
+        const bool icy=!attack.heavy || action==Action::Lunge || action==Action::Hammerfall;
+        return icy ? Event::Frost : Event::Lightning;
+    }
     if (character==Character::Sorceress) return attack.heavy ? Event::FireRing : Event::Flame;
     switch (action) {
     case Action::Thrust: case Action::Parting: return Event::Jab;
@@ -111,6 +114,7 @@ const Attack* attackProfile(Action action, Character character) {
     static constexpr Attack forkedFrost{.16f,.21f,.38f,.26f,14,205,18,4,0,0,false,34};
     static constexpr Attack lightning{.32f,.38f,.65f,.48f,27,246,27,6,0,0,true,27,0,37};
     static constexpr Attack thunderclap{.28f,.35f,.58f,.44f,24,260,34,6,0,0,true,42,0,53};
+    static constexpr Attack glacier{.29f,.39f,.62f,.45f,28,150,25,5,0,0,true,42,0,56,.46f};
     static constexpr Attack iceNeedle{.10f,.14f,.28f,.18f,10,236,10,3,0,0,false,13,0,20,.32f,jolt};
     static constexpr Attack iceSpire{.19f,.26f,.46f,.31f,15,176,17,5,0,0,false,0,36,8,.60f,launch};
     static constexpr Attack frostNova{.16f,.24f,.43f,.28f,14,92,10,3,-1,0,false,0,0,8,.68f,trip};
@@ -123,6 +127,7 @@ const Attack* attackProfile(Action action, Character character) {
     static constexpr Attack wildfire{.15f,.22f,.36f,.25f,14,111,21,4,.04f,0,false};
     static constexpr Attack fireRing{.29f,.37f,.62f,.45f,27,120,28,6,-1,0,true,0,0,37};
     static constexpr Attack inferno{.25f,.34f,.54f,.41f,23,142,38,6,-1,0,true,0,0,53};
+    static constexpr Attack wyrmfire{.27f,.38f,.64f,.46f,28,200,26,6,0,0,true,27,0,46};
     static constexpr Attack emberDart{.09f,.13f,.28f,.18f,10,172,12,3,0,0,false,14,0,20,.32f,jolt};
     static constexpr Attack flameSpout{.16f,.23f,.45f,.30f,15,116,19,5,0,0,false,0,34,10,.60f,launch};
     static constexpr Attack scorchWave{.14f,.22f,.42f,.27f,14,110,11,3,-.30f,0,false,0,0,6,.68f,trip};
@@ -139,7 +144,7 @@ const Attack* attackProfile(Action action, Character character) {
     case Action::Heavy: return own(heavy,lightning,fireRing);
     case Action::Crosscut: return own(crosscut,forkedFrost,wildfire);
     case Action::Finisher: return own(finisher,thunderclap,inferno);
-    case Action::Lunge: return &lunge;
+    case Action::Lunge: return own(lunge,glacier,wyrmfire);
     case Action::Thrust: return own(thrust,iceNeedle,emberDart);
     case Action::Rise: return own(rise,iceSpire,flameSpout);
     case Action::Sweep: return own(sweep,frostNova,scorchWave);
@@ -160,7 +165,7 @@ const char* strikeName(Action action, Character character) {
     case Action::Heavy: return own("CLEAVE","LIGHTNING LANCE","FIRE RING");
     case Action::Crosscut: return own("CROSSCUT","FORKED FROST","WILDFIRE");
     case Action::Finisher: return own("FINISHER","THUNDERCLAP","INFERNO");
-    case Action::Lunge: return "LUNGE";
+    case Action::Lunge: return own("LUNGE","GLACIER","WYRMFIRE");
     case Action::Thrust: return own("THRUST","ICE NEEDLE","EMBER DART");
     case Action::Rise: return own("RISING CUT","ICE SPIRE","FLAME SPOUT");
     case Action::Sweep: return own("LOW SWEEP","FROST NOVA","SCORCH WAVE");
@@ -554,7 +559,7 @@ Battle::Plan Battle::plan(bool heavy, Vec way, bool linked, Action last) const {
             aim=toward(target);
         }
     }
-    const Action own=strikeFor(direction,heavy,character);
+    const Action own=strikeFor(direction,heavy);
     const bool plain=direction==Toward::Neutral || direction==Toward::Forward;
     // A chain runs on with its own blows, or with any other strike once a direction asks for one.
     if (linked && heavy) return {plain ? Action::Finisher : own,aim,target,true};

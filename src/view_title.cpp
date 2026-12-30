@@ -215,9 +215,9 @@ void View::characterSelect(int menu, float time) {
         // The one in hand goes through every strike it has.
         if (active) {
             constexpr float pause=2.f;
-            const auto strikes=repertoire(character);
             const float shown=std::max(0.f,time-shownSince);
-            const Action strike=strikes[static_cast<std::size_t>(shown/pause)%strikes.size()];
+            const auto turn=static_cast<std::size_t>(shown/pause)%(2*directions.size());
+            const Action strike=strikeFor(directions[turn/2],turn%2==1);
             const float beat=std::fmod(shown,pause);
             if (beat<attackProfile(strike,character)->recovery) {
                 preview.action=strike;

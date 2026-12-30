@@ -677,6 +677,9 @@ static Gesture gestureOf(const Fighter& actor, const Attack* attack, bool wizard
     // The heavy spells take the whole body: a lunge behind the lance, and arms flung wide as the ring goes out.
     case Action::Heavy: gather=wizard ? Gesture{{4,-60},{-.42f,-.9f},-12,3} : Gesture{{3,-62},{.02f,-1},-6,8};
         cast=wizard ? Gesture{{38,-50},{.97f,-.24f},19,9} : Gesture{{34,-68},{.02f,-1},-8,-3,4}; break;
+    // The staff is planted a stride ahead with the whole weight behind it, and fire is thrown out from the hip.
+    case Action::Lunge: gather=wizard ? Gesture{{6,-66},{-.22f,-.97f},-11,-3} : Gesture{{-2,-45},{.02f,-1},-12,8};
+        cast=wizard ? Gesture{{42,-44},{.16f,-1},22,8} : Gesture{{29,-51},{.02f,-1},22,11}; break;
     case Action::Crosscut: gather={{25,-68},{-.30f,-.95f},4}; cast={{35,-41},{.90f,-.44f},12,3}; break;
     case Action::Finisher: gather={{12,-84},{-.20f,-.98f},-10,-5,9}; cast={{36,-40},{.93f,-.36f},20,11}; break;
     case Action::Thrust: gather={{8,-50},{.45f,-.9f},-9}; cast={{39,-52},{1,-.06f},13}; break;

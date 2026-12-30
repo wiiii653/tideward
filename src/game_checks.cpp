@@ -145,15 +145,34 @@ static bool testCasters(const std::filesystem::path& path) {
             enemy.body.health=200;
         }
         const Vec origin=heavy.player.position;
-        Input forwardHeavy;
-        forwardHeavy.move={1,0};
-        forwardHeavy.heavy=true;
-        heavy.update(step,forwardHeavy);
+        Input release;
+        release.heavy=true;
+        heavy.update(step,release);
         if (heavy.player.action!=Action::Heavy) return false;
         for (int i=0;i<65;i++) heavy.update(step,{});
         for (const auto& enemy : heavy.enemies)
             if (enemy.body.health!=(wizard ? 167.f : 166.f)) return false;
         if (length(heavy.player.position-origin)>.01f || heavy.player.stainedBlade) return false;
+
+        // With a push forward it goes down a lane instead, and spares whoever stands just beside it.
+        const auto& lane=*attackProfile(Action::Lunge,character);
+        for (const float beside : {-4.f,4.f}) {
+            Battle ahead(1,reloaded);
+            ahead.enemies[0].body.position=origin+Vec{60,0};
+            ahead.enemies[1].body.position=origin+Vec{lane.reach-2,lane.laneWidth+beside};
+            for (auto& enemy : ahead.enemies) {
+                enemy.body.action=Action::Breathe;
+                enemy.body.timer=-10;
+                enemy.body.health=200;
+            }
+            release.move={1,0};
+            ahead.update(step,release);
+            if (ahead.player.action!=Action::Lunge) return false;
+            for (int i=0;i<65;i++) ahead.update(step,{});
+            const float burned=wizard ? 170.f : 168.f;
+            if (ahead.enemies[0].body.health!=burned || ahead.enemies[1].body.health!=(beside<0 ? burned : 200.f)
+                || length(ahead.player.position-origin)>.01f) return false;
+        }
     }
     return true;
 }
@@ -456,7 +475,7 @@ static bool testDirectionalInput() {
         for (int i=0;i<ticks;++i) battle.update(step,{direction});
     };
     for (const auto hero : playableCharacters) for (const bool heavy : {false,true}) for (const auto& given : directionCases) {
-        const Action expected=strikeFor(given.toward,heavy,hero);
+        const Action expected=strikeFor(given.toward,heavy);
         Battle held=bout(hero,280);
         wait(held,40,given.held);
         if (held.next(heavy)!=expected) return false;
@@ -471,7 +490,7 @@ static bool testDirectionalInput() {
             Battle after=bout(hero,280);
             after.update(step,press(heavy));
             wait(after,late-1,{});
-            if (after.player.action!=strikeFor(Toward::Neutral,heavy,hero)) return false;
+            if (after.player.action!=strikeFor(Toward::Neutral,heavy)) return false;
             wait(after,1,given.held);
             if (after.player.action!=expected || std::abs(after.player.timer-late*step)>.001f
                 || std::abs(after.stamina-(100-attackProfile(expected,hero)->cost))>.001f) return false;
@@ -492,7 +511,7 @@ static bool testDirectionalInput() {
         wait(stopped,2,{});
         stopped.update(step,press(heavy));
         for (const Battle* battle : {&tooLate,&stopped})
-            if (battle->player.action!=strikeFor(Toward::Neutral,heavy,hero)) return false;
+            if (battle->player.action!=strikeFor(Toward::Neutral,heavy)) return false;
     }
 
     // On a diagonal the direction pressed last decides, and a stick goes by where it mostly points.
@@ -535,7 +554,7 @@ static bool testDirectionalStrikes() {
     for (const auto hero : playableCharacters) {
         std::vector<Action> seen;
         for (const bool heavy : {false,true}) for (const auto& given : directionCases) {
-            const Action strike=strikeFor(given.toward,heavy,hero);
+            const Action strike=strikeFor(given.toward,heavy);
             const auto& attack=*attackProfile(strike,hero);
             const float furthest=std::max(0.f,attack.advance)+attack.reach+attack.blast;
             Battle hit=bout(hero,furthest-2), miss=bout(hero,furthest+2);
@@ -556,7 +575,7 @@ static bool testDirectionalStrikes() {
                 || std::count(miss.landed.begin(),miss.landed.end(),true)!=0) return false;
             if (std::abs(landed*step-attack.impact)>step*1.5f || std::abs(ticks*step-attack.recovery)>step*2.5f
                 || std::abs(foe.health-(500-attack.damage))>.001f || miss.enemies.front().body.health!=500) return false;
-            if (std::find(seen.begin(),seen.end(),strike)!=seen.end()) continue;
+            if (std::find(seen.begin(),seen.end(),strike)!=seen.end()) return false;
             for (const Action other : seen) {
                 const auto& known=*attackProfile(other,hero);
                 if (known.impact==attack.impact || known.recovery==attack.recovery

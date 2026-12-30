@@ -85,7 +85,7 @@ bool verifyInput(View& view, Sound& sound, SDL_GameController* pad) {
             }
             wait(1);
             player.lean({});
-            const Action expected=strikeFor(directions[way],heavy,hero), given=game.encounter()->player.action;
+            const Action expected=strikeFor(directions[way],heavy), given=game.encounter()->player.action;
             if (given==expected) continue;
             std::fprintf(stderr,"%s, %s, %s, %s attack: expected %s but got %s.\n",slugs[who],deviceNames[static_cast<std::size_t>(device)],
                          ways[way],heavy ? "heavy" : "light",strikeName(expected,hero),strikeName(given,hero));
@@ -190,9 +190,7 @@ bool verifyLooks(SDL_Renderer* renderer, View& view, const std::filesystem::path
             const Battle battle=land(hero,way,heavy);
             const Vec feet{400,356};
             if (!captures.empty()) sheet.push_back(show(battle,CharacterPixels::MatchArena,feet,false));
-            const Action strike=battle.player.action;
-            if (std::find(strikes.begin(),strikes.end(),strike)!=strikes.end()) continue;
-            strikes.push_back(strike);
+            strikes.push_back(battle.player.action);
             cells.push_back(show(battle,CharacterPixels::Four,feet,true));
         }
         for (std::size_t i=0;i<cells.size();++i) for (std::size_t j=0;j<i;++j) {
@@ -214,7 +212,7 @@ bool verifyLooks(SDL_Renderer* renderer, View& view, const std::filesystem::path
         Battle battle=land(Character::Knight,hits[i].way,hits[i].heavy,moment==0 ? .03f : .20f);
         auto& foe=battle.enemies.front().body;
         if (foe.action!=Action::Stagger || foe.blow!=hits[i].blow) {
-            std::fprintf(stderr,"%s does not have the effect it should.\n",strikeName(strikeFor(hits[i].way,hits[i].heavy,Character::Knight),Character::Knight));
+            std::fprintf(stderr,"%s does not have the effect it should.\n",strikeName(strikeFor(hits[i].way,hits[i].heavy),Character::Knight));
             return false;
         }
         battle.rift={};
