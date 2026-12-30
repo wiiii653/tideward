@@ -183,8 +183,6 @@ void View::characterSelect(int menu, float time) {
     cv.rect(0,0,width,height,alpha(ink,196));
 
     constexpr std::array accents{teal,amber,frostAccent,flameAccent};
-    constexpr std::array lightAttacks{"SWORD SLASH","SWORD SLASH","FROST BOLT","FLAME FAN"};
-    constexpr std::array heavyAttacks{"HEAVY SWEEP","HEAVY SWEEP","LIGHTNING LANCE","FIRE RING"};
     constexpr float ground=318, plateTop=378;
     // The one in hand comes last, so its stroke passes in front of its neighbors.
     constexpr int cards=static_cast<int>(playableCharacters.size());
@@ -214,12 +212,17 @@ void View::characterSelect(int menu, float time) {
         preview.facing={i%2==0 ? 1.f : -1.f,0};
         preview.aim=preview.facing;
         preview.gait=time*1.7f+i;
-        // The one in hand shows a stroke now and then.
-        const auto* stroke=attackProfile(Action::Light,character);
-        const float beat=std::fmod(time-shownSince,2.8f);
-        if (active && beat<stroke->recovery) {
-            preview.action=Action::Light;
-            preview.timer=beat;
+        // The one in hand goes through every strike it has.
+        if (active) {
+            constexpr float pause=2.f;
+            const auto strikes=repertoire(character);
+            const float shown=std::max(0.f,time-shownSince);
+            const Action strike=strikes[static_cast<std::size_t>(shown/pause)%strikes.size()];
+            const float beat=std::fmod(shown,pause);
+            if (beat<attackProfile(strike,character)->recovery) {
+                preview.action=strike;
+                preview.timer=beat;
+            }
         }
         figure(cv,preview,playerStyle(character),false,1.62f,false);
         mood={};
@@ -228,13 +231,7 @@ void View::characterSelect(int menu, float time) {
         cv.rect(x,plateTop,w,y+h-plateTop,active ? blend({14,28,33,255},accent,.16f) : Color{14,28,33,255});
         cv.rect(x,plateTop,w,2,active ? accent : blend(rule,accent,.22f));
         center(cv,middle,plateTop+14,characterNames[static_cast<std::size_t>(i)],2,active ? blend(accent,cream,.25f) : cream);
-        const auto move=[&](float top,std::string_view key,const char* what) {
-            const float across=textWidth(key,1)+textWidth(what,1)+10;
-            text(cv,{middle-across/2,top},key,1,active ? accent : muted);
-            text(cv,{middle-across/2+textWidth(key,1)+10,top},what,1,active ? cream : muted);
-        };
-        move(plateTop+42,"LIGHT",lightAttacks[static_cast<std::size_t>(i)]);
-        move(plateTop+58,"HEAVY",heavyAttacks[static_cast<std::size_t>(i)]);
+        strikeCard(cv,{middle,plateTop+39},character,accent,active,preview.action);
     }
     endStage(stage);
     centerLabel(cv,480,48,"CHOOSE YOUR CHARACTER",4,cream);
