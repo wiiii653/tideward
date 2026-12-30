@@ -156,7 +156,21 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
     std::vector<int> order;
     for (int offset=0;offset<chapter.mapSiteCount();++offset) order.push_back(chapter.mapSite(offset));
     std::sort(order.begin(),order.end(),[](int a,int b) { return sites[a].chart.y<sites[b].chart.y; });
+    // Two names on one line move apart until they no longer read as one.
+    std::vector<SDL_FRect> names;
     for (const int i : order) {
+        const float w=textWidth(sites[i].name,2);
+        names.push_back({std::round(std::clamp(sites[i].chart.x-w/2,10.f,mapEdge-10-w)),sites[i].chart.y+30,w,14});
+    }
+    for (auto& one : names) for (auto& other : names) {
+        const float lacking=20-(other.x-one.x-one.w);
+        if (std::abs(one.y-other.y)>=18 || other.x<=one.x || lacking<=0) continue;
+        const float left=std::min(std::round(lacking/2),one.x-10);
+        one.x-=left;
+        other.x=std::min(other.x+lacking-left,mapEdge-10-other.w);
+    }
+    for (std::size_t n=0;n<order.size();++n) {
+        const int i=order[n];
         const auto& site=sites[i];
         const Vec point=site.chart;
         const bool lantern=site.kind==Kind::Lantern;
@@ -170,8 +184,7 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
         landmark(cv,i,point,cleared || available,cleared || available,time);
         if (cleared || available) banneret(cv,point+Vec{14,-10},status,cleared,time);
         if (i==selected) brackets(cv,point+Vec{0,1},27+(std::sin(time*5)>0 ? 2.f : 0.f),25+(std::sin(time*5)>0 ? 2.f : 0.f),cream);
-        const float w=textWidth(site.name,2);
-        const float x=std::round(std::clamp(point.x-w/2,10.f,mapEdge-10-w)), y=point.y+30;
+        const float x=names[n].x, y=names[n].y, w=names[n].w;
         cv.rect(x-6,y-4,w+12,20,alpha(outline,i==selected ? 225 : 120));
         if (i==selected) cv.rect(x-6,y+16,w+12,2,available || cleared ? status : muted);
         label(cv,{x,y},site.name,2,i==selected ? cream : available ? Color{255,214,150,255} : cleared ? Color{196,238,218,255} : Color{150,160,164,255});
@@ -196,7 +209,7 @@ void View::chart(const Expedition& run, int selected, float time, Challenge chal
     endStage(stage);
 
     label(cv,{24,14},chapter.name,3,cream);
-    label(cv,{25,46},carrying ? "TAKE THE WARPSTONE TO LANTERN ON THE COAST" : chapter.objective,2,carrying ? warpstoneColor : muted);
+    label(cv,{25,46},carrying ? "TAKE THE WARPSTONE TO LANTERN ON THE COAST" : chapter.objective,2,carrying ? warpstoneColor : blend(muted,cream,.5f));
     const char* tide=run.highTide() ? "HIGH TIDE" : "LOW TIDE";
     label(cv,{696-textWidth(tide,2),16},tide,2,run.highTide() ? coral : teal);
     const auto secured="SECURED "+std::to_string(run.crossings)+" / "+std::to_string(nodeCount-1);
