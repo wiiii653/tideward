@@ -215,10 +215,12 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
         || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors || !reloaded.reduceFlashes || reloaded.warnings!=4
         || reloaded.pixelArt || reloaded.characterPixels!=CharacterPixels::Four) return false;
-    for (const int version : {4,5}) {
+    for (const int version : {4,5,6}) {
         std::ofstream previous(settings);
         previous << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0 1 5";
-        if (version==5) previous << " 0";
+        if (version>=5) previous << " 0";
+        // Large HUD text and the CRT filter, as 1.20.0 saves them.
+        if (version==6) previous << " 1 1";
         for (std::size_t i=0;i<bindingCount;++i) previous << ' ' << 4+i;
         for (std::size_t i=0;i<padBindingCount;++i) previous << ' ' << i;
         previous << '\n';

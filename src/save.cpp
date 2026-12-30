@@ -118,7 +118,7 @@ bool load(const std::filesystem::path& path, Options& options) {
     Options entry;
     int fullscreen, shake, gore;
     constexpr std::array versions{"TIDEWARD-OPTIONS-1","TIDEWARD-OPTIONS-2","TIDEWARD-OPTIONS-3",
-        "TIDEWARD-OPTIONS-4","TIDEWARD-OPTIONS-5","TIDEWARD-OPTIONS-6"};
+        "TIDEWARD-OPTIONS-4","TIDEWARD-OPTIONS-5","TIDEWARD-OPTIONS-6","TIDEWARD-OPTIONS-7"};
     if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
         || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
         || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
@@ -151,6 +151,11 @@ bool load(const std::filesystem::path& path, Options& options) {
         entry.pixelArt=pixelArt!=0;
     }
     if (version>=6) {
+        // 1.20.0 stores its HUD text size and CRT filter here. This build has neither.
+        int hudText, crt;
+        if (!(file >> hudText >> crt) || hudText<0 || hudText>1 || crt<0 || crt>1) return false;
+    }
+    if (version>=7) {
         int characterPixels;
         if (!(file >> characterPixels) || characterPixels<0 || characterPixels>=static_cast<int>(characterPixelNames.size())) return false;
         entry.characterPixels=static_cast<CharacterPixels>(characterPixels);
@@ -165,11 +170,12 @@ bool load(const std::filesystem::path& path, Options& options) {
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-6\n" << options.music << ' ' << options.effects << ' '
+    // Format 7 is format 6 plus Character Pixels. The zeros hold the place of HUD text size and CRT.
+    contents << "TIDEWARD-OPTIONS-7\n" << options.music << ' ' << options.effects << ' '
              << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
              << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
              << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' '
-             << options.pixelArt << ' ' << static_cast<int>(options.characterPixels);
+             << options.pixelArt << " 0 0 " << static_cast<int>(options.characterPixels);
     for (const int key : options.keys) contents << ' ' << key;
     for (const int button : options.buttons) contents << ' ' << button;
     contents << '\n';
