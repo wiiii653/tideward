@@ -32,7 +32,7 @@ const char* effect(Action strike, bool heavy, Character character) {
     case Action::Rise: return "LIFTS SMALL FOES INTO THE AIR";
     case Action::Sweep: return "GOES UNDER SHELLS AND TRIPS";
     case Action::Parting: return "STRIKES AND HOPS BACK";
-    case Action::Lunge: return "LEAPS AT A FOE FURTHER OFF";
+    case Action::Lunge: return "LEAPS AT A FOE FARTHER OFF";
     case Action::Upheaval: return "HURLS FOES INTO THE AIR";
     case Action::Hammerfall: return "SLOW, BUT FLOORS WHAT IT HITS";
     case Action::Whirl: return character==Character::Sorceress ? "HITS ALL AROUND, LEAPS CLEAR" : "HITS ALL AROUND, THROWS BACK";
