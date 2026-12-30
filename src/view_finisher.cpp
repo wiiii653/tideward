@@ -50,7 +50,7 @@ FinisherCue finisherCue(const Battle& battle) {
     int struck=0;
     for (const auto& enemy : battle.enemies) {
         if (enemy.body.impactFlash<=0) continue;
-        sum+=enemy.body.position+Vec{0,-30};
+        sum+=enemy.body.position+enemy.body.slide+Vec{0,-30};
         ++struck;
     }
     if (struck>0) {
@@ -71,14 +71,13 @@ float finisherZoom(const FinisherCue& cue) {
     return 1+swell*(1-ease((cue.since-.03f)/.2f));
 }
 
-void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& cue, int style) {
+void finisherWindup(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, int style) {
     if (!cue.swinging) return;
-    const auto& player=battle.player;
-    const float face=player.facing.x<0 ? -1.f : 1.f;
+    const float face=hero.facing.x<0 ? -1.f : 1.f;
     // A blade glint marks the held anticipation pose.
     const float raise=(cue.timer-cue.impact*.45f)/(cue.impact*.55f);
     if (raise>0 && raise<1.05f) {
-        const Vec tip=player.position+Vec{-50*face,-104};
+        const Vec tip=hero.position+Vec{-50*face,-104};
         const float twinkle=std::sin(std::min(raise,1.f)*pi);
         cv.glow(tip,22*twinkle,22*twinkle,alpha(cue.hue,static_cast<Uint8>(120*twinkle)));
         star(cv,snap(tip),3+11*twinkle,alpha(cream,static_cast<Uint8>(235*twinkle)));
@@ -86,12 +85,12 @@ void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& c
     // Afterimages trail the swing at 30 ms intervals.
     if (cue.timer<cue.impact*.5f || cue.timer>cue.activeEnd+.1f) return;
     Canvas ghost=cv;
-    ghost.silhouette=true;
+    ghost.silhouette=ghost.posing=true;
+    const auto& attack=*attackProfile(Action::Finisher);
     for (int k=3;k>=1;--k) {
-        Fighter echo=player;
-        echo.timer=std::max(0.f,player.timer-.03f*k);
-        if (echo.timer<cue.impact && player.timer>=cue.impact) echo.position=player.position-player.aim*cue.advance;
-        echo.position=snap(echo.position);
+        Fighter echo=hero;
+        echo.timer=std::max(0.f,hero.timer-.03f*k);
+        echo.position=snap(hero.position-hero.aim*(cue.advance*(swingGlide(attack,hero.timer)-swingGlide(attack,echo.timer))));
         echo.flash=echo.impactFlash=0;
         echo.charged=false;
         ghost.silhouetteColor=alpha(cue.hue,static_cast<Uint8>(150-k*38));
@@ -99,7 +98,7 @@ void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& c
     }
 }
 
-void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& cue, const Fighter* const* struck,
+void finisherImpact(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, const Fighter* const* struck,
                     std::size_t struckCount, int playerStyle, const int* styles, bool gore) {
     if (!cue.connected) return;
     // Impact frame: the arena drops to ink and the blow reads as bright silhouettes.
@@ -109,7 +108,7 @@ void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& c
         if (!cv.reduceFlashes) {
             cv.rect(-20,-20,1000,580,alpha(ink,196));
             flash.silhouetteColor=cue.hue;
-            figure(flash,battle.player,playerStyle,false,1.f,false);
+            figure(flash,hero,playerStyle,false,1.f,false);
             flash.silhouetteColor=Color{255,250,236,255};
         } else {
             flash.silhouetteColor=Color{255,250,236,128};

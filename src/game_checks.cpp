@@ -389,9 +389,35 @@ static bool testWalking() {
     return true;
 }
 
+// Blows move a body at once. The renderer is told where from, so it can show the way between.
+static bool testKnockback() {
+    constexpr float step=1.f/120;
+    Battle battle(1,{});
+    auto& hero=battle.player;
+    auto& target=battle.enemies.front().body;
+    hero.position={400,348};
+    target.position={460,348};
+    target.health=target.maxHealth=500;
+    Input heavy;
+    heavy.heavy=true;
+    battle.update(step,heavy);
+    const auto& attack=*attackProfile(hero.action);
+    Vec before, landing;
+    while (hero.timer+step<attack.impact) {
+        battle.update(step,{});
+        landing=battle.strikePoint(attack);
+    }
+    before=target.position;
+    battle.update(step,{});
+    if (length(hero.position-landing)>.01f || length(target.position-before)<20) return false;
+    if (length(target.position+target.slide-before)>.01f || battle.frozen()<=0) return false;
+    for (int i=0;i<60;++i) battle.update(step,{});
+    return length(target.slide)<.1f && target.burst==0;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
     if (!testVariants() || !testCombatOptions(directory) || !testCorruptCheckpoints(directory) || !testChallenges()
-        || !testExecutions() || !testWalking()) return false;
+        || !testExecutions() || !testWalking() || !testKnockback()) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

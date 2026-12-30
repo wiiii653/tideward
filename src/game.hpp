@@ -155,8 +155,10 @@ struct Input {
 };
 
 struct Fighter {
-    static constexpr float impactFlashDuration = .045f;
+    static constexpr float impactFlashDuration = .045f, burstDuration = .19f;
     Vec position, facing{1, 0}, aim{1, 0}, recoil;
+    // How far the drawn body still trails its position after being knocked aside. It is cosmetic.
+    Vec slide;
     float health = 100, maxHealth = 100;
     Action action = Action::Idle, previousAction = Action::Idle;
     float timer = 0, guard = 0, flash = 0, cooldown = 0;
@@ -164,6 +166,7 @@ struct Fighter {
     float warningReach = 72, warningCone = .38f;
     float shieldRaise = 0, shieldImpact = 0;
     float impactFlash = 0;
+    float burst = 0;
     int wounds = 0;
     bool stainedBlade = false;
     bool charged = false;
@@ -274,6 +277,11 @@ struct Battle {
     bool canLink() const {
         return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
     }
+    // Where the step into a swing carries the hero, or an enemy that is winding up.
+    Vec strikePoint(const Attack& attack) const;
+    Vec strikePoint(const Enemy& enemy) const;
+    // The world holds still for a moment when a blow lands.
+    float frozen() const { return hitStop; }
 
 private:
     Difficulty difficulty;

@@ -288,7 +288,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     scenery->floor(world,theme,arenaLights(battle,options,pulse),storm*.45f,battle.time);
     for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
-    debris(world,battle,options.gore,bossPressure);
+    debris(world,battle,options.gore,bossPressure,false);
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     constexpr std::array<const char*,4> powerNames{"VITALITY","STAMINA","FURY","WARD"};
     constexpr std::array<const char*,4> powerSymbols{"+","S","F","W"};
@@ -361,49 +361,49 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     }
     spell(world,battle);
     if (!collecting) drawPickups();
-    struct Layer { const Fighter* fighter; int style; };
+    struct Layer { Fighter body; int style; bool health; };
     std::vector<Layer> layers;
-    layers.reserve(1 + battle.enemies.size());
+    layers.reserve(battle.enemies.size());
     const Fighter* victim=finalVictim(battle);
-    Fighter slowed{};
-    std::array<const Fighter*,8> struck{};
-    std::array<int,8> struckStyles{};
-    std::size_t struckCount=0;
     for (const auto& enemy : battle.enemies) {
         const int style=battle.node==mirrorWarden && enemy.type==EnemyType::Regent
             ? wardenStyle : enemyStyle(enemy.type);
-        const Fighter* body=&enemy.body;
-        if (body==victim) {
-            slowed=enemy.body;
-            slowed.fall=finalBlowFall(slowed.fall);
-            body=&slowed;
-        }
-        layers.push_back({body,style});
-        if (cue.connected && enemy.body.impactFlash>0 && struckCount<struck.size()) {
-            struck[struckCount]=body;
-            struckStyles[struckCount++]=style;
-        }
+        Fighter body=staged(battle,enemy);
+        if (&enemy.body==victim) body.fall=finalBlowFall(body.fall);
+        // Whoever is struck shivers while the world holds still.
+        if (options.shake && battle.frozen()>0 && body.impactFlash>0)
+            body.position.x+=static_cast<int>(battle.frozen()*120)%2 ? 3.f : -3.f;
+        layers.push_back({body,style,&enemy!=boss});
     }
     std::sort(layers.begin(),layers.end(),[](const Layer& a,const Layer& b) {
-        return a.fighter->position.y < b.fighter->position.y;
+        return a.body.position.y < b.body.position.y;
     });
+    std::array<const Fighter*,8> struck{};
+    std::array<int,8> struckStyles{};
+    std::size_t struckCount=0;
+    if (cue.connected) for (const auto& layer : layers) if (layer.body.impactFlash>0 && struckCount<struck.size()) {
+        struck[struckCount]=&layer.body;
+        struckStyles[struckCount++]=layer.style;
+    }
+    const Fighter hero=staged(battle);
     if (battle.riposte>0) {
-        world.disk(battle.player.position,34,11,alpha(teal,184),false);
-        world.diamond(battle.player.position+Vec{0,16},3,teal);
+        world.ring(hero.position,34,11,2,alpha(teal,184));
+        world.diamond(hero.position+Vec{0,16},3,teal);
     }
     setCharacterPixels(options.characterPixels);
     mood=sceneMood(theme);
     for (const auto& layer : layers) {
-        const bool showHealth=!boss || layer.fighter!=&boss->body;
-        if (layer.style==drakeStyle) drake(world,*layer.fighter,fire,options.gore,showHealth);
-        else figure(world,*layer.fighter,layer.style,options.gore,1.f,showHealth);
+        if (layer.style==drakeStyle) drake(world,layer.body,fire,options.gore,layer.health);
+        else figure(world,layer.body,layer.style,options.gore,1.f,layer.health);
     }
-    finisherWindup(world,battle,cue,playerStyle(battle.character));
-    figure(world,battle.player,playerStyle(battle.character),options.gore);
-    finisherImpact(world,battle,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
+    finisherWindup(world,hero,cue,playerStyle(battle.character));
+    figure(world,hero,playerStyle(battle.character),options.gore);
+    debris(world,battle,options.gore,bossPressure,true);
+    hits(world,battle,hero,cue.connected);
+    finisherImpact(world,hero,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
     if (battle.petrified>0) {
-        world.disk(battle.player.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
-        center(world,battle.player.position.x,battle.player.position.y-82,"PETRIFIED",1,cream);
+        world.disk(hero.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
+        center(world,hero.position.x,hero.position.y-82,"PETRIFIED",1,cream);
     }
     if (collecting) drawPickups();
     const bool collectKey=battle.keyPickup.has_value();

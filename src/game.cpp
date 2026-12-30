@@ -23,6 +23,12 @@ Vec arena(Vec position) {
     return {std::clamp(position.x, 106.f, 854.f), std::clamp(position.y, 247.f, 444.f)};
 }
 
+void knock(Fighter& fighter, Vec offset) {
+    const Vec before=fighter.position;
+    fighter.position=arena(fighter.position+offset);
+    fighter.slide+=before-fighter.position;
+}
+
 void action(Fighter& fighter, Action state) {
     fighter.previousAction = fighter.action;
     fighter.action = state;
@@ -173,6 +179,7 @@ void Battle::spray(Debris kind, Vec position, Vec direction, float elevation, in
 void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
     target.recoil = direction;
     target.impactFlash = Fighter::impactFlashDuration;
+    target.burst = Fighter::burstDuration;
     const bool fatal = target.health <= 0;
     if (kind == Debris::Blood) target.wounds = std::min(target.wounds + (heavy ? 2 : 1), 4);
     spray(kind, target.position, direction, 37, fatal ? 36 : heavy ? 23 : 12);
@@ -222,6 +229,8 @@ void Battle::updateEffects(float dt) {
     }), particles.end());
     const auto updateFighterEffects = [&](Fighter& fighter) {
         fighter.impactFlash=std::max(0.f,fighter.impactFlash-dt);
+        fighter.burst=std::max(0.f,fighter.burst-dt);
+        fighter.slide=fighter.slide*std::exp(-dt*21.f);
         if (fighter.health > 0 || fighter.fall >= .7f) return;
         fighter.fall += dt;
         if (fighter.fall >= .39f && fighter.fall - dt < .39f && fighter.death != Death::Burn)
@@ -288,7 +297,7 @@ void Battle::strike(const Attack& attack) {
         if (target.health<=0 || (target.action!=Action::Landed && stagger)) {
             action(target, Action::Stagger);
             const float knockback = finisher ? (breaker ? 72.f : flow ? 30.f : 53.f) : heavy ? 37.f : 14.f;
-            target.position = arena(target.position + unit(offset) * knockback);
+            knock(target,unit(offset)*knockback);
         }
         if (charged) spray(Debris::Spark, target.position, unit(offset), 46, 13);
         events.push_back(target.health <= 0 ? Event::Finish : heavy ? Event::HeavyHit : Event::Hit);
@@ -352,7 +361,7 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
     chainHits = 0;
     followTime = 0;
     impact(player, unit(player.position - origin), damage >= 21, enemy ? Debris::Blood : Debris::Brine);
-    player.position = arena(player.position + unit(player.position - origin) * 25.f);
+    knock(player,unit(player.position-origin)*25.f);
     action(player, Action::Stagger);
     events.push_back(Event::Hurt);
 }
@@ -364,7 +373,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
     const auto* active=attackProfile(player.action,character);
     if (active && player.timer>=active->impact && player.timer-dt<active->activeEnd) {
         if (player.timer-dt<active->impact) {
-            player.position=arena(player.position+player.aim*active->advance);
+            player.position=strikePoint(*active);
             Event sound=character==Character::WarPrincess ? Event::PrincessSwing : Event::Swing;
             if (character==Character::Wizard) sound=active->heavy ? Event::Lightning : Event::Frost;
             if (character==Character::Sorceress) sound=active->heavy ? Event::FireRing : Event::Flame;
@@ -470,6 +479,18 @@ void Battle::updatePlayer(float dt, const Input& input) {
     player.shieldRaise = std::clamp(player.shieldRaise+dt*(guarding ? 19.f : -13.f),0.f,1.f);
 }
 
+Vec Battle::strikePoint(const Attack& attack) const {
+    return arena(player.position+player.aim*attack.advance);
+}
+
+Vec Battle::strikePoint(const Enemy& enemy) const {
+    const Fighter& body=enemy.body;
+    const bool boss=enemy.type==E::Drowned || enemy.type==E::Regent || enemy.type==E::Tideheart || enemy.type==E::Medusa;
+    const float advance=enemy.pouncing ? (enemy.type==E::Charger ? 84.f : 53.f) : boss ? 25.f : 17.f;
+    const float room=std::max(0.f,dot(player.position-body.position,body.aim)-24.f);
+    return arena(body.position+body.aim*std::min(advance,room));
+}
+
 void Battle::updateEnemy(Enemy& enemy, float dt) {
     Fighter& body = enemy.body;
     body.timer += dt;
@@ -566,9 +587,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         body.windup=std::min(1.f,body.timer/windup);
         if (body.windup >= 1.f) {
             action(body, Action::Strike);
-            const float advance=enemy.pouncing ? (charger ? 84.f : 53.f) : boss ? 25.f : 17.f;
-            const float room=std::max(0.f,dot(offset,body.aim)-24.f);
-            body.position=arena(body.position+body.aim*std::min(advance,room));
+            body.position=strikePoint(enemy);
             ++enemy.lunges;
             const Vec impact = player.position - body.position;
             if (length(impact)<stats.reach && dot(unit(impact),body.aim)>body.warningCone) {
@@ -583,7 +602,7 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
         if (((drake && enraged && enemy.pouncing) || mirrorCounter) && range<stats.reach+25) {
             enemy.pouncing=false;
             body.aim=body.facing=range>.01f ? forward : body.facing;
-            if (mirrorCounter) body.position=arena(body.position+Vec{-forward.y,forward.x}*46);
+            if (mirrorCounter) knock(body,Vec{-forward.y,forward.x}*46);
             body.windup=0;
             body.warningReach=stats.reach+(mirrorCounter ? 25 : 17);
             body.warningCone=-.15f;
@@ -690,9 +709,9 @@ void Battle::updateSurges(float dt) {
             if (surge.kind==TerrainHazard::Gaze)
                 petrified=difficulty==Difficulty::Story ? .42f : difficulty==Difficulty::Hard ? .95f : .78f;
             if (surge.kind==TerrainHazard::Flood && site.region==0)
-                player.position=arena(player.position+Vec{rising ? 28.f : -18.f,10});
+                knock(player,{rising ? 28.f : -18.f,10});
             if (surge.kind==TerrainHazard::Current && site.region==2)
-                player.position=arena(player.position+(surge.vertical ? Vec{0,32} : Vec{44,0}));
+                knock(player,surge.vertical ? Vec{0,32} : Vec{44,0});
         }
     }
     surges.erase(std::remove_if(surges.begin(), surges.end(), [breathing](const Surge& surge) {

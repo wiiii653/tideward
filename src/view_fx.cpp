@@ -2,21 +2,33 @@
 
 namespace tideward::drawing {
 
+// Spilled blood: overlapping lobes with a wet core and a few drops thrown clear of it.
 void stains(const Canvas& cv, const Battle& battle) {
     for (const auto& stain : battle.stains) {
         const Vec p=stain.position;
         const float r=stain.size;
-        cv.disk(p,r,r*.44f,alpha(bloodDark,205));
-        cv.disk(p+Vec{1,-1},r*.77f,r*.28f,alpha(blood,124));
-        for (int i=0;i<5 && r>7;i++) {
-            const float u=random(i,static_cast<int>(stain.pattern & 0x7fffffffu));
-            const Vec fleck=p+Vec{(u-.5f)*r*3, (random(i+7,static_cast<int>(stain.pattern & 0xffffu))-.5f)*r};
-            cv.disk(fleck,1+u*3,1+u,alpha(bloodDark,185));
+        const int salt=static_cast<int>(stain.pattern & 0xffffu);
+        if (r<6) {
+            cv.disk(p,r,r*.5f,alpha(bloodDark,225));
+            continue;
+        }
+        for (int i=0;i<6;++i) {
+            const float a=(i+random(i,salt))*(pi/3), out=r*(.35f+.5f*random(i+9,salt)), lobe=r*(.30f+.28f*random(i+3,salt));
+            cv.disk(p+Vec{std::cos(a)*out,std::sin(a)*out*.42f},lobe,lobe*.46f,bloodDark);
+        }
+        cv.disk(p,r*.66f,r*.30f,bloodDark);
+        cv.disk(p+Vec{r*.06f,-r*.03f},r*.46f,r*.17f,blend(bloodDark,blood,.62f));
+        cv.rect(p.x-r*.22f,p.y-r*.10f,r*.26f,cv.grid(),alpha({214,74,84,255},170));
+        for (int i=0;i<5;++i) {
+            const Vec fleck=p+Vec{(random(i,salt+1)-.5f)*r*3.4f,(random(i+7,salt)-.5f)*r*1.3f};
+            cv.disk(fleck,1+random(i+4,salt)*3,1+random(i+4,salt)*1.4f,bloodDark);
         }
     }
 }
 
-void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued) {
+void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, bool flying) {
+    const int region=sites[battle.node].region;
+    constexpr std::array<Color,4> dustTones{{{128,158,168,255},{196,148,110,255},{112,150,162,255},{214,206,178,255}}};
     // Draw the newest impact feedback first when the particle budget is full.
     int remaining=subdued ? 24 : 64;
     for (auto it=battle.particles.rbegin();it!=battle.particles.rend() && remaining>0;++it) {
@@ -24,12 +36,14 @@ void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued) {
         if (subdued && (part.kind==Debris::Dust || part.kind==Debris::Brine || part.kind==Debris::Blood)) continue;
         if (!gore && (part.kind==Debris::Head || part.kind==Debris::Gore || part.kind==Debris::Blood)) continue;
         --remaining;
+        if (flying!=(part.lift>0 && part.kind!=Debris::Dust)) continue;
         const Vec ground=part.position;
         const Vec p=ground+Vec{0,-std::max(0.f,part.lift)};
-        const float r=part.size;
+        const float r=part.size, g=cv.grid();
         const float fade=std::min(1.f,(part.lifetime-part.age)*4);
         const Vec twist{std::cos(part.age*part.spin),std::sin(part.age*part.spin)};
         const Vec cross{-twist.y,twist.x};
+        const Vec heading=unit(part.velocity+Vec{0,-part.rise*.62f});
         switch (part.kind) {
         case Debris::Head:
             cv.disk(ground,8,3,alpha(outline,145));
@@ -39,90 +53,147 @@ void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued) {
             cv.line(p-twist*4,p+cross*6,blood);
             break;
         case Debris::Gore:
+            cv.polygon({p+twist*(r+2),p+cross*(r*.72f+2),p-twist*(r*.66f+2),p-cross*(r*.62f+2)},outline);
             cv.polygon({p+twist*r,p+cross*r*.72f,p-twist*r*.66f,p-cross*r*.62f},bloodDark);
             cv.segment(p-twist*r*.42f,p+twist*r*.62f,2,blood);
             break;
         case Debris::Blood: {
-            const Vec trail=unit(part.velocity+Vec{0,-part.rise*.62f});
-            cv.segment(p-trail*r*2.7f,p,r,alpha(blood,static_cast<Uint8>(255*fade)));
-            cv.rect(p.x-1,p.y-1,2,2,{230,60,74,255});
+            // Drops stretch as they fly and carry a bright head.
+            const float w=std::max(g,r);
+            cv.segment(p-heading*r*4.2f,p-heading*r*1.5f,w*.7f,alpha(bloodDark,static_cast<Uint8>(255*fade)));
+            cv.segment(p-heading*r*2.f,p,w*1.25f,alpha(blood,static_cast<Uint8>(255*fade)));
+            cv.rect(p.x-g*.5f,p.y-g*.5f,g,g,alpha({238,82,88,255},static_cast<Uint8>(255*fade)));
             break;
         }
-        case Debris::Spark:
-            cv.segment(p,p-unit(part.velocity)*r*3.5f,1.8f,alpha(amber,static_cast<Uint8>(235*fade)));
-            cv.rect(p.x-1,p.y-1,2,2,alpha(cream,static_cast<Uint8>(255*fade)));
+        case Debris::Spark: {
+            // White at the head, cooling along the tail.
+            const float reach=r*(part.lift>0 ? 7.f : 3.f)*fade;
+            cv.line(p-heading*reach,p,alpha({222,96,48,255},static_cast<Uint8>(255*fade)));
+            cv.line(p-heading*(reach*.62f),p,alpha({255,176,72,255},static_cast<Uint8>(255*fade)));
+            cv.line(p-heading*(reach*.26f),p,{255,250,226,255});
+            if (part.lift>0 && r>3.4f) cv.rect(p.x-g,p.y-g,g*2,g*2,{255,250,226,255});
             break;
+        }
         case Debris::Brine:
-            cv.diamond(p,r,alpha(teal,static_cast<Uint8>(180*fade)));
+            cv.segment(p-heading*r*2.4f,p,std::max(g,r*.8f),alpha({62,148,158,255},static_cast<Uint8>(210*fade)));
+            cv.rect(p.x-g*.5f,p.y-g*.5f,g,g,alpha({206,250,240,255},static_cast<Uint8>(255*fade)));
             break;
         case Debris::Shell:
-            cv.polygon({p+twist*r,p+cross*r,p-twist*r},alpha(Color{215,192,137,255},static_cast<Uint8>(232*fade)));
+            cv.polygon({p+twist*(r+2),p+cross*(r+2),p-twist*(r+2)},alpha(outline,static_cast<Uint8>(232*fade)));
+            cv.polygon({p+twist*r,p+cross*r,p-twist*r},alpha(Color{215,192,137,255},static_cast<Uint8>(255*fade)));
+            cv.rect(p.x-g*.5f,p.y-g*.5f,g,g,alpha({255,244,206,255},static_cast<Uint8>(255*fade)));
             break;
         case Debris::Dust: {
-            const float progress=part.age/part.lifetime;
-            const float radius=r*(.70f+.95f*progress);
-            const Color tint=sites[battle.node].region==1 ? amber : muted;
-            cv.disk(p,radius,radius*.48f,alpha(tint,static_cast<Uint8>(99*(1-progress))));
-            cv.disk(p+Vec{radius*.42f,-radius*.21f},radius*.57f,radius*.37f,
-                    alpha(cream,static_cast<Uint8>(51*(1-progress))));
+            // Puffs swell, then break up from the underside.
+            const float progress=part.age/part.lifetime, thin=std::floor((1-progress)*4)/4;
+            const float radius=r*(.9f+1.25f*progress);
+            const Color tone=dustTones[static_cast<std::size_t>(region)];
+            const Vec rise=p+Vec{0,-6*progress};
+            cv.disk(rise,radius,radius*.62f,alpha(blend(tone,outline,.52f),static_cast<Uint8>(172*thin)));
+            cv.disk(rise+Vec{-radius*.16f,-radius*.20f},radius*.70f,radius*.42f,alpha(blend(tone,outline,.18f),static_cast<Uint8>(150*thin)));
+            if (progress<.55f) cv.disk(rise+Vec{-radius*.28f,-radius*.36f},radius*.34f,radius*.18f,alpha(blend(tone,cream,.5f),static_cast<Uint8>(190*thin)));
             break;
         }
         }
     }
 }
 
-void slash(const Canvas& cv, const Fighter& fighter, bool player) {
-    const auto* attack=attackProfile(fighter.action);
-    const bool heavy=attack && attack->heavy;
-    const bool enemyStrike=fighter.action==Action::Strike;
-    if (!attack && !enemyStrike) return;
-    const float since=fighter.timer-(attack ? attack->impact : .014f);
-    if (since<0 || since>.15f) return;
-    const float length=(attack ? attack->reach-9.f : 82.f)+(fighter.charged ? 9.f : 0.f);
-    const float angle=static_cast<float>(std::atan2(static_cast<double>(fighter.aim.y),fighter.aim.x));
-    const auto at=[&](float a,float r) {
-        return fighter.position+Vec{std::cos(a)*r,-32+std::sin(a)*r*.57f};
-    };
-    const float active=attack ? attack->activeEnd-attack->impact : .032f;
-    const float fade=1-ease((since-active)/(.15f-active));
-    const Color hue=fighter.charged ? teal : fighter.action==Action::Finisher ? amber : player ? cream : coral;
-    const Vec tip=at(angle,length);
-    cv.glow(tip,heavy ? 26 : 17,14,alpha(hue,static_cast<Uint8>(125*fade)));
-    for (int i=0;i<6;++i) {
-        const float a=angle+(random(i,611)-.5f)*2.8f;
-        const Vec drift{std::cos(a),std::sin(a)-.45f};
-        const Vec spark=tip+drift*(since*(75+85*random(i,614)));
-        cv.segment(spark-drift*4,spark,1.5f,alpha(hue,static_cast<Uint8>(220*fade)));
-    }
-    if (fighter.action==Action::Lunge) {
-        const Vec side{-std::sin(angle),std::cos(angle)*.57f};
-        const float spread=10*fade;
-        const Vec origin=at(angle,18);
-        cv.polygon({origin+side*spread,tip,origin-side*spread},alpha(hue,static_cast<Uint8>(125*fade)));
-        cv.segment(origin,tip,2,alpha(hue,static_cast<Uint8>(236*fade)));
-        cv.segment(interpolate(origin,tip,.54f),tip,1,alpha(cream,static_cast<Uint8>(237*fade)));
-        return;
-    }
-    const bool wide=fighter.action==Action::Crosscut || fighter.action==Action::Finisher;
-    const float step=wide ? .18f : .133f;
-    for (int i=0;i<14;i++) {
-        const float a=angle-step*7+i*step;
-        const float r=length-9.f*std::abs(i-7)/7;
-        const float thickness=(heavy ? 16.f : 10.f)*std::sin((i+1)*pi/15)*fade;
-        const auto edge=alpha(hue,static_cast<Uint8>(218*fade));
-        if (heavy) {
-            const float echoRadius=r-thickness-6.f;
-            cv.line(at(a-.12f,echoRadius),at(a+step-.12f,echoRadius),
-                    alpha(hue,static_cast<Uint8>(94*fade*std::sin((i+1)*pi/15))));
+// A blade in motion smears: a pale cutting edge, a colored body and a tail that narrows to a point.
+void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth) {
+    const auto band=[&](float depth,float over,float until,Color color) {
+        for (int i=0;i+1<count;++i) {
+            const float a=static_cast<float>(i)/(count-1), b=std::min(until,static_cast<float>(i+1)/(count-1));
+            if (a>=until) break;
+            const auto width=[&](float age) { return depth*breadth*(1-age/until); };
+            const Swipe &now=path[i], &was=path[i+1];
+            const Vec cut=unit(now.tip-now.grip)*over, trailing=unit(was.tip-was.grip)*over;
+            cv.polygon({now.tip+cut,was.tip+trailing,interpolate(was.tip,was.grip,width(b)),interpolate(now.tip,now.grip,width(a))},color);
         }
-        cv.polygon({at(a,r-thickness),at(a,r),at(a+step,r),at(a+step,r-thickness*.85f)},
-                   alpha(hue,static_cast<Uint8>(83*fade)));
-        cv.polygon({at(a,r-thickness*.46f),at(a,r),at(a+step,r),at(a+step,r-thickness*.40f)},
-                   alpha(hue,static_cast<Uint8>(77*fade)));
-        cv.segment(at(a,r),at(a+step,r),2.f,edge);
-        const float shine=std::max(0.f,1-std::abs(i-(4+since*34))/4);
-        cv.line(at(a,r-1),at(a+step,r-1),alpha(cream,static_cast<Uint8>(184*fade*shine)));
+    };
+    band(1.12f,4,1,alpha(outline,110));
+    band(1,2,1,alpha(blend(hue,ink,.46f),190));
+    band(.72f,2,.90f,hue);
+    band(.36f,3,.70f,cv.reduceFlashes ? blend(hue,cream,.5f) : Color{255,253,240,255});
+}
+
+void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade) {
+    if (fade<=0) return;
+    const Vec axis=unit(to-from), side{-axis.y,axis.x};
+    const auto spear=[&](float width,float start,float over,Color c) {
+        const Vec wide=interpolate(from,to,.78f);
+        cv.polygon({interpolate(from,to,start),wide+side*(width*fade),to+axis*(over*fade),wide-side*(width*fade)},
+                   alpha(c,static_cast<Uint8>(c.a*std::min(1.f,fade*1.6f))));
+    };
+    spear(18,0,27,alpha(outline,120));
+    spear(15,.03f,24,alpha(blend(hue,ink,.46f),220));
+    spear(10,.14f,20,hue);
+    spear(4.6f,.32f,15,cv.reduceFlashes ? blend(hue,cream,.5f) : Color{255,253,240,255});
+    for (float edge : {-1.f,1.f}) {
+        const Vec lane=side*(edge*(17+9*(1-fade)));
+        cv.segment(interpolate(from,to,.30f)+lane,interpolate(from,to,.30f+.55f*fade)+lane,2,alpha(hue,static_cast<Uint8>(230*fade)));
     }
+}
+
+// A blow that lands bursts: a hard white star, then shards thrown on along the blow.
+static void burst(const Canvas& cv, Vec p, Vec along, float age, float size, Color hue, int salt) {
+    if (age<0 || age>=1) return;
+    const Vec axis=unit({along.x,along.y*.6f}), side{-axis.y,axis.x};
+    const Color hot=cv.reduceFlashes ? blend(hue,cream,.6f) : Color{255,253,240,255};
+    const float star=age<.30f ? .82f+.6f*age : 1-ease((age-.30f)/.42f);
+    if (star>.05f) {
+        const auto points=[&](float scale,float waist,Color c) {
+            const auto spike=[&](Vec d,float back,float front) {
+                const Vec n{-d.y,d.x};
+                cv.polygon({p-d*back,p+n*waist,p+d*front,p-n*waist},c);
+            };
+            spike(axis,size*.78f*scale,size*1.34f*scale);
+            spike(side,size*.86f*scale,size*.86f*scale);
+            const Vec slant=unit(axis+side), other=unit(axis-side);
+            spike(slant,size*.52f*scale,size*.62f*scale);
+            spike(other,size*.52f*scale,size*.62f*scale);
+        };
+        points(star*1.08f+3/size,size*.27f*star+2,alpha(outline,170));
+        points(star,size*.23f*star,hue);
+        points(star*.72f,size*.15f*star,hot);
+        cv.disk(p,size*.26f*star,size*.24f*star,hot);
+    }
+    if (age>.18f) {
+        const float flight=ease((age-.18f)/.82f);
+        for (int i=0;i<8;++i) {
+            const float a=(i-3.5f)*.52f+(random(i,salt)-.5f)*.5f;
+            const Vec d{axis.x*std::cos(a)-axis.y*std::sin(a),axis.x*std::sin(a)+axis.y*std::cos(a)};
+            const float reach=size*(.55f+(1.0f+.9f*random(i,salt+1))*flight), length=size*(.62f-.18f*random(i,salt+2))*(1-flight);
+            cv.segment(p+d*reach,p+d*(reach+length),i%3==0 ? 4.f : 2.f,i%2 ? hue : hot);
+        }
+    }
+}
+
+void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool finishing) {
+    const auto age=[](const Fighter& body) { return 1-body.burst/Fighter::burstDuration; };
+    const auto* attack=attackProfile(battle.player.action,battle.character);
+    const Color hue=battle.player.charged ? teal : battle.character==Character::Wizard ? frostAccent
+        : battle.character==Character::Sorceress ? flameAccent : Color{255,178,64,255};
+    for (std::size_t i=battle.waveStart;i<battle.enemies.size();++i) {
+        const Enemy& enemy=battle.enemies[i];
+        if (enemy.body.burst<=0 || finishing) continue;
+        const float size=(attack && attack->heavy ? 38.f : 27.f)*(enemy.body.health<=0 ? 1.25f : 1.f);
+        const Vec body=staged(battle,enemy).position;
+        const float height=(enemy.type==EnemyType::Drake ? 1.1f : figureScale(enemyStyle(enemy.type)))*40;
+        burst(cv,body+Vec{-enemy.body.recoil.x*13,-height},enemy.body.recoil,age(enemy.body),size,hue,
+              static_cast<int>(enemy.body.health*7)+static_cast<int>(i)*131);
+    }
+    if (hero.burst>0)
+        burst(cv,hero.position+Vec{-hero.recoil.x*12,-42},hero.recoil,age(hero),32,threatColor(cv.accessible),static_cast<int>(hero.health*5));
+
+    // Steel on steel: a bright clang on the shield, and a wide one for a parry.
+    const float face=hero.facing.x<0 ? -1.f : 1.f;
+    const Vec shield=hero.position+Vec{36*face,-46};
+    const float parried=(2.5f-battle.riposte)/.26f;
+    if (battle.riposte>0 && parried<1) {
+        burst(cv,shield,{face,0},parried,44,teal,17);
+        const float reach=ease(parried);
+        cv.ring(shield,20+62*reach,(20+62*reach)*.86f,4*(1-parried)+2,alpha({214,255,244,255},static_cast<Uint8>(235*(1-parried))));
+    } else if (hero.shieldImpact>0) burst(cv,shield,{face,0},(1-hero.shieldImpact)*.9f,20,amber,23);
 }
 
 void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height) {

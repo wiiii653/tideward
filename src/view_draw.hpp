@@ -235,7 +235,17 @@ int playerStyle(Character character);
 int enemyStyle(EnemyType type);
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
 void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth);
-void slash(const Canvas& cv, const Fighter& fighter, bool player);
+// Where a weapon was a moment ago: the end that cuts and the end that is held.
+struct Swipe { Vec tip, grip; };
+void smear(const Canvas& cv, const Swipe* path, int count, Color hue, float breadth=.74f);
+void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade);
+void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool finishing);
+// Fighters as they are drawn. The rules move a body in one step when a blow lands. On screen it
+// flies into its own swing and slides away from a hit.
+Fighter staged(const Battle& battle);
+Fighter staged(const Battle& battle, const Enemy& enemy);
+float swingStart(const Attack& attack);
+float swingGlide(const Attack& attack, float timer);
 void attackCrest(const Canvas& cv, Vec p, float progress);
 void warningArc(const Canvas& cv, const Fighter& actor);
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth);
@@ -247,7 +257,8 @@ void surgeRing(const Canvas& cv, const Surge& surge);
 void diveRing(const Canvas& cv, const Fighter& drake);
 void spell(const Canvas& cv, const Battle& battle);
 void stains(const Canvas& cv, const Battle& battle);
-void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued);
+// Debris on the floor is drawn under the fighters, and what is still flying over them.
+void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, bool flying);
 
 struct FinisherCue {
     bool swinging = false, connected = false;
@@ -257,8 +268,8 @@ struct FinisherCue {
 };
 FinisherCue finisherCue(const Battle& battle);
 float finisherZoom(const FinisherCue& cue);
-void finisherWindup(const Canvas& cv, const Battle& battle, const FinisherCue& cue, int style);
-void finisherImpact(const Canvas& cv, const Battle& battle, const FinisherCue& cue, const Fighter* const* struck,
+void finisherWindup(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, int style);
+void finisherImpact(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, const Fighter* const* struck,
                     std::size_t struckCount, int playerStyle, const int* styles, bool gore);
 float figureScale(int style);
 bool bleeds(int style);

@@ -200,11 +200,52 @@ struct WalkCycle {
 struct Pose {
     Vec hand{20,-39};
     float bend=0, drop=0, blade=-.83f;
+    float step=0;               // how far the leading foot is thrown ahead of the other
 };
 
 Pose blendPose(const Pose& a, const Pose& b, float t) {
     return {interpolate(a.hand,b.hand,t),a.bend+(b.bend-a.bend)*t,a.drop+(b.drop-a.drop)*t,
-            a.blade+(b.blade-a.blade)*t};
+            a.blade+(b.blade-a.blade)*t,a.step+(b.step-a.step)*t};
+}
+
+// Swings an attack up or down toward whoever it is meant for.
+Pose aimed(Pose p, Vec aim) {
+    const float tilt=std::clamp(std::atan2(aim.y*.62f,std::max(std::abs(aim.x),.3f)),-.85f,.85f);
+    const float cs=std::cos(tilt), sn=std::sin(tilt);
+    const Vec shoulder{8,-50}, reach=p.hand-shoulder;
+    p.hand=shoulder+Vec{reach.x*cs-reach.y*sn,reach.x*sn+reach.y*cs};
+    p.blade+=tilt;
+    return p;
+}
+
+// Swings gather first. The blade starts to move here and lands at the impact.
+float swingStart(const Attack& attack) {
+    return attack.impact*(attack.cone>.8f ? .64f : attack.heavy ? .69f : .49f);
+}
+
+float swingGlide(const Attack& attack, float timer) {
+    const float start=swingStart(attack);
+    return ease((timer-start)/(attack.impact-start));
+}
+
+Fighter staged(const Battle& battle) {
+    Fighter hero=battle.player;
+    const auto* attack=attackProfile(hero.action,battle.character);
+    if (attack && hero.timer<attack->impact)
+        hero.position=interpolate(hero.position,battle.strikePoint(*attack),swingGlide(*attack,hero.timer));
+    hero.position+=hero.slide;
+    return hero;
+}
+
+Fighter staged(const Battle& battle, const Enemy& enemy) {
+    constexpr float leap=.075f;
+    Fighter body=enemy.body;
+    if (body.health>0 && body.action==Action::Windup && body.windup>0) {
+        const float left=body.timer/body.windup-body.timer;
+        if (left<leap) body.position=interpolate(body.position,battle.strikePoint(enemy),ease(1-left/leap));
+    }
+    body.position+=body.slide;
+    return body;
 }
 
 Pose pose(const Fighter& fighter, float stride, int style) {
@@ -212,14 +253,14 @@ Pose pose(const Fighter& fighter, float stride, int style) {
     p.hand.x-=stride*.37f;
     p.hand.y+=stride*.1f;
     p.bend=fighter.pace*4;
-    const Pose enemyCoil=style==1 ? Pose{{-22,-30},-12,16,-2.62f}
+    const Pose enemyCoil=aimed(style==1 ? Pose{{-22,-30},-15,16,-2.62f,-5}
         : style==3 ? Pose{{-10,-49},-7,-11,-1.62f}
         : style==7 ? Pose{{-23,-65},-16,-5,-2.91f}
-        : Pose{{-18,-71},-12,9,-2.78f};
-    const Pose enemyHit=style==1 ? Pose{{46,-34},22,14,.08f}
+        : Pose{{-18,-71},-15,9,-2.78f,-5},fighter.aim);
+    const Pose enemyHit=aimed(style==1 ? Pose{{46,-34},24,14,.08f,17}
         : style==3 ? Pose{{44,-51},13,4,.02f}
         : style==7 ? Pose{{44,-43},19,8,.44f}
-        : Pose{{38,-35},13,10,.64f};
+        : Pose{{38,-35},19,10,.64f,15},fighter.aim);
     if (fighter.action==Action::Idle && fighter.shieldRaise>0) {
         const float rebound=fighter.shieldImpact;
         return blendPose(p,{{10-6*rebound,-47},-5-8*rebound,5+5*rebound,-1.32f},ease(fighter.shieldRaise));
@@ -232,12 +273,13 @@ Pose pose(const Fighter& fighter, float stride, int style) {
         const auto& attack=*attackProfile(fighter.action);
         const bool reverse=fighter.action==Action::Crosscut;
         const bool finisher=fighter.action==Action::Finisher;
-        const float start=attack.impact*(attack.heavy ? .69f : .49f);
+        const float start=swingStart(attack);
         const Vec coil=reverse ? Vec{-9,-27} : Vec{-13,finisher ? -85.f : attack.heavy ? -70.f : -49.f};
         const Vec end=reverse ? Vec{41,-54} : Vec{finisher ? 53.f : attack.heavy ? 48.f : 34.f,attack.heavy ? -33.f : -43.f};
-        const Pose anticipation{coil,-(attack.heavy ? 14.f : 8.f),attack.heavy ? 7.f : 3.f,reverse ? 2.65f : -2.83f};
-        const Pose contact{end,attack.heavy ? 18.f : 11.f,attack.heavy ? 11.f : 4.f,
-                           reverse ? -1.32f : finisher ? .91f : .42f};
+        const Pose anticipation=aimed({coil,-(attack.heavy ? 17.f : 10.f),attack.heavy ? 9.f : 4.f,reverse ? 2.65f : -2.83f,
+                                       attack.heavy ? -6.f : -3.f},fighter.aim);
+        const Pose contact=aimed({end,attack.heavy ? 22.f : 15.f,attack.heavy ? 13.f : 6.f,
+                                  reverse ? -1.32f : finisher ? .91f : .42f,attack.heavy ? 20.f : 13.f},fighter.aim);
         const float reachEnd=attack.impact+.018f;
         if (fighter.timer<start) return blendPose(p,anticipation,ease(fighter.timer/start));
         if (fighter.timer<attack.activeEnd)
@@ -246,8 +288,8 @@ Pose pose(const Fighter& fighter, float stride, int style) {
     }
     case Action::Lunge: {
         const auto& attack=*attackProfile(fighter.action);
-        const Pose coil{{0,-42},-9,9,-.15f}, thrust{{57,-47},25,10,-.04f};
-        const float start=attack.impact*.64f;
+        const Pose coil=aimed({{-4,-42},-13,11,-.15f,-6},fighter.aim), thrust=aimed({{57,-47},28,13,-.04f,27},fighter.aim);
+        const float start=swingStart(attack);
         if (fighter.timer<start) return blendPose(p,coil,ease(fighter.timer/start));
         if (fighter.timer<attack.activeEnd)
             return blendPose(coil,thrust,ease((fighter.timer-start)/(attack.impact+.014f-start)));
@@ -441,6 +483,20 @@ static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const 
     cv.disk(head(72,-77),1.35f,1.35f,fire ? cream : outline);
     cv.disk(head(88,-73),2,2,outline);
     if (fire && fire->age<fire->warning()) fireBreath(cv,*fire,head(95,-67));
+    if (actor.action==Action::Strike && !dead && !cv.posing) {
+        // The snap of the jaws tears the air three times over.
+        Canvas bare=cv;
+        bare.form=nullptr;
+        const Vec neck=joint(44,-54);
+        std::array<Swipe,21> path;
+        for (int tooth=0;tooth<3;++tooth) {
+            for (std::size_t i=0;i<path.size();++i) {
+                const float q=ease(.80f+(actor.timer-.085f*static_cast<float>(i)/20)/.085f), a=-2.f+2.6f*q, r=92.f-tooth*19;
+                path[i]={neck+Vec{std::cos(a)*r*face,std::sin(a)*r*.86f},neck};
+            }
+            smear(bare,path.data(),static_cast<int>(path.size()),threatColor(cv.accessible),.17f);
+        }
+    }
     return {!dead && actor.action==Action::Windup ? std::optional{head(63,-111)} : std::nullopt,!dead};
 }
 
@@ -634,7 +690,8 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const WalkCycle walk(actor.walkPhase,pace);
     const float stride=walk.stride;
     const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
-    const auto p=pose(actor,stride*25,stalker ? 1 : charger ? 2 : caller ? 3 : style);
+    const int poseStyle=stalker ? 1 : charger ? 2 : caller ? 3 : style;
+    const auto p=pose(actor,stride*25,poseStyle);
     const float bounce=-std::abs(walk.swing)*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
     const bool rolling=!dead && actor.action==Action::Dodge;
@@ -652,8 +709,9 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const float lean=(p.bend+actor.recoil.x*front*actor.flash*35)*(1-collapse)+(raker ? 7.f : 0.f);
     const float breath=actor.action==Action::Idle && !dead
         ? std::sin(actor.gait*.63f)*1.8f*(1-pace) : 0;
+    // The body bends from the hips, so the head travels further than the belt.
     const auto top=[&](float x,float y) {
-        return joint(x+lean,y+lift+breath*std::clamp((-y-35.f)/38.f,0.f,1.f));
+        return joint(x+lean*std::clamp((-y-20.f)/36.f,.12f,1.3f),y+lift+breath*std::clamp((-y-35.f)/38.f,0.f,1.f));
     };
     const auto lit=[&](Color color) {
         if (dead && actor.death==Death::Burn) return blend(color,outline,.64f);
@@ -777,12 +835,12 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
             const float open=std::abs(p.bend)*.29f;
             const float step=stride*(raker ? 24.f : shell ? 14.f : 20.f)*i;
             const float footLift=walk.lift(i)*(raker ? 13.f : 10.f);
-            const float footX=i*(9+open)+step;
+            const float footX=i*(9+open)+step+(i>0 ? p.step : -p.step*.55f);
             const float footY=-footLift-std::max(0.f,p.drop-12)*.48f+i*1.5f-1.5f;
             const Vec foot=joint(footX,footY);
-            const Vec knee=joint(footX*.72f+6+lean*.27f,-16+p.drop*.30f-footLift*.40f);
+            const Vec knee=joint(footX*.72f+6+lean*.12f,-16+p.drop*.30f-footLift*.40f);
             const float armorWidth=(keeper || shell ? 11.f : 8.5f)*scale;
-            limb(top(i*8-lean*.70f,-28),knee,foot,armorWidth);
+            limb(top(i*8,-28),knee,foot,armorWidth);
             cv.segment(knee,interpolate(knee,foot,.68f),4.4f*scale,lit(i<0 ? c.cloth : c.plate));
             cv.diamond(knee,3.8f*scale,lit(i<0 ? c.plate : c.edge));
             cv.polygon({joint(footX-4,footY-3),joint(footX+4,footY-4),joint(footX+11,footY-1),
@@ -1179,7 +1237,42 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(focus,11+pulse*5,11+pulse*5,alpha(c.accent,155),false);
         cv.diamond(focus,5+pulse*3,c.edge);
     }
-    if (!dead && !cv.posing) slash(cv,actor,player);
+    if (!dead && !cv.posing) {
+        // Look back along the path the weapon has just taken.
+        const auto* attack=player ? attackProfile(actor.action) : nullptr;
+        const bool strike=actor.action==Action::Strike;
+        if (attack || strike) {
+            Canvas bare=cv;
+            bare.form=nullptr;
+            const float start=attack ? swingStart(*attack) : -.09f, end=attack ? attack->activeEnd : .09f;
+            const float span=attack && attack->heavy ? .115f : .085f;
+            const float length=wisp ? 40.f : keeper || regent ? 66.f : knight || warden ? 50.f : raker ? 27.f : 46.f;
+            const Color hue=actor.charged ? teal : !player ? threatColor(cv.accessible) : actor.action==Action::Finisher ? amber
+                : princess ? Color{255,158,150,255} : Color{126,214,220,255};
+            constexpr int samples=25;
+            std::array<Swipe,samples> path;
+            for (int i=0;i<samples;++i) {
+                Fighter then=actor;
+                then.timer=std::clamp(actor.timer-span*i/(samples-1),start,end);
+                const Pose q=pose(then,0,poseStyle);
+                const float back=attack ? attack->advance*(swingGlide(*attack,actor.timer)-swingGlide(*attack,then.timer)) : 0;
+                const float hold=q.drop*(1-collapse)+bounce;
+                const Vec held=joint(q.hand.x,q.hand.y+hold)-actor.aim*back;
+                path[static_cast<std::size_t>(i)]={joint(q.hand.x+std::cos(q.blade)*length,q.hand.y+hold+std::sin(q.blade)*length)-actor.aim*back,held};
+            }
+            if (actor.action==Action::Lunge) {
+                const float since=(actor.timer-attack->impact)/.16f;
+                if (actor.timer>start) thrust(bare,path[samples-1].grip,path[0].tip,hue,1-ease(since));
+            } else if (raker) {
+                // Three claws leave three cuts.
+                for (int claw=0;claw<3;++claw) {
+                    auto cut=path;
+                    for (auto& at : cut) at.tip=interpolate(at.grip,at.tip,1.75f-claw*.52f);
+                    smear(bare,cut.data(),samples,hue,.30f);
+                }
+            } else smear(bare,path.data(),samples,hue,shell || keeper ? .62f : .78f);
+        }
+    }
     return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
 }
 
