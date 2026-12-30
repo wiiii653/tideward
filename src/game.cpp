@@ -405,6 +405,7 @@ void Battle::strike(const Attack& attack) {
     }
     if (!connected || !firstContact) return;
     lastHit=player.action;
+    landed[static_cast<std::size_t>(directionOf(lastHit))]=true;
     followTime=attack.recovery-player.timer+.19f;
     chainHits=swingHits;
     bestChain = std::max(bestChain,chainHits);
@@ -492,6 +493,19 @@ Vec Battle::heading() const {
     return {static_cast<float>(across.way),static_cast<float>(along.way)};
 }
 
+float Battle::front() const {
+    float distance=10000, across=0;
+    for (const auto& enemy : enemies) {
+        const Vec offset=enemy.body.position-player.position;
+        if (enemy.body.health<=0 || length(offset)>=distance) continue;
+        distance=length(offset);
+        across=offset.x;
+    }
+    // Straight above or below, the side last struck at decides.
+    if (std::abs(across)<1) across=player.aim.x;
+    return across<0 ? -1.f : 1.f;
+}
+
 float Battle::price(Action strike) const {
     const float cost=attackProfile(strike,character)->cost;
     if (strike!=Action::Finisher) return cost;
@@ -533,8 +547,8 @@ Battle::Plan Battle::plan(bool heavy, Vec way, bool linked, Action last) const {
         else if (bearing<=side) {
             const int ahead=beside(1), behind=bearing<-side ? target : beside(-1);
             if (ahead>=0) target=ahead;
-            else if (behind>=0) {
-                target=behind;
+            else if (behind>=0 || way.x!=front()) {
+                if (behind>=0) target=behind;
                 direction=Toward::Back;
             }
             aim=toward(target);

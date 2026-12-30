@@ -94,6 +94,17 @@ constexpr Action strikeFor(Toward way, bool heavy, Character character = Charact
     return heavy ? Action::Heavy : Action::Light;
 }
 
+// The direction that calls for a strike, or none if it needs none.
+constexpr Toward directionOf(Action action) {
+    switch (action) {
+    case Action::Thrust: case Action::Lunge: return Toward::Forward;
+    case Action::Rise: case Action::Upheaval: return Toward::Up;
+    case Action::Sweep: case Action::Hammerfall: return Toward::Down;
+    case Action::Parting: case Action::Whirl: return Toward::Back;
+    default: return Toward::Neutral;
+    }
+}
+
 // A light strike that lands can be followed up. The second blow of a chain is a Crosscut.
 constexpr bool opensChain(Action action) {
     return action==Action::Light || action==Action::Thrust || action==Action::Rise || action==Action::Sweep
@@ -301,6 +312,8 @@ struct Battle {
     Power lastPower = Power::Vitality;
     int medusaPhase = 1;
     int chainHits = 0, bestChain = 0;
+    // The directions whose strikes have connected so far, for the lesson that asks for all of them.
+    std::array<bool, directions.size()> landed{};
     int parries = 0;
     bool rising = false, won = false, lost = false, guarding = false;
 
@@ -318,6 +331,8 @@ struct Battle {
     bool affords(Action strike) const { return stamina>=price(strike); }
     // The direction being held as one of four, or nothing.
     Vec heading() const;
+    // Which side is forward: 1 for right and -1 for left. It is where the nearest foe stands.
+    float front() const;
     // Where a blast is about to go off.
     Vec mark;
     // Where a blow from above last broke the floor, and how long ago. It is cosmetic.

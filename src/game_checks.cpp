@@ -506,6 +506,18 @@ static bool testDirectionalInput() {
         battle.update(step,press(false,test.both));
         if (battle.player.action!=test.strike) return false;
     }
+    // Forward is where the foe is, even one that stands almost straight above or below.
+    struct Bearing { Vec foe; float forward; };
+    for (const auto& test : {Bearing{{60,0},1},Bearing{{-60,0},-1},Bearing{{8,-60},1},Bearing{{-8,-60},-1},
+                             Bearing{{8,60},1},Bearing{{-8,60},-1},Bearing{{0,60},1}}) {
+        for (const bool back : {false,true}) {
+            Battle battle=bout(Character::Knight,0);
+            battle.enemies.front().body.position=battle.player.position+test.foe;
+            if (battle.front()!=test.forward) return false;
+            battle.update(step,press(false,{back ? -test.forward : test.forward,0}));
+            if (battle.player.action!=(back ? Action::Parting : Action::Thrust) || length(battle.player.aim-unit(test.foe))>.1f) return false;
+        }
+    }
     // A strike queued during another one takes its own direction with it.
     Battle queue=bout(Character::Knight,280);
     queue.update(step,press(false));
@@ -539,6 +551,9 @@ static bool testDirectionalStrikes() {
                 while (hit.frozen()>0) hit.update(step,{});
             }
             for (int i=0;i<140;++i) miss.update(step,{});
+            const auto way=static_cast<std::size_t>(directionOf(strike));
+            if (!hit.landed[way] || std::count(hit.landed.begin(),hit.landed.end(),true)!=1
+                || std::count(miss.landed.begin(),miss.landed.end(),true)!=0) return false;
             if (std::abs(landed*step-attack.impact)>step*1.5f || std::abs(ticks*step-attack.recovery)>step*2.5f
                 || std::abs(foe.health-(500-attack.damage))>.001f || miss.enemies.front().body.health!=500) return false;
             if (std::find(seen.begin(),seen.end(),strike)!=seen.end()) continue;
