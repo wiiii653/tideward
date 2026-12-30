@@ -490,6 +490,39 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     for (int i=0;i<60 && game.encounter()->player.action!=Action::Idle;++i) game.update({});
     game.draw();
     if (!frame("training.bmp")) return false;
+    const auto pauseOptions=[&] {
+        game.key(Key::Back);
+        game.key(Key::Down);
+        game.key(Key::Down);
+        game.key(Key::Confirm);
+        return game.screen==Screen::Settings;
+    };
+    const auto resume=[&] {
+        game.key(Key::Back);
+        game.key(Key::Back);
+        return game.screen==Screen::Field;
+    };
+    const Vec pixelRow{270,layout::settings.rowY+static_cast<int>(Setting::CharacterPixels)*layout::settings.rowPitch+11};
+    const Vec arenaRow{270,layout::settings.rowY+static_cast<int>(Setting::PixelArt)*layout::settings.rowPitch+11};
+    if (!pauseOptions()) return false;
+    game.click(pixelRow);
+    if (!load(folder.path/"settings.dat",persisted) || !persisted.pixelArt || persisted.characterPixels!=CharacterPixels::Off
+        || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-off.bmp") || !pauseOptions()) return false;
+    game.click(pixelRow);
+    game.click(arenaRow);
+    if (game.preferences().pixelArt || game.preferences().characterPixels!=CharacterPixels::Two || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-2px-sharp-arena.bmp") || !pauseOptions()) return false;
+    game.click(arenaRow);
+    game.key(Key::Down);
+    controller(game,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    if (game.preferences().characterPixels!=CharacterPixels::Four || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-coarse.bmp") || !pauseOptions()) return false;
+    game.click(pixelRow);
+    if (game.preferences().characterPixels!=CharacterPixels::MatchArena || !resume()) return false;
     Input guard;
     guard.guard=true;
     for (int i=0;i<10;i++) game.update(guard);
