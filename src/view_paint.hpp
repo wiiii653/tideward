@@ -29,6 +29,11 @@ constexpr Ramp ramp(std::uint32_t a, std::uint32_t b, std::uint32_t c, std::uint
     return {{rgb(a),rgb(b),rgb(c),rgb(d),rgb(e),rgb(f),rgb(g),rgb(h)}};
 }
 
+// How far a point lies along an axis, and to the side of it.
+inline float along(Vec d, Vec axis) { return d.x*axis.x+d.y*axis.y; }
+inline float across(Vec d, Vec axis) { return d.y*axis.x-d.x*axis.y; }
+inline bool stripe(int value, int period, int width) { return ((value%period)+period)%period<width; }
+
 inline float smooth(float t) { t=std::clamp(t,0.f,1.f); return t*t*(3-2*t); }
 
 inline float noise(float x, float y, int seed=0) {

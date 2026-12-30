@@ -297,6 +297,12 @@ float swingGlide(const Attack& attack, float timer);
 float swingTravel(const Attack& attack, float timer);
 void attackCrest(const Canvas& cv, Vec p, float progress);
 void warningArc(const Canvas& cv, const Fighter& actor);
+// What strikes, spells and hazards are made of.
+Color dustTone(const Battle& battle);
+void puff(const Canvas& cv, Vec p, float size, float progress, Color tone);
+void stones(const Canvas& cv, Vec from, float spread, float force, int count, float age, int salt, Color tone);
+void blast(const Canvas& cv, Vec center, float r, float burst);
+void comet(const Canvas& cv, Vec head, Vec back, float span, float width, float time);
 void lick(const Canvas& cv, Vec base, float height, float width, float sway, float heat);
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth);
 void fireLane(const Canvas& cv, const Surge& fire);
@@ -304,7 +310,10 @@ void gazeLane(const Canvas& cv, const Surge& surge);
 void currentLane(const Canvas& cv, const Surge& surge);
 void surgeRing(const Canvas& cv, const Surge& surge);
 void diveRing(const Canvas& cv, const Fighter& drake);
-void spell(const Canvas& cv, const Battle& battle, bool airborne);
+// A spell is drawn in turns: what lies on the floor or stands at the back, what towers behind its caster,
+// and what stands in front of everyone.
+enum class Turn { Floor, Behind, Front };
+void spell(const Canvas& cv, const Battle& battle, Turn turn);
 void stains(const Canvas& cv, const Battle& battle);
 // Debris on the floor is drawn under the fighters, and what is still flying over them.
 void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, bool flying);

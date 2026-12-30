@@ -255,9 +255,10 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
         const bool released=player.timer>=attack->impact;
         const float power=released ? 1.2f*(1-ease((player.timer-attack->impact)/(attack->activeEnd+.12f-attack->impact))) : .5f*ease(player.timer/attack->impact);
         const Color hue=battle.character==Character::Wizard ? frostAccent : flameAccent;
-        if (battle.character==Character::Wizard) for (int i=1;i<=3;++i)
+        if (attack->blast>0) lights.push_back({battle.mark,attack->blast*3.2f+90,hue,power*1.15f});
+        else if (attack->laneWidth>0) for (int i=1;i<=3;++i)
             lights.push_back({player.position+player.aim*(attack->reach*i/3.f),attack->laneWidth*3+90,hue,power*.8f});
-        else lights.push_back({player.position+player.aim*(attack->heavy ? 0.f : attack->reach*.6f),attack->reach*1.5f,hue,power});
+        else lights.push_back({player.position+player.aim*(attack->cone<=-1 ? 0.f : attack->reach*.6f),attack->reach*1.5f,hue,power});
     }
 
     if (battle.rift.age<.3f) lights.push_back({battle.rift.position,battle.rift.radius*4.6f,
@@ -443,7 +444,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
         diveRing(world,body);
     }
     rift(world,battle,false);
-    spell(world,battle,false);
+    spell(world,battle,Turn::Floor);
     if (!collecting) drawPickups();
     struct Layer { Fighter body; int style; bool health; };
     std::vector<Layer> layers;
@@ -480,6 +481,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
         if (layer.style==drakeStyle) drake(world,layer.body,fire,options.gore,layer.health);
         else figure(world,layer.body,layer.style,options.gore,1.f,layer.health);
     }
+    spell(world,battle,Turn::Behind);
     dodgeTrail(world,hero,playerStyle(battle.character));
     finisherWindup(world,hero,cue,playerStyle(battle.character));
     figure(world,hero,playerStyle(battle.character),options.gore);
@@ -488,7 +490,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
     debris(world,battle,options.gore,bossPressure,true);
     hits(world,battle,hero,cue.connected);
     finisherImpact(world,hero,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
-    spell(world,battle,true);
+    spell(world,battle,Turn::Front);
     if (battle.petrified>0) {
         world.disk(hero.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
         center(world,hero.position.x,hero.position.y-82,"PETRIFIED",1,cream);

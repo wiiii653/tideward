@@ -26,7 +26,7 @@ void stains(const Canvas& cv, const Battle& battle) {
     }
 }
 
-static Color dustTone(const Battle& battle) {
+Color dustTone(const Battle& battle) {
     constexpr std::array<Color,4> tones{{{128,158,168,255},{196,148,110,255},{112,150,162,255},{214,206,178,255}}};
     return tones[static_cast<std::size_t>(sites[battle.node].region)];
 }
@@ -35,7 +35,7 @@ static Color dustTone(const Battle& battle) {
 static Color strikeDust(const Battle& battle) { return blend(dustTone(battle),cream,.42f); }
 
 // Puffs swell, then break up from the underside.
-static void puff(const Canvas& cv, Vec p, float size, float progress, Color tone) {
+void puff(const Canvas& cv, Vec p, float size, float progress, Color tone) {
     if (progress<0 || progress>=1) return;
     const float thin=std::floor((1-progress)*4)/4, radius=size*(.9f+1.25f*progress);
     const Vec rise=p+Vec{0,-6*progress};
@@ -217,7 +217,7 @@ void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool fini
 }
 
 // Stones torn out of the floor, on their way up and down again.
-static void stones(const Canvas& cv, Vec from, float spread, float force, int count, float age, int salt, Color tone) {
+void stones(const Canvas& cv, Vec from, float spread, float force, int count, float age, int salt, Color tone) {
     if (age<0) return;
     for (int i=0;i<count;++i) {
         const float a=random(i,salt)*2*pi, out=spread*(.25f+.75f*random(i,salt+1)), up=force*(.55f+.45f*random(i,salt+2));
@@ -396,10 +396,6 @@ std::array<Color,ZoneCount> zoneColors(Color hue, float charge, bool live, bool 
             alpha(blend(hue,ink,.45f),static_cast<Uint8>(accessible ? 74 : 54))};
 }
 
-float across(Vec d, Vec axis) { return d.y*axis.x-d.x*axis.y; }
-float along(Vec d, Vec axis) { return d.x*axis.x+d.y*axis.y; }
-bool stripe(int value, int period, int width) { return ((value%period)+period)%period<width; }
-
 // Arrowheads running down a lane, pointing the way the danger will travel.
 bool chevron(float x, float y, float time, float speed, float period, float width) {
     const float phase=(x+std::abs(y)*.9f-time*speed)/period;
@@ -559,6 +555,23 @@ void blast(const Canvas& cv, Vec center, float r, float burst) {
     }
 }
 
+// Something that burns on its way down. Its fire streams back from the head and is torn into tongues.
+void comet(const Canvas& cv, Vec head, Vec back, float span, float width, float time) {
+    const Vec tail=head+back*span, room{width*1.4f,width*1.4f};
+    const std::array<Color,5> hues{cv.reduceFlashes ? fireCore : Color{255,250,214,255},fireCore,fireGold,fireRed,Color{112,30,34,215}};
+    constexpr std::array<float,5> burns{.84f,.60f,.34f,.12f,.01f};
+    cv.area(Vec{std::min(head.x,tail.x),std::min(head.y,tail.y)}-room,Vec{std::max(head.x,tail.x),std::max(head.y,tail.y)}+room,hues,[&](Vec p,int,int) {
+        const Vec d=p-head;
+        const float x=along(d,back), t=std::max(0.f,x/span), sway=std::sin(x*.05f-time*30)*width*.22f*t;
+        const float wide=width*(1.12f-.62f*t), r=x<0 ? length(d)/wide : std::abs(across(d,back)-sway)/wide;
+        if (t>1 || r>1) return -1;
+        const float flow=x-time*760, gust=.62f*noise(flow/34,across(d,back)/9,435)+.38f*noise(flow/14,across(d,back)/5,437);
+        const float heat=1.22f-r*r*.72f-t*.62f-(1-gust)*(.16f+.86f*t);
+        for (std::size_t i=0;i<burns.size();++i) if (heat>burns[i]) return static_cast<int>(i);
+        return -1;
+    });
+}
+
 void surgeRing(const Canvas& cv, const Surge& surge) {
     const bool cinders=surge.kind==TerrainHazard::Cinders, live=surge.age>=surge.warning();
     const float charge=ease(surge.age/surge.warning());
@@ -647,40 +660,6 @@ void lick(const Canvas& cv, Vec base, float height, float width, float sway, flo
     if (heat>.60f) layer(.42f,cv.reduceFlashes ? fireCore : Color{255,250,214,255});
 }
 
-// A shard of ice standing out of the floor, lit on one side.
-static void crystal(const Canvas& cv, Vec base, float height, float width, float lean) {
-    if (height<3) return;
-    const Vec tip=base+Vec{lean,-height}, left=base+Vec{-width,0}, right=base+Vec{width,0}, low=base+Vec{0,width*.55f};
-    const Vec shoulder=base+Vec{lean*.55f-width*.72f,-height*.52f}, back=base+Vec{lean*.5f+width*.8f,-height*.44f};
-    cv.polygon({left+Vec{-2,1},shoulder+Vec{-2,-1},tip+Vec{0,-4},back+Vec{2,-1},right+Vec{2,1},low+Vec{0,2}},{18,42,78,235});
-    cv.polygon({left,shoulder,tip,low},{226,248,255,255});
-    cv.polygon({low,tip,back,right},{84,158,226,255});
-    cv.polygon({base+Vec{-width*.25f,0},base+Vec{lean*.5f-width*.2f,-height*.5f},tip,low},{160,216,250,255});
-}
-
-// A forked bolt, drawn whole one layer at a time so its joints stay clean.
-static void bolt(const Canvas& cv, Vec from, Vec to, float width, float wander, int salt, float strength) {
-    if (strength<=.04f) return;
-    constexpr int count=11;
-    const Vec axis=unit(to-from), side{-axis.y,axis.x};
-    std::array<Vec,count+1> path;
-    for (int i=0;i<=count;++i) {
-        const float t=static_cast<float>(i)/count, loose=i==0 || i==count ? 0.f : (random(i,salt)-.5f)*2*wander;
-        path[static_cast<std::size_t>(i)]=interpolate(from,to,t)+side*loose;
-    }
-    const auto pass=[&](float w,Color c) {
-        for (std::size_t i=0;i<count;++i) cv.segment(path[i],path[i+1],w*(1-.35f*static_cast<float>(i)/count),c);
-        for (int fork=0;fork<3;++fork) {
-            const std::size_t at=static_cast<std::size_t>(2+fork*3);
-            const Vec branch=path[at]+axis*(16+16*random(fork,salt+3))+side*((fork%2 ? 1.f : -1.f)*(14+18*random(fork,salt+4)));
-            cv.segment(path[at],branch,w*.5f,c);
-        }
-    };
-    pass(width*strength+7,{20,38,96,200});
-    pass(width*strength+2.5f,frostAccent);
-    pass(std::max(cv.grid(),width*strength*.5f),cv.reduceFlashes ? Color{206,234,255,255} : Color{255,255,255,255});
-}
-
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
     const Vec side{-fire.aim.y,fire.aim.x};
     if (fire.age<fire.warning()) {
@@ -732,133 +711,6 @@ void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
         const Vec base=fire.position+fire.aim*(lead+x)+side*(spine(x)+(random(i,532)-.5f)*body(x)*1.5f);
         const float rise=14+46*random(i,521)*ease(time/.22f+.35f);
         cv.rect(base.x,base.y-rise,cv.grid()*(i%3 ? 1.f : 2.f),cv.grid(),alpha(i%2 ? fireCore : fireGold,static_cast<Uint8>(255*fade)));
-    }
-}
-
-// Spells mark the exact floor they strike. What stands up out of it is drawn over the fighters.
-void spell(const Canvas& cv, const Battle& battle, bool airborne) {
-    if (!castsSpells(battle.character)) return;
-    const auto& player=battle.player;
-    const auto* attack=attackProfile(player.action,battle.character);
-    constexpr float linger=.20f;
-    if (!attack || player.timer>=attack->activeEnd+linger) return;
-    const Vec origin=player.position, dir=player.aim, side{-dir.y,dir.x};
-    const bool released=player.timer>=attack->impact, strong=attack->heavy, linked=player.action==Action::Crosscut || player.action==Action::Finisher;
-    const float since=player.timer-attack->impact, life=since/(attack->activeEnd+linger-attack->impact);
-    const float charge=ease(player.timer/attack->impact), reach=attack->reach;
-    // The front is already out when it connects, because the world holds still at that moment.
-    const float front=reach*ease((since+.04f)/.05f);
-    const float line=std::max(2.f,cv.grid());
-
-    if (battle.character==Character::Wizard) {
-        const float lane=attack->laneWidth;
-        const Vec end=origin+dir*reach;
-        if (!airborne) {
-            const Vec low{std::min(origin.x,end.x),std::min(origin.y,end.y)}, high{std::max(origin.x,end.x),std::max(origin.y,end.y)};
-            const std::array<Color,4> hues{Color{232,250,255,255},alpha(frostAccent,static_cast<Uint8>(released ? 205*(1-life) : 60+60*charge)),
-                alpha({66,122,214,255},static_cast<Uint8>(released ? 175*(1-life) : 40)),alpha({16,30,70,255},static_cast<Uint8>(released ? 120*(1-life) : 40*charge))};
-            cv.area(low-Vec{lane+3,lane+3},high+Vec{lane+3,lane+3},hues,[&](Vec p,int px,int py) {
-                const Vec d=p-origin;
-                const float x=along(d,dir), y=std::abs(across(d,dir));
-                if (x<14 || x>reach || y>lane) return -1;
-                if (!released) {
-                    if (y>lane-line) return stripe(static_cast<int>(x/line),6,3) ? 1 : -1;
-                    return x<reach*charge && stripe(px+py,8,1) ? 2 : -1;
-                }
-                if (x>front) return -1;
-                // Rime creeps in from the banks and melts from the middle.
-                const float thaw=random(px/2,py/2)*.55f+(1-y/lane)*.45f;
-                if (thaw<life*1.25f-.12f) return -1;
-                if (life<.35f && x>front-9) return 0;
-                if (y>lane-line) return 1;
-                return random(px,py/2+3)+y/lane*.5f>.92f ? 1 : random(px/3,py)>.45f ? 2 : 3;
-            });
-            return;
-        }
-        if (!released) return;
-        const float face=player.facing.x<0 ? -1.f : 1.f;
-        const Vec staff=player.position+Vec{40*face,-58};
-        const float punch=1-ease(since/(strong ? .20f : .11f));
-        if (!strong) {
-            const int count=player.action==Action::Crosscut ? 15 : 10;
-            std::array<std::pair<Vec,int>,15> shards;
-            for (int i=0;i<count;++i) {
-                const float x=34+(reach-40)*(i+.5f)/count, y=(random(i,641)-.5f)*lane*1.5f;
-                shards[static_cast<std::size_t>(i)]={origin+dir*x+side*y,i};
-            }
-            std::sort(shards.begin(),shards.begin()+count,[](const auto& a,const auto& b) { return a.first.y<b.first.y; });
-            for (int n=0;n<count;++n) {
-                const auto& [base,i]=shards[static_cast<std::size_t>(n)];
-                const float born=since+.035f-.05f*length(base-origin)/reach, up=ease(born/.045f)*(1-ease((born-.13f)/.12f));
-                crystal(cv,base,(18+24*random(i,642))*up*(linked ? 1.2f : 1.f),4.5f+3*random(i,643),dir.x*(8+9*random(i,644)));
-            }
-            thrust(cv,staff,end+Vec{0,-30},frostAccent,punch);
-        } else {
-            const int beat=cv.reduceFlashes ? 0 : static_cast<int>(since*36);
-            const Vec target=end+Vec{0,-24};
-            bolt(cv,staff,target,linked ? 11.f : 9.f,lane*.62f,701+beat*13,punch);
-            bolt(cv,staff,target+side*(lane*.6f),4,lane*.8f,731+beat*17,punch);
-            if (linked) for (int i=0;i<3;++i) {
-                // Thunder answers from the sky along the whole lane.
-                const Vec foot=origin+dir*(reach*(.36f+.32f*i));
-                bolt(cv,foot+Vec{(random(i+beat,751)-.5f)*90,-340},foot,9,20,761+i*31+beat*7,punch);
-                cv.disk(foot,31*punch,13*punch,{20,38,96,255});
-                cv.disk(foot,27*punch,11*punch,frostAccent);
-                cv.disk(foot,17*punch,6*punch,cv.reduceFlashes ? Color{206,234,255,255} : Color{255,255,255,255});
-            }
-            for (int i=0;i<14;++i) {
-                const float a=random(i,771)*2*pi, out=(12+70*random(i,772))*ease(life*1.4f);
-                const Vec p=target+Vec{std::cos(a)*out,std::sin(a)*out*.7f};
-                cv.segment(p,p+Vec{std::cos(a),std::sin(a)*.7f}*(12*(1-life)),i%3 ? 2.f : 4.f,i%2 ? frostAccent : Color{236,250,255,255});
-            }
-        }
-        return;
-    }
-
-    const float half=attack->heavy ? pi : std::acos(attack->cone);
-    const float cooling=1.5f*ease((since-.05f)/(attack->activeEnd-attack->impact+linger-.06f));
-    if (!airborne) {
-        // A wave of fire runs out to the rim and leaves the floor behind it scorched.
-        const float wave=reach*(strong ? .36f : .62f);
-        const std::array<Color,4> hues{Color{255,244,200,255},alpha(fireGold,released ? 240 : static_cast<Uint8>(70+90*charge)),
-            alpha(fireRed,released ? 225 : static_cast<Uint8>(40+50*charge)),alpha({34,10,16,255},static_cast<Uint8>(released ? 176*(1-life*life) : 60*charge))};
-        cv.area(origin-Vec{reach+2,reach+2},origin+Vec{reach+2,reach+2},hues,[&](Vec p,int px,int py) {
-            const Vec d=p-origin;
-            const float q=length(d);
-            if (q>reach || q<10) return -1;
-            const float turn=std::abs(std::atan2(across(d,dir),along(d,dir)));
-            if (turn>half) return -1;
-            const bool rim=q>reach-line || (half<pi && (half-turn)*q<line);
-            if (!released) return rim ? (stripe(static_cast<int>((turn*q+q)/line),6,3) ? 1 : -1) : q<reach*charge && stripe(px-py,8,1) ? 2 : 3;
-            if (q>front) return -1;
-            const float grain=random(px/2,py/2), heat=1-(front-q)/wave-cooling+(grain-.5f)*.62f;
-            if (heat<=.06f) return grain>.95f-.10f*(1-life) ? 2 : grain>life*.8f-.1f ? 3 : -1;
-            return heat>.88f ? 0 : heat>.52f ? 1 : 2;
-        });
-        return;
-    }
-    if (!released) return;
-    const int count=strong ? 30 : 15;
-    std::array<std::pair<Vec,int>,30> fires;
-    for (int i=0;i<count;++i) {
-        const float golden=i*.618034f, spread=golden-std::floor(golden);
-        const float q=reach*(strong ? .66f+.30f*random(i,650) : .34f+.62f*std::sqrt((i+.5f)/count)), a=half*(strong ? (2*i+1.f)/count-1 : 2*spread-1);
-        fires[static_cast<std::size_t>(i)]={origin+(dir*std::cos(a)+side*std::sin(a))*q,i};
-    }
-    std::sort(fires.begin(),fires.begin()+count,[](const auto& a,const auto& b) { return a.first.y<b.first.y; });
-    for (int n=0;n<count;++n) {
-        const auto& [base,i]=fires[static_cast<std::size_t>(n)];
-        const float out=length(base-origin)/reach, born=since+.035f-.05f*out;
-        if (born<0) continue;
-        const float up=ease(born/.04f)*(1-ease((born-.09f-.07f*out)/(.09f+.07f*random(i,651))));
-        const float dance=std::sin(player.timer*(27+22*random(i,655))+i*2.1f);
-        const Vec away=unit(base-origin);
-        const float tall=(13+31*random(i,652)*random(i,656)+(i%4==0 ? 14.f : 0.f))*up*(strong ? 1.2f : 1.f), wide=7+7*random(i,653);
-        // Every other flame splits in two, so no two of them share an outline.
-        if (i%2) lick(cv,base+Vec{(i%4==1 ? 1.f : -1.f)*wide*.8f,1},tall*.62f,wide*.62f,away.x*4-7*dance,up);
-        lick(cv,base,tall,wide,away.x*7+8*dance,1.15f*up+.1f*dance);
-        const float fly=born*(150+90*random(i,654));
-        if (i%2==0) cv.rect(base.x+away.x*fly*.4f,base.y-20-fly,cv.grid()*(i%4 ? 1.f : 2.f),cv.grid(),alpha(i%4 ? fireGold : fireCore,static_cast<Uint8>(255*(1-std::min(1.f,life)))));
     }
 }
 

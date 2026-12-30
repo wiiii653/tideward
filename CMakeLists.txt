@@ -16,6 +16,7 @@ add_executable(tideward WIN32
     src/view_backdrop.cpp
     src/view_scene.cpp
     src/view_scenery.cpp
+    src/view_spells.cpp
     src/view_figures.cpp
     src/view_execution.cpp
     src/view_finisher.cpp
