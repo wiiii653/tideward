@@ -9,6 +9,8 @@ namespace {
 using E = EnemyType;
 constexpr E none = E::Raker;
 constexpr float guardWindow = .18f;
+// How long after an attack button a direction still belongs to it.
+constexpr float directionGrace = .07f;
 
 float dot(Vec first, Vec second) {
     return first.x * second.x + first.y * second.y;
@@ -35,6 +37,21 @@ void action(Fighter& fighter, Action state) {
     fighter.timer = 0;
 }
 
+void stagger(Fighter& fighter, float stun = .40f, Blow blow = Blow::Reel) {
+    action(fighter, Action::Stagger);
+    fighter.stun = stun;
+    fighter.blow = blow;
+}
+
+// Small foes can be lifted or tripped. The rest only give ground, guardians least of all.
+bool small(EnemyType type) {
+    return type==E::Raker || type==E::Stalker || type==E::Wisp || type==E::Caller;
+}
+
+float sway(EnemyType type) {
+    return small(type) ? 1.f : type==E::Bulwark || type==E::Charger ? .65f : .30f;
+}
+
 struct Traits {
     float health, speed, reach, damage, windup, recovery;
 };
@@ -55,31 +72,103 @@ constexpr std::array<Traits, 11> traits{{
 
 const Traits& rules(EnemyType type) { return traits[static_cast<int>(type)]; }
 
+// Every strike that a direction calls for steps no further than the foe in front of it.
+bool opensDirection(Action action) { return action>=Action::Thrust && action<=Action::Whirl; }
+
+Event swingSound(Action action, const Attack& attack, Character character) {
+    if (character==Character::Wizard) return attack.heavy && attack.blow!=Blow::Slam ? Event::Lightning : Event::Frost;
+    if (character==Character::Sorceress) return attack.heavy ? Event::FireRing : Event::Flame;
+    switch (action) {
+    case Action::Thrust: case Action::Parting: return Event::Jab;
+    case Action::Rise: case Action::Upheaval: return Event::Uplift;
+    case Action::Sweep: case Action::Whirl: return Event::Scythe;
+    default: return character==Character::WarPrincess ? Event::PrincessSwing : Event::Swing;
+    }
+}
+
 } // namespace
 
 float length(Vec value) { return std::hypot(value.x, value.y); }
 
+// Impact, end of the active window, recovery, follow-up, stamina, reach, damage, damage per rank, cone and advance,
+// then heavy, lane width, blast radius, knockback, stagger and the kind of blow.
 const Attack* attackProfile(Action action, Character character) {
+    constexpr auto jolt=Blow::Jolt, launch=Blow::Launch, trip=Blow::Trip, slam=Blow::Slam;
     static constexpr Attack light{.10f,.15f,.32f,.19f,12,81,16,4,-.05f,12,false};
-    static constexpr Attack heavy{.27f,.35f,.59f,.42f,26,109,29,6,-.05f,24,true};
+    static constexpr Attack heavy{.27f,.35f,.59f,.42f,26,109,29,6,-.05f,24,true,0,0,37};
     static constexpr Attack crosscut{.14f,.20f,.38f,.24f,14,90,19,4,-.32f,17,false};
-    static constexpr Attack finisher{.25f,.34f,.53f,.40f,22,121,38,6,-.30f,30,true};
-    static constexpr Attack lunge{.21f,.28f,.54f,.39f,24,115,26,5,.82f,49,true};
+    static constexpr Attack finisher{.25f,.34f,.53f,.40f,22,121,38,6,-.30f,30,true,0,0,53};
+    static constexpr Attack lunge{.21f,.28f,.54f,.39f,24,115,26,5,.82f,49,true,0,0,37};
+    static constexpr Attack thrust{.07f,.12f,.27f,.17f,10,120,12,3,0,20,false,17,0,18,.32f,jolt};
+    static constexpr Attack rise{.15f,.22f,.46f,.30f,15,80,20,5,.30f,10,false,0,0,12,.60f,launch};
+    static constexpr Attack sweep{.13f,.21f,.42f,.27f,14,98,11,3,-.55f,6,false,0,0,6,.68f,trip};
+    static constexpr Attack parting{.09f,.14f,.37f,.26f,13,90,12,3,.10f,-56,false,0,0,24,.34f,jolt};
+    static constexpr Attack upheaval{.31f,.40f,.74f,.52f,29,94,34,7,.25f,18,true,0,0,22,.80f,launch};
+    static constexpr Attack hammerfall{.42f,.48f,.88f,.62f,32,56,44,8,0,16,true,0,50,10,1.f,slam};
+    static constexpr Attack whirl{.24f,.38f,.66f,.47f,30,106,22,5,-1,0,true,0,0,60,.46f};
+
     static constexpr Attack frostBolt{.14f,.18f,.34f,.23f,12,190,14,4,0,0,false,22};
     static constexpr Attack forkedFrost{.16f,.21f,.38f,.26f,14,205,18,4,0,0,false,34};
-    static constexpr Attack lightning{.32f,.38f,.65f,.48f,27,246,27,6,0,0,true,27};
-    static constexpr Attack thunderclap{.28f,.35f,.58f,.44f,24,260,34,6,0,0,true,42};
+    static constexpr Attack lightning{.32f,.38f,.65f,.48f,27,246,27,6,0,0,true,27,0,37};
+    static constexpr Attack thunderclap{.28f,.35f,.58f,.44f,24,260,34,6,0,0,true,42,0,53};
+    static constexpr Attack iceNeedle{.10f,.14f,.28f,.18f,10,236,10,3,0,0,false,13,0,20,.32f,jolt};
+    static constexpr Attack iceSpire{.19f,.26f,.46f,.31f,15,176,17,5,0,0,false,0,36,8,.60f,launch};
+    static constexpr Attack frostNova{.16f,.24f,.43f,.28f,14,92,10,3,-1,0,false,0,0,8,.68f,trip};
+    static constexpr Attack winterStep{.11f,.15f,.39f,.27f,13,122,11,3,.42f,-60,false,0,0,24,.34f,jolt};
+    static constexpr Attack stormPillar{.38f,.46f,.78f,.55f,31,230,30,6,0,0,true,0,38,16,.80f,launch};
+    static constexpr Attack icefall{.50f,.56f,.96f,.70f,34,84,34,5,0,0,true,0,46,8,1.f,slam};
+    static constexpr Attack thunderRing{.26f,.38f,.68f,.48f,30,110,21,5,-1,0,true,0,0,60,.46f};
+
     static constexpr Attack flameFan{.11f,.17f,.31f,.20f,12,96,17,4,.34f,0,false};
     static constexpr Attack wildfire{.15f,.22f,.36f,.25f,14,111,21,4,.04f,0,false};
-    static constexpr Attack fireRing{.29f,.37f,.62f,.45f,27,120,28,6,-1,0,true};
-    static constexpr Attack inferno{.25f,.34f,.54f,.41f,23,142,38,6,-1,0,true};
+    static constexpr Attack fireRing{.29f,.37f,.62f,.45f,27,120,28,6,-1,0,true,0,0,37};
+    static constexpr Attack inferno{.25f,.34f,.54f,.41f,23,142,38,6,-1,0,true,0,0,53};
+    static constexpr Attack emberDart{.09f,.13f,.28f,.18f,10,172,12,3,0,0,false,14,0,20,.32f,jolt};
+    static constexpr Attack flameSpout{.16f,.23f,.45f,.30f,15,116,19,5,0,0,false,0,34,10,.60f,launch};
+    static constexpr Attack scorchWave{.14f,.22f,.42f,.27f,14,110,11,3,-.30f,0,false,0,0,6,.68f,trip};
+    static constexpr Attack cinderVeil{.10f,.15f,.37f,.26f,13,94,12,3,.05f,-58,false,0,0,24,.34f,jolt};
+    static constexpr Attack phoenix{.34f,.42f,.74f,.52f,30,130,34,7,0,0,true,0,48,20,.80f,launch};
+    static constexpr Attack meteor{.46f,.52f,.92f,.66f,33,120,45,8,0,0,true,0,60,10,1.f,slam};
+    static constexpr Attack backdraft{.24f,.32f,.66f,.47f,30,90,25,6,-1,-76,true,0,0,58,.46f};
+
+    const auto own=[character](const Attack& sword, const Attack& frost, const Attack& fire) {
+        return character==Character::Wizard ? &frost : character==Character::Sorceress ? &fire : &sword;
+    };
     switch (action) {
-    case Action::Light: return character==Character::Wizard ? &frostBolt : character==Character::Sorceress ? &flameFan : &light;
-    case Action::Heavy: return character==Character::Wizard ? &lightning : character==Character::Sorceress ? &fireRing : &heavy;
-    case Action::Crosscut: return character==Character::Wizard ? &forkedFrost : character==Character::Sorceress ? &wildfire : &crosscut;
-    case Action::Finisher: return character==Character::Wizard ? &thunderclap : character==Character::Sorceress ? &inferno : &finisher;
+    case Action::Light: return own(light,frostBolt,flameFan);
+    case Action::Heavy: return own(heavy,lightning,fireRing);
+    case Action::Crosscut: return own(crosscut,forkedFrost,wildfire);
+    case Action::Finisher: return own(finisher,thunderclap,inferno);
     case Action::Lunge: return &lunge;
+    case Action::Thrust: return own(thrust,iceNeedle,emberDart);
+    case Action::Rise: return own(rise,iceSpire,flameSpout);
+    case Action::Sweep: return own(sweep,frostNova,scorchWave);
+    case Action::Parting: return own(parting,winterStep,cinderVeil);
+    case Action::Upheaval: return own(upheaval,stormPillar,phoenix);
+    case Action::Hammerfall: return own(hammerfall,icefall,meteor);
+    case Action::Whirl: return own(whirl,thunderRing,backdraft);
     default: return nullptr;
+    }
+}
+
+const char* strikeName(Action action, Character character) {
+    const auto own=[character](const char* sword, const char* frost, const char* fire) {
+        return character==Character::Wizard ? frost : character==Character::Sorceress ? fire : sword;
+    };
+    switch (action) {
+    case Action::Light: return own("SLASH","FROST BOLT","FLAME FAN");
+    case Action::Heavy: return own("CLEAVE","LIGHTNING LANCE","FIRE RING");
+    case Action::Crosscut: return own("CROSSCUT","FORKED FROST","WILDFIRE");
+    case Action::Finisher: return own("FINISHER","THUNDERCLAP","INFERNO");
+    case Action::Lunge: return "LUNGE";
+    case Action::Thrust: return own("THRUST","ICE NEEDLE","EMBER DART");
+    case Action::Rise: return own("RISING CUT","ICE SPIRE","FLAME SPOUT");
+    case Action::Sweep: return own("LOW SWEEP","FROST NOVA","SCORCH WAVE");
+    case Action::Parting: return own("PARTING CUT","WINTER STEP","CINDER VEIL");
+    case Action::Upheaval: return own("UPHEAVAL","STORM PILLAR","PHOENIX");
+    case Action::Hammerfall: return own("HAMMERFALL","ICEFALL","METEOR");
+    case Action::Whirl: return own("WHIRLWIND","THUNDER RING","BACKDRAFT");
+    default: return "";
     }
 }
 
@@ -260,7 +349,9 @@ void Battle::strike(const Attack& attack) {
         Fighter& target = enemy.body;
         const Vec offset = target.position - player.position;
         if (target.health <= 0 || airborne(target.action)) continue;
-        if (attack.laneWidth>0) {
+        if (attack.blast>0) {
+            if (length(target.position-mark)>attack.blast) continue;
+        } else if (attack.laneWidth>0) {
             const float distance=dot(offset,player.aim);
             if (distance<0 || distance>attack.reach
                 || std::abs(dot(offset,Vec{-player.aim.y,player.aim.x}))>attack.laneWidth) continue;
@@ -278,7 +369,9 @@ void Battle::strike(const Attack& attack) {
             && dot(unit(player.position-target.position),target.facing)>.05f;
         connected = true;
         swingTargets|=targetBit;
-        const bool deflected=scales || (shell && !heavy && !charged);
+        // A low sweep goes in under a shell.
+        const bool guarded=shell && !heavy && attack.blow!=Blow::Trip;
+        const bool deflected=scales || (guarded && !charged);
         target.health = std::max(0.f, target.health - (deflected ? damage * .45f : damage));
         if (finisher && target.health<=0 && target.execution==0) {
             target.execution=static_cast<std::uint8_t>(1+2*static_cast<int>(character)+(executionTurn ? 1 : 0));
@@ -287,19 +380,24 @@ void Battle::strike(const Attack& attack) {
         target.flash = .16f;
         const Debris kind = character==Character::Sorceress ? Debris::Spark
             : character==Character::Wizard || enemy.type==E::Wisp || enemy.type==E::Caller ? Debris::Brine
-            : scales || (shell && !heavy) ? Debris::Shell : Debris::Blood;
+            : scales || guarded ? Debris::Shell : Debris::Blood;
         if (kind == Debris::Blood) player.stainedBlade = true;
+        target.blow=attack.blow;
         impact(target, unit(offset), heavy || charged, kind);
         if (shell && heavy) spray(Debris::Shell, target.position, unit(offset), 48, 9);
         const bool braced = (enemy.type == E::Regent && target.action == Action::Windup)
             || (enemy.type==E::Medusa && target.action!=Action::Recover);
-        const bool interrupt = player.action==Action::Crosscut
-            && (enemy.type==E::Raker || enemy.type==E::Stalker || enemy.type==E::Wisp || enemy.type==E::Caller);
-        const bool stagger=charged || (!drake && ((heavy && (!braced || breaker)) || interrupt || target.action==Action::Recover));
-        if (target.health<=0 || (target.action!=Action::Landed && stagger)) {
-            action(target, Action::Stagger);
-            const float knockback = finisher ? (breaker ? 72.f : flow ? 30.f : 53.f) : heavy ? 37.f : 14.f;
-            knock(target,unit(offset)*knockback);
+        const bool interrupt = small(enemy.type)
+            && (player.action==Action::Crosscut || attack.blow==Blow::Launch || attack.blow==Blow::Trip);
+        const bool reeling=charged || (!drake && ((heavy && (!braced || breaker)) || interrupt || target.action==Action::Recover));
+        const float push=breaker ? 72.f : flow ? 30.f : attack.knockback;
+        if (target.health<=0 || (target.action!=Action::Landed && reeling)) {
+            const float extra=attack.stagger-.40f;
+            stagger(target,.40f+(extra>0 ? extra*sway(enemy.type) : charged ? 0.f : extra),attack.blow);
+            knock(target,unit(offset)*push);
+        } else if (attack.blow==Blow::Jolt && !scales) {
+            // A quick thrust moves a foe that keeps its footing.
+            knock(target,unit(offset)*(push*.55f*sway(enemy.type)));
         }
         if (charged) spray(Debris::Spark, target.position, unit(offset), 46, 13);
         events.push_back(target.health <= 0 ? Event::Finish : heavy ? Event::HeavyHit : Event::Hit);
@@ -328,7 +426,7 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
             spray(Debris::Spark,player.position+Vec{edge,0},player.facing,46,sparks);
         };
         if (guardTime <= parryWindow()) {
-            action(enemy->body, Action::Stagger);
+            stagger(enemy->body);
             enemy->body.flash = .23f;
             shieldContact(16);
             shake = std::max(shake, .13f);
@@ -364,29 +462,156 @@ void Battle::hurt(float damage, Vec origin, Enemy* enemy) {
     followTime = 0;
     impact(player, unit(player.position - origin), damage >= 21, enemy ? Debris::Blood : Debris::Brine);
     knock(player,unit(player.position-origin)*25.f);
-    action(player, Action::Stagger);
+    stagger(player);
     events.push_back(Event::Hurt);
+}
+
+void Battle::Push::follow(int now, float dt) {
+    if (now!=way) {
+        if (way!=0) {
+            last=way;
+            spell=held;
+            loose=0;
+        }
+        way=now;
+        held=0;
+    } else {
+        held+=dt;
+        loose+=dt;
+    }
+}
+
+Vec Battle::heading() const {
+    if (across.way!=0 && along.way!=0) {
+        // The steeper axis wins. On a true diagonal, as keys give it, whichever was pushed last does.
+        const float flat=std::abs(steer.x), steep=std::abs(steer.y);
+        const bool upright=steep>flat*1.15f || (steep>flat*.87f && along.held<=across.held);
+        return upright ? Vec{0,static_cast<float>(along.way)} : Vec{static_cast<float>(across.way),0};
+    }
+    return {static_cast<float>(across.way),static_cast<float>(along.way)};
+}
+
+float Battle::price(Action strike) const {
+    const float cost=attackProfile(strike,character)->cost;
+    if (strike!=Action::Finisher) return cost;
+    return cost+(technique==Technique::Flow ? -8.f : technique==Technique::Breaker ? 6.f : 0.f);
+}
+
+// Which strike a button and a direction ask for, and which foe it is meant for.
+Battle::Plan Battle::plan(bool heavy, Vec way, bool linked, Action last) const {
+    const auto closest=[&](auto suits) {
+        int found=-1;
+        float distance=10000;
+        for (std::size_t i=0;i<enemies.size();++i) {
+            const Vec offset=enemies[i].body.position-player.position;
+            if (enemies[i].body.health<=0 || length(offset)>=distance || !suits(offset)) continue;
+            distance=length(offset);
+            found=static_cast<int>(i);
+        }
+        return found;
+    };
+    const auto toward=[&](int foe) {
+        if (foe<0) return player.facing;
+        const Vec offset=enemies[static_cast<std::size_t>(foe)].body.position-player.position;
+        return length(offset)>.001f ? unit(offset) : player.facing;
+    };
+    int target=closest([](Vec) { return true; });
+    Vec aim=toward(target);
+    Toward direction=Toward::Neutral;
+    if (way.y!=0) direction=way.y<0 ? Toward::Up : Toward::Down;
+    else if (way.x!=0) {
+        // Strike at a foe on that side if there is one in reach. Failing that, the push is away from one on
+        // the other side, and the hero cuts loose from it.
+        constexpr float near=150, side=.35f;
+        const auto beside=[&](float sign) {
+            return closest([&](Vec offset) { return length(offset)<near && dot(unit(offset),way)*sign>side; });
+        };
+        const float bearing=target<0 ? 1.f : dot(aim,way);
+        direction=Toward::Forward;
+        if (target<0) aim=way;
+        else if (bearing<=side) {
+            const int ahead=beside(1), behind=bearing<-side ? target : beside(-1);
+            if (ahead>=0) target=ahead;
+            else if (behind>=0) {
+                target=behind;
+                direction=Toward::Back;
+            }
+            aim=toward(target);
+        }
+    }
+    const Action own=strikeFor(direction,heavy,character);
+    const bool plain=direction==Toward::Neutral || direction==Toward::Forward;
+    // A chain runs on with its own blows, or with any other strike once a direction asks for one.
+    if (linked && heavy) return {plain ? Action::Finisher : own,aim,target,true};
+    if (linked && opensChain(last) && (plain || own==last)) return {Action::Crosscut,aim,target,true};
+    return {own,aim,target,linked && !plain};
+}
+
+// Pays for a strike and starts it, or turns the one that has only just begun.
+bool Battle::begin(const Plan& next) {
+    const float cost=price(next.action), refund=turning ? spent : 0.f;
+    if (stamina+refund<cost) return false;
+    const float elapsed=turning ? player.timer : 0.f;
+    const Action previous=turning ? player.previousAction : player.action;
+    stamina+=refund-cost;
+    spent=cost;
+    player.facing=player.aim=next.aim;
+    quarry=next.target;
+    swingHits=next.chained ? linkedHits+1 : 1;
+    action(player,next.action);
+    player.timer=elapsed;
+    player.previousAction=previous;
+    aimBlast(*attackProfile(next.action,character));
+    return true;
+}
+
+void Battle::aimBlast(const Attack& attack) {
+    if (attack.blast<=0) return;
+    const bool found=quarry>=0 && enemies[static_cast<std::size_t>(quarry)].body.health>0;
+    const Vec foe=found ? enemies[static_cast<std::size_t>(quarry)].body.position : player.position+player.aim*1000.f;
+    if (found && length(foe-player.position)>.001f) player.aim=player.facing=unit(foe-player.position);
+    const Vec from=player.position+player.aim*attack.advance;
+    mark=arena(from+player.aim*std::clamp(dot(foe-from,player.aim),std::min(26.f,attack.reach),attack.reach));
+}
+
+// The hero cuts loose with the blow and lands well clear of where it fell.
+void Battle::springBack(const Attack& attack, float dt) {
+    if (attack.advance>=0 || player.timer<attack.impact || player.timer-dt>=attack.follow) return;
+    player.position=arena(player.position+player.aim*(attack.advance*dt/(attack.follow-attack.impact)));
 }
 
 void Battle::updatePlayer(float dt, const Input& input) {
     player.shieldImpact = std::max(0.f, player.shieldImpact-dt*7.f);
     if (petrified>0) return;
-    player.timer += dt;
     const auto* active=attackProfile(player.action,character);
+    if (turning && active) {
+        // Pressed together, the button often lands a moment before the direction does.
+        if (player.timer+dt*2>=active->impact || sincePress>directionGrace) turning=false;
+        else if (queuedWay.x!=givenWay.x || queuedWay.y!=givenWay.y) {
+            givenWay=queuedWay;
+            const auto next=plan(startedHeavy,queuedWay,startedLinked,startedAfter);
+            if (next.action!=player.action && begin(next)) active=attackProfile(player.action,character);
+        }
+    }
+    player.timer += dt;
+    if (active && player.timer<active->impact*.6f) aimBlast(*active);
     if (active && player.timer>=active->impact && player.timer-dt<active->activeEnd) {
         if (player.timer-dt<active->impact) {
             player.position=strikePoint(*active);
-            Event sound=character==Character::WarPrincess ? Event::PrincessSwing : Event::Swing;
-            if (character==Character::Wizard) sound=active->heavy ? Event::Lightning : Event::Frost;
-            if (character==Character::Sorceress) sound=active->heavy ? Event::FireRing : Event::Flame;
-            events.push_back(sound);
+            events.push_back(swingSound(player.action,*active,character));
+            if (active->blow==Blow::Slam) {
+                // It breaks the ground whether or not anyone stands there.
+                for (const Vec direction : {Vec{1,0},Vec{-1,0},Vec{0,1},Vec{0,-1}}) spray(Debris::Dust,mark,direction,0,5);
+                shake=std::max(shake,.19f);
+                events.push_back(Event::Quake);
+            }
         }
         strike(*active);
     }
+    if (active) springBack(*active,dt);
     const bool linked=canLink();
-    const bool followWindow=active && player.timer>=active->follow && followTime>0
-        && (queued==Command::Dodge || (linked && (queued==Command::Heavy
-            || (queued==Command::Light && lastHit==Action::Light))));
+    const bool followWindow=active && player.timer>=active->follow && followTime>0 && (queued==Command::Dodge
+        || (linked && queued!=Command::None && plan(queued==Command::Heavy,queuedWay,true,lastHit).chained));
     if (active && player.timer>=active->recovery) action(player, Action::Idle);
     if (player.action == Action::Dodge && player.timer >= .25f) action(player, Action::Idle);
     if (player.action == Action::Stagger && player.timer >= .29f) action(player, Action::Idle);
@@ -423,7 +648,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
                     enemy.body.death = Death::Burn;
                     events.push_back(Event::Finish);
                 }
-                action(enemy.body, Action::Stagger);
+                stagger(enemy.body);
             }
         }
         bool started=false;
@@ -435,23 +660,18 @@ void Battle::updatePlayer(float dt, const Input& input) {
             events.push_back(Event::Dodge);
             started=true;
         } else if (queued == Command::Heavy || queued == Command::Light) {
-            const bool heavy = queued == Command::Heavy;
-            Action next=heavy ? Action::Heavy : Action::Light;
-            if (linked && heavy) next=Action::Finisher;
-            else if (linked && lastHit==Action::Light) next=Action::Crosscut;
-            else if (heavy && !castsSpells(character) && nearest && dot(unit(queuedMove),forward)>.65f) next=Action::Lunge;
-            const auto* attack=attackProfile(next,character);
-            const float cost=attack->cost+(next==Action::Finisher ? (technique==Technique::Flow ? -8.f
-                : technique==Technique::Breaker ? 6.f : 0.f) : 0.f);
-            if (stamina >= cost) {
-                stamina -= cost;
-                player.facing = player.aim = forward;
+            turning=false;
+            startedHeavy=queued==Command::Heavy;
+            startedLinked=linked;
+            startedAfter=lastHit;
+            linkedHits=chainHits;
+            givenWay=queuedWay;
+            if (begin(plan(startedHeavy,queuedWay,linked,lastHit))) {
                 player.charged = riposte > 0;
-                swingHits=(next==Action::Crosscut || next==Action::Finisher) ? chainHits+1 : 1;
                 riposte = 0;
                 swingTargets=0;
                 chainHits=0;
-                action(player,next);
+                turning=true;
                 started=true;
             }
         }
@@ -482,7 +702,18 @@ void Battle::updatePlayer(float dt, const Input& input) {
 }
 
 Vec Battle::strikePoint(const Attack& attack) const {
-    return arena(player.position+player.aim*attack.advance);
+    float step=std::max(0.f,attack.advance);
+    if (player.action==Action::Lunge || opensDirection(player.action)) {
+        // Stop short of whoever is in the way instead of stepping through them.
+        constexpr float room=30;
+        for (const auto& enemy : enemies) {
+            const Vec offset=enemy.body.position-player.position;
+            const float ahead=dot(offset,player.aim);
+            if (enemy.body.health>0 && ahead>0 && std::abs(dot(offset,Vec{-player.aim.y,player.aim.x}))<room)
+                step=std::min(step,std::max(0.f,ahead-room));
+        }
+    }
+    return arena(player.position+player.aim*step);
 }
 
 Vec Battle::strikePoint(const Enemy& enemy) const {
@@ -621,9 +852,16 @@ void Battle::updateEnemy(Enemy& enemy, float dt) {
             body.position=arena(body.position-forward*(dt*(stalker ? 102.f : 63.f)));
         if (body.timer >= stats.recovery) action(body, Action::Idle);
         break;
-    case Action::Stagger:
-        if (body.timer > .40f) action(body, Action::Recover);
+    case Action::Stagger: {
+        const float landing=body.stun*Fighter::airtime;
+        if (body.blow==Blow::Launch && small(enemy.type) && body.timer>=landing && body.timer-dt<landing) {
+            for (const Vec direction : {Vec{1,0},Vec{-1,0}}) spray(Debris::Dust,body.position,direction,0,5);
+            shake=std::max(shake,.09f);
+            events.push_back(Event::BodyFall);
+        }
+        if (body.timer > body.stun) action(body, Action::Recover);
         break;
+    }
     default:
         break;
     }
@@ -769,10 +1007,30 @@ void Battle::updatePickups(float dt) {
 void Battle::update(float dt, const Input& input) {
     events.clear();
     if (!won && !lost) {
+        steer=input.move;
+        const bool leaning=length(steer)>.45f;
+        const auto push=[&](float part, float other) {
+            return leaning && std::abs(part)>.4f*std::abs(other) ? (part>0 ? 1 : part<0 ? -1 : 0) : 0;
+        };
+        across.follow(push(steer.x,steer.y),dt);
+        along.follow(push(steer.y,steer.x),dt);
+        const Vec way=heading();
+        sincePress+=dt;
         if (input.dodge || input.heavy || input.light) {
             queued = input.dodge ? Command::Dodge : input.heavy ? Command::Heavy : Command::Light;
             commandTime = .16f;
             queuedMove = input.move;
+            queuedWay = way;
+            sincePress = 0;
+            turning = false;
+            if (way.x==0 && way.y==0) {
+                // A tap of the stick that ended just before the button still counts.
+                const auto tapped=[](const Push& axis) { return axis.last!=0 && axis.loose<=.05f && axis.spell<=.15f; };
+                if (tapped(along)) queuedWay={0,static_cast<float>(along.last)};
+                else if (tapped(across)) queuedWay={static_cast<float>(across.last),0};
+            }
+        } else if (sincePress<=directionGrace && (way.x!=0 || way.y!=0) && (way.y!=0 ? along : across).held<sincePress) {
+            queuedWay = way;
         }
         if (input.flare) flareTime = .16f;
     }
@@ -797,9 +1055,13 @@ void Battle::update(float dt, const Input& input) {
         aftermath += dt;
         bossDefeat=std::max(0.f,bossDefeat-dt);
         if (won) {
+            // The swing that ended the fight still plays out.
+            const auto* last=attackProfile(player.action,character);
             player.timer += dt;
+            if (last) springBack(*last,dt);
             animate(player, player.position);
-            if (player.action != Action::Idle && player.timer >= .60f) action(player, Action::Idle);
+            if (player.action != Action::Idle && player.timer >= std::max(.60f,last ? last->recovery : 0.f))
+                action(player, Action::Idle);
         }
         return;
     }
