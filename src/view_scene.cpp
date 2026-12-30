@@ -3,15 +3,15 @@
 namespace tideward::drawing {
 
 Scenery::~Scenery() {
-    for (auto& place : places) for (auto* texture : place.layers) if (texture) SDL_DestroyTexture(texture);
-    if (lightMap) SDL_DestroyTexture(lightMap);
+    for (auto& place : places) for (auto& painting : place.layers) if (painting.texture) SDL_DestroyTexture(painting.texture);
+    if (lit.texture) SDL_DestroyTexture(lit.texture);
 }
 
 bool Scenery::prepare(int theme) {
     auto& place=places[static_cast<std::size_t>(theme)];
     if (place.painted==sceneLayers) return true;
     const auto which=place.painted++;
-    const auto pixels=paintScene(theme,static_cast<SceneLayer>(which));
+    auto pixels=paintScene(theme,static_cast<SceneLayer>(which));
     // Not every place has something in every layer.
     if (pixels.empty()) return place.painted==sceneLayers;
     auto* texture=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STATIC,layerWidth,layerHeight);
@@ -20,21 +20,29 @@ bool Scenery::prepare(int theme) {
     SDL_UpdateTexture(texture,nullptr,pixels.data(),layerWidth*static_cast<int>(sizeof(Color)));
     SDL_SetTextureScaleMode(texture,SDL_ScaleModeNearest);
     SDL_SetTextureBlendMode(texture,which==static_cast<int>(SceneLayer::Sky) ? SDL_BLENDMODE_NONE : SDL_BLENDMODE_BLEND);
-    place.layers[static_cast<std::size_t>(which)]=texture;
+    int left=layerWidth, top=layerHeight, right=0, bottom=0;
+    for (int y=0;y<layerHeight;++y) for (int x=0;x<layerWidth;++x) {
+        if (pixels[static_cast<std::size_t>(y*layerWidth+x)].a==0) continue;
+        left=std::min(left,x); right=std::max(right,x+1);
+        top=std::min(top,y); bottom=std::max(bottom,y+1);
+    }
+    place.layers[static_cast<std::size_t>(which)]={texture,{left,top,std::max(0,right-left),std::max(0,bottom-top)}};
+    if (which==static_cast<int>(SceneLayer::Floor)) place.ground=std::move(pixels);
     return place.painted==sceneLayers;
 }
 
-SDL_Texture* Scenery::layer(int theme, SceneLayer which) {
+const Scenery::Painting& Scenery::layer(int theme, SceneLayer which) {
     while (!complete(theme)) prepare(theme);
     return places[static_cast<std::size_t>(theme)].layers[static_cast<std::size_t>(which)];
 }
 
-void Scenery::draw(const Canvas& cv, SDL_Texture* texture, float slide) {
-    if (!texture) return;
+void Scenery::draw(const Canvas& cv, const Painting& painting, float slide) {
+    const SDL_Rect& from=painting.used;
+    if (!painting.texture || from.w<=0 || from.h<=0) return;
     // Two units per art pixel, always moved by whole pixels.
     const auto whole=[](float v) { return std::round(v*.5f)*2; };
-    const SDL_FRect target{whole(slide+cv.shift.x)-2.f*sceneMargin,whole(cv.shift.y),2.f*layerWidth,2.f*layerHeight};
-    SDL_RenderCopyF(renderer,texture,nullptr,&target);
+    const SDL_FRect target{whole(slide+cv.shift.x)+2.f*(from.x-sceneMargin),whole(cv.shift.y)+2.f*from.y,2.f*from.w,2.f*from.h};
+    SDL_RenderCopyF(renderer,painting.texture,&from,&target);
 }
 
 void Scenery::sky(const Canvas& cv, int theme, float pan) {
@@ -50,17 +58,16 @@ void Scenery::near(const Canvas& cv, int theme, float pan, float time) {
 }
 
 void Scenery::floor(const Canvas& cv, int theme, const std::vector<Light>& lights, float flash, float time) {
-    draw(cv,layer(theme,SceneLayer::Floor),0);
+    // The lip of the floor stands above the ground line and keeps its own light.
+    Painting lip=layer(theme,SceneLayer::Floor);
+    lip.used.h=groundTop-lip.used.y;
+    draw(cv,lip,0);
     illuminate(theme,lights,flash);
-    if (lightMap) {
-        const auto whole=[](float v) { return std::round(v*.5f)*2; };
-        const SDL_FRect target{whole(cv.shift.x)-2.f*sceneMargin,2.f*groundTop+whole(cv.shift.y),
-                               2.f*layerWidth,2.f*(layerHeight-groundTop)};
-        SDL_RenderCopyF(renderer,lightMap,nullptr,&target);
-    }
-    if (auto* glow=layer(theme,SceneLayer::Glow)) {
+    draw(cv,lit,0);
+    const auto& glow=layer(theme,SceneLayer::Glow);
+    if (glow.texture) {
         const float breath=cv.reduceFlashes ? .8f : .78f+.16f*std::sin(time*1.7f)+.06f*std::sin(time*5.3f);
-        SDL_SetTextureAlphaMod(glow,static_cast<Uint8>(255*breath));
+        SDL_SetTextureAlphaMod(glow.texture,static_cast<Uint8>(255*breath));
         draw(cv,glow,0);
     }
 }
@@ -73,12 +80,13 @@ void Scenery::postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, f
     through.shift=cv.shift+Vec{std::round((frame.x+frame.w*.5f-focus.x)*.5f)*2,std::round((frame.y+frame.h*.5f-focus.y)*.5f)*2};
     for (const auto which : {SceneLayer::Sky,SceneLayer::Far,SceneLayer::Near}) draw(through,place.layers[static_cast<std::size_t>(which)],0);
     sceneLife(through,theme,time);
-    if (auto* floor=ground ? place.layers[static_cast<std::size_t>(SceneLayer::Floor)] : nullptr) {
+    const auto& floor=place.layers[static_cast<std::size_t>(SceneLayer::Floor)];
+    if (ground && floor.texture) {
         // Seen without its lamps, so it only holds the color of the place.
         const Color dusk=sceneLight(theme).ambient;
-        SDL_SetTextureColorMod(floor,dusk.r,dusk.g,dusk.b);
+        SDL_SetTextureColorMod(floor.texture,dusk.r,dusk.g,dusk.b);
         draw(through,floor,0);
-        SDL_SetTextureColorMod(floor,255,255,255);
+        SDL_SetTextureColorMod(floor.texture,255,255,255);
     }
     SDL_RenderSetClipRect(renderer,nullptr);
 }
@@ -87,14 +95,17 @@ void Scenery::front(const Canvas& cv, int theme, float pan) { draw(cv,layer(them
 
 // The floor is painted as if fully lit, then multiplied down to what the lamps, spells and fires
 // around it allow. Levels are stepped and dithered to keep the light in the same hand as the art.
+// This happens here and not in a multiplying copy, which takes SDL's software renderer 14 ms.
 void Scenery::illuminate(int theme, const std::vector<Light>& lights, float flash) {
     constexpr int cell=2, columns=layerWidth/cell, rows=(layerHeight-groundTop)/cell;
     constexpr int steps=11;
-    if (!lightMap) {
-        lightMap=SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,layerWidth,rows*cell);
-        if (!lightMap) return;
-        SDL_SetTextureScaleMode(lightMap,SDL_ScaleModeNearest);
-        SDL_SetTextureBlendMode(lightMap,SDL_BLENDMODE_MOD);
+    const auto& ground=places[static_cast<std::size_t>(theme)].ground;
+    if (!lit.texture) {
+        lit={SDL_CreateTexture(renderer,SDL_PIXELFORMAT_RGBA32,SDL_TEXTUREACCESS_STREAMING,layerWidth,layerHeight),
+             {0,groundTop,layerWidth,rows*cell}};
+        if (!lit.texture) return;
+        SDL_SetTextureScaleMode(lit.texture,SDL_ScaleModeNearest);
+        SDL_SetTextureBlendMode(lit.texture,SDL_BLENDMODE_NONE);
     }
     levels.resize(static_cast<std::size_t>(columns*rows*3));
     const auto across=[](int column) { return ((column+.5f)*cell-sceneMargin)*2; };
@@ -128,22 +139,24 @@ void Scenery::illuminate(int theme, const std::vector<Light>& lights, float flas
     }
     void* pixels=nullptr;
     int pitch=0;
-    if (SDL_LockTexture(lightMap,nullptr,&pixels,&pitch)!=0) return;
+    if (ground.empty() || SDL_LockTexture(lit.texture,&lit.used,&pixels,&pitch)!=0) return;
     constexpr std::array<int,16> order{0,8,2,10, 12,4,14,6, 3,11,1,9, 15,7,13,5};
     for (int y=0;y<rows*cell;++y) {
         auto* out=static_cast<Uint8*>(pixels)+y*pitch;
+        const auto* paint=reinterpret_cast<const Uint8*>(&ground[static_cast<std::size_t>((groundTop+y)*layerWidth)]);
         const float* source=&levels[static_cast<std::size_t>(y/cell*columns*3)];
         for (int x=0;x<layerWidth;++x) {
             const float* level=source+x/cell*3;
             const float dither=(order[static_cast<std::size_t>((y&3)*4+(x&3))]+.5f)/16;
             for (int c=0;c<3;++c) {
                 const int step=static_cast<int>(std::min(1.f,level[c])*steps+dither);
-                *out++=static_cast<Uint8>(std::min(step,steps)*255/steps);
+                *out++=static_cast<Uint8>(std::min(step,steps)*255/steps**paint++/255);
             }
             *out++=255;
+            ++paint;
         }
     }
-    SDL_UnlockTexture(lightMap);
+    SDL_UnlockTexture(lit.texture);
 }
 
 void sceneLamps(std::vector<Light>& lights, int theme, float time, bool steady) {

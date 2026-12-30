@@ -33,20 +33,26 @@ public:
     void front(const Canvas& cv, int theme, float pan);
     // A window onto a place, centered on a point in it, for looking at it from the chart.
     void postcard(const Canvas& cv, int theme, SDL_Rect frame, Vec focus, float time, bool ground = false);
-    SDL_Texture* painted(int theme, SceneLayer which) { return layer(theme,which); }
+    SDL_Texture* painted(int theme, SceneLayer which) { return layer(theme,which).texture; }
 
 private:
+    // Most layers are largely empty, so only the part with something on it is copied.
+    struct Painting {
+        SDL_Texture* texture = nullptr;
+        SDL_Rect used{};
+    };
     struct Place {
-        std::array<SDL_Texture*,sceneLayers> layers{};
+        std::array<Painting,sceneLayers> layers{};
+        std::vector<Color> ground;  // the floor as painted, for the light to fall on
         int painted = 0;
     };
 
-    SDL_Texture* layer(int theme, SceneLayer which);
-    void draw(const Canvas& cv, SDL_Texture* texture, float slide);
+    const Painting& layer(int theme, SceneLayer which);
+    void draw(const Canvas& cv, const Painting& painting, float slide);
     void illuminate(int theme, const std::vector<Light>& lights, float flash);
 
     SDL_Renderer* renderer;
-    SDL_Texture* lightMap = nullptr;
+    Painting lit;
     std::array<Place,themeCount> places{};
     std::vector<float> levels;
 };
