@@ -11,6 +11,7 @@ add_executable(tideward WIN32
     src/routes.cpp
     src/save.cpp
     src/game_checks.cpp
+    src/strike_checks.cpp
     src/view.cpp
     src/view_canvas.cpp
     src/view_backdrop.cpp

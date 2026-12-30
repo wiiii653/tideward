@@ -349,6 +349,10 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         std::fputs("Virtual controller smoke check failed.\n",stderr);
         return false;
     }
+    if (!smokeStrikes(renderer,view,sound,captures)) {
+        std::fputs("Directional strike smoke check failed.\n",stderr);
+        return false;
+    }
     if (!smokeCheckpointRecovery(renderer,view,sound,folder.path,captures)) {
         std::fputs("Checkpoint recovery smoke check failed.\n",stderr);
         return false;
