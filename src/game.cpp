@@ -189,7 +189,8 @@ void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
     }
     if (fatal) {
         target.fall = 0;
-        target.death = &target!=&player && (kind==Debris::Brine || kind==Debris::Spark) ? Death::Burn : Death::Fall;
+        target.death = &target==&player ? Death::Fall : kind==Debris::Spark ? Death::Burn
+            : kind==Debris::Brine ? Death::Freeze : Death::Fall;
         if (heavy && kind == Debris::Blood && &target != &player) {
             target.death = Death::Cleave;
             // Executions stage their own severed parts.
@@ -233,7 +234,8 @@ void Battle::updateEffects(float dt) {
         fighter.slide=fighter.slide*std::exp(-dt*21.f);
         if (fighter.health > 0 || fighter.fall >= .7f) return;
         fighter.fall += dt;
-        if (fighter.fall >= .39f && fighter.fall - dt < .39f && fighter.death != Death::Burn)
+        if (fighter.fall >= .39f && fighter.fall - dt < .39f
+            && fighter.death != Death::Burn && fighter.death != Death::Freeze)
             events.push_back(Event::BodyFall);
     };
     updateFighterEffects(player);

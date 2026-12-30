@@ -71,6 +71,31 @@ float finisherZoom(const FinisherCue& cue) {
     return 1+swell*(1-ease((cue.since-.03f)/.2f));
 }
 
+void dodgeTrail(const Canvas& cv, const Fighter& hero, int style) {
+    if (hero.action!=Action::Dodge || hero.health<=0) return;
+    constexpr float length=.25f, gap=.036f, speed=434;
+    const Color hue=heroHue(style);
+    const float fade=std::min(1.f,(length-hero.timer)/.07f);
+    Canvas ghost=cv;
+    ghost.silhouette=ghost.posing=true;
+    for (int k=4;k>=1;--k) {
+        Fighter echo=hero;
+        echo.timer=hero.timer-gap*k;
+        if (echo.timer<0) continue;
+        echo.position=snap(hero.position-hero.aim*(speed*gap*k));
+        echo.flash=echo.impactFlash=0;
+        echo.charged=false;
+        ghost.silhouetteColor=alpha(blend(hue,ink,.12f*k),static_cast<Uint8>((188-k*36)*fade));
+        figure(ghost,echo,style,false,1.f,false);
+    }
+    // Wind streaks run beside the body, longest in the middle of the move.
+    const float reach=70*std::sin(pi*std::min(1.f,hero.timer/length));
+    for (int i=0;i<5;++i) {
+        const Vec from=hero.position+Vec{0,-10.f-i*13}-hero.aim*(16+10*random(i,891));
+        cv.segment(from,from-hero.aim*(reach*(.5f+.6f*random(i,892))),2,alpha(i%2 ? cream : hue,210));
+    }
+}
+
 void finisherWindup(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, int style) {
     if (!cue.swinging) return;
     const float face=hero.facing.x<0 ? -1.f : 1.f;

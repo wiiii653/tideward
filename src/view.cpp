@@ -395,6 +395,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (layer.style==drakeStyle) drake(world,layer.body,fire,options.gore,layer.health);
         else figure(world,layer.body,layer.style,options.gore,1.f,layer.health);
     }
+    dodgeTrail(world,hero,playerStyle(battle.character));
     finisherWindup(world,hero,cue,playerStyle(battle.character));
     figure(world,hero,playerStyle(battle.character),options.gore);
     debris(world,battle,options.gore,bossPressure,true);

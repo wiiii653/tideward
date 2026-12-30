@@ -181,6 +181,12 @@ constexpr std::array playerStyles{0,princessStyle,wizardStyle,sorceressStyle};
 
 int playerStyle(Character character) { return playerStyles[static_cast<std::size_t>(character)]; }
 
+// The color a hero leaves behind when moving fast.
+Color heroHue(int style) {
+    return style==princessStyle ? Color{255,158,150,255} : style==wizardStyle ? frostAccent
+        : style==sorceressStyle ? flameAccent : Color{126,214,220,255};
+}
+
 int enemyStyle(EnemyType type) {
     if (type==EnemyType::Charger) return chargerStyle;
     if (type==EnemyType::Stalker) return stalkerStyle;
@@ -195,6 +201,18 @@ struct WalkCycle {
     float lift(float leg) const { return std::max(0.f,swing*leg); }
 
     float stride, swing;
+};
+
+// Tucks in fast, stays small and opens out on landing.
+struct Roll {
+    explicit Roll(const Fighter& actor) {
+        if (actor.health<=0 || actor.action!=Action::Dodge) return;
+        const float t=std::clamp(actor.timer/.25f,0.f,1.f);
+        spin=ease(t);
+        tuck=ease(std::min(t/.24f,(1-t)/.30f));
+        hop=std::sin(pi*std::min(1.f,t*1.35f));
+    }
+    float spin=0, tuck=0, hop=0;
 };
 
 struct Pose {
@@ -306,8 +324,7 @@ Pose pose(const Fighter& fighter, float stride, int style) {
             ? blendPose(enemyHit,p,ease(fighter.timer/.36f)) : p;
     }
     case Action::Dodge: {
-        const float tuck=std::sin(pi*std::clamp(fighter.timer/.25f,0.f,1.f));
-        return blendPose(p,{{10,-27},20,26,-.37f},tuck);
+        return blendPose(p,{{6,-22},18,27,2.75f},Roll(fighter).tuck);
     }
     case Action::Stagger:
         return blendPose({{8,-27},-23,13,-1.65f},p,ease(fighter.timer/.29f));
@@ -315,6 +332,21 @@ Pose pose(const Fighter& fighter, float stride, int style) {
         return p;
     }
 }
+
+// How a body goes down: the knees give, the trunk whips over and it bounces once where it lands.
+// Frozen ones topple like a plank.
+struct Collapse {
+    explicit Collapse(const Fighter& actor) {
+        if (actor.health>0) return;
+        const float t=actor.fall;
+        down=std::pow(std::clamp((t-.05f)/.34f,0.f,1.f),1.9f);
+        bounce=t>.39f ? std::sin(pi*std::clamp((t-.39f)/.15f,0.f,1.f)) : 0;
+        if (actor.death==Death::Freeze) return;
+        buckle=std::sin(pi*std::clamp(t/.27f,0.f,1.f));
+        curl=.46f*std::sin(pi*std::clamp(t/.39f,0.f,1.f));
+    }
+    float down=0, buckle=0, curl=0, bounce=0;
+};
 
 static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const bool dead=actor.health<=0;
@@ -505,9 +537,12 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const auto& c=wizard ? wizardCostume : sorceressCostume;
     const float scale=c.scale*size;
     const float side=actor.facing.x<0 ? -1.f : 1.f;
-    const float collapse=actor.health<=0 ? ease(actor.fall/.43f) : 0;
-    const float roll=actor.action==Action::Dodge ? ease(actor.timer/.25f) : 0;
-    const float turn=side*(roll*2*pi-collapse*1.52f);
+    const Collapse fall(actor);
+    const float collapse=fall.down;
+    // A caster does not tumble. The robe leans into the step and streams out behind it.
+    const Roll glide(actor);
+    const float travel=std::abs(actor.aim.x)>.1f ? std::copysign(1.f,actor.aim.x) : side;
+    const float turn=travel*glide.tuck*.42f-side*(collapse*1.52f-.10f*fall.bounce), whip=-side*fall.curl;
     const float cs=std::cos(turn), sn=std::sin(turn);
     const WalkCycle walk(actor.walkPhase,actor.pace*(1-collapse));
     const float bob=2*std::sin(actor.gait*.63f)-2*std::abs(walk.swing);
@@ -517,15 +552,17 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         ? 1-ease((actor.timer-attack->impact)/(attack->recovery-attack->impact)) : 0;
     const float guard=ease(actor.shieldRaise);
     const float bend=actor.flash*actor.recoil.x*side*29+actor.pace*5-charge*5+release*14;
-    const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse)};
+    const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse-4*fall.bounce)-6*glide.hop};
     const auto at=[&](float x,float y) {
         const float u=side*(x+bend*std::clamp(-y/85.f,0.f,1.f))*scale;
-        const float v=(y+29+bob*std::clamp((-y-12)/17,0.f,1.f))*scale;
-        return base+Vec{u*cs-v*sn,u*sn+v*cs};
+        const float v=(y*(1-.10f*glide.tuck)+29+bob*std::clamp((-y-12)/17,0.f,1.f)+10*fall.buckle*std::clamp((-y-10)/30,0.f,1.f))*scale;
+        if (whip==0) return base+Vec{u*cs-v*sn,u*sn+v*cs};
+        const float a=turn+whip*std::clamp((-y-26)/44,-.4f,1.1f);
+        return base+Vec{u*std::cos(a)-v*std::sin(a),u*std::sin(a)+v*std::cos(a)};
     };
     const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*(cv.reduceFlashes ? .35f : 1.55f)),actor,cv.reduceFlashes); };
     const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
-    const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7;
+    const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7+15*glide.tuck*travel*side;
     if (!cv.posing) {
         cv.disk(actor.position+Vec{0,3},31*scale,8*scale,alpha(outline,58));
         cv.disk(actor.position+Vec{0,3},23*scale,5*scale,alpha(outline,104));
@@ -680,7 +717,9 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const bool gorgon=style==7;
     const bool dead=actor.health<=0;
     const bool warning=actor.action==Action::Windup && !dead;
-    const float collapse=dead ? ease(actor.fall/.43f) : 0;
+    const Collapse fall(actor);
+    const Roll dodge(actor);
+    const float collapse=fall.down;
     const auto& c=princess ? princessCostume : warden ? wardenCostume : charger ? chargerCostume
         : stalker ? stalkerCostume : caller ? callerCostume : costumes[style];
     const float scale=c.scale*size;
@@ -690,19 +729,26 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const float stride=walk.stride;
     const float floatHeight=wisp ? 15+6*std::sin(actor.gait*.66f) : 0;
     const int poseStyle=stalker ? 1 : charger ? 2 : caller ? 3 : style;
-    const auto p=pose(actor,stride*25,poseStyle);
-    const float bounce=-std::abs(walk.swing)*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float fallSide=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x) : -front;
-    const bool rolling=!dead && actor.action==Action::Dodge;
-    const float roll=rolling ? ease(actor.timer/.25f) : 0;
+    Pose p=pose(actor,stride*25,poseStyle);
+    if (dead) {
+        p.drop+=9*fall.buckle;
+        p.bend+=fallSide*front*(9*fall.buckle+16*fall.curl);
+        p.hand=interpolate(p.hand,{fallSide*front*14,-68},.55f*fall.buckle);
+    }
+    const float bounce=-std::abs(walk.swing)*3.6f+(1-pace)*std::sin(actor.gait*.63f)*2.1f;
     const float rollSide=std::abs(actor.aim.x)>.1f ? std::copysign(1.f,actor.aim.x) : front;
-    const float turn=fallSide*collapse*1.48f+rollSide*roll*2*pi;
+    const float turn=fallSide*(collapse*1.48f-.10f*fall.bounce)+rollSide*dodge.spin*2*pi, whip=fallSide*fall.curl;
     const float cs=std::cos(turn), sn=std::sin(turn);
-    const Vec base=actor.position+Vec{18*collapse*fallSide,-32*scale+24*collapse};
+    // A wisp has no body to fall: it draws in and scatters.
+    const float squeeze=(1-.30f*dodge.tuck)*(dead && wisp ? 1-.8f*collapse : 1.f);
+    const Vec base=actor.position+Vec{18*collapse*fallSide,-32*scale+(wisp ? 0.f : 24*collapse)-4*fall.bounce+9*scale*dodge.tuck-12*dodge.hop*(1-dodge.tuck*.4f)};
     const auto joint=[&](float x,float y) {
-        const float a=x*front*scale;
-        const float b=(y+32-floatHeight*(1-collapse))*scale;
-        return base+Vec{a*cs-b*sn,a*sn+b*cs};
+        const float a=x*front*scale*squeeze;
+        const float b=(y+32-floatHeight*(1-collapse))*scale*squeeze;
+        if (whip==0) return base+Vec{a*cs-b*sn,a*sn+b*cs};
+        const float angle=turn+whip*std::clamp((-y-26)/44,-.4f,1.1f);
+        return base+Vec{a*std::cos(angle)-b*std::sin(angle),a*std::sin(angle)+b*std::cos(angle)};
     };
     const float lift=(p.drop+bounce)*(1-collapse)+std::sin(pi*collapse)*10;
     const float lean=(p.bend+actor.recoil.x*front*actor.flash*35)*(1-collapse)+(raker ? 7.f : 0.f);
@@ -713,7 +759,10 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         return joint(x+lean*std::clamp((-y-20.f)/36.f,.12f,1.3f),y+lift+breath*std::clamp((-y-35.f)/38.f,0.f,1.f));
     };
     const auto lit=[&](Color color) {
-        if (dead && actor.death==Death::Burn) return blend(color,outline,.64f);
+        if (dead && actor.death==Death::Burn)
+            return blend(blend(color,fireGold,.7f*(1-ease(actor.fall/.24f))),outline,.72f*ease(actor.fall/.32f));
+        if (dead && actor.death==Death::Freeze && !wisp)
+            return blend(blend(color,{112,190,250,255},.78f*ease(actor.fall/.07f)),Color{240,252,255,255},.16f+.34f*(1-ease(actor.fall/.25f)));
         return impactLight(blend(color,cream,std::min(.34f,actor.flash*1.1f)),actor,cv.reduceFlashes);
     };
     const auto limb=[&](Vec from,Vec bend,Vec end,float width) {
@@ -723,23 +772,26 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(bend,width*.25f,width*.25f,lit(c.plate));
         cv.segment(interpolate(bend,end,.25f),interpolate(bend,end,.69f),width*.25f,lit(c.plate));
     };
-    if (rolling && !cv.posing) {
-        for (int i=3;i>0;i--)
-            cv.disk(actor.position-actor.aim*(i*16.f)+Vec{0,3},27-i*4.f,5,alpha(moss,27-i*4));
-    }
     if (!cv.posing) {
         const Vec shadow=actor.position+Vec{19*collapse*fallSide,3};
         cv.disk(shadow,31*scale+14*collapse,9*scale,alpha(outline,58));
         cv.disk(shadow,23*scale+14*collapse,5*scale,alpha(outline,wisp ? 64 : 104));
     }
-    if (dead && wisp && collapse>.78f) {
-        cv.disk(actor.position,20,6,alpha(c.accent,65),false);
-        return {};
+    if (dead && wisp) {
+        const float age=actor.fall/.7f;
+        if (!cv.posing) for (int i=0;i<16 && age<1;++i) {
+            const float a=random(i,861)*2*pi, out=(8+52*random(i,862))*ease(age*1.5f);
+            const Vec mote=actor.position+Vec{std::cos(a)*out,-46*scale+std::sin(a)*out*.8f-60*age*random(i,863)};
+            const float g=cv.grid()*(i%3==0 && age<.6f ? 2.f : 1.f);
+            cv.rect(mote.x,mote.y,g,g,alpha(i%2 ? c.accent : c.edge,static_cast<Uint8>(255*(1-age))));
+        }
+        if (collapse>.92f) return {};
     }
     const float clothPhase=actor.gait*1.28f;
     const float flutter=(6*std::sin(clothPhase)+9*pace+.38f*p.bend)*(1-collapse);
     // Taper the free hem and carry a travelling fold out from the fixed clasp.
     const auto streamer=[&](Vec clasp,float reach,float drop,float breadth,float phase,Color silk,Color trim) {
+        reach*=1-.55f*dodge.tuck;
         Vec upper=top(clasp.x,clasp.y), lower=top(clasp.x,clasp.y+breadth*.35f);
         for (int i=1;i<=9;++i) {
             const float t=i/9.f;
@@ -799,7 +851,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.segment(joint(-31-flutter,-17),joint(-20-flutter,-9),1.6f*scale,c.accent);
         cv.segment(joint(-20-flutter,-9),joint(3,-16),1.6f*scale,c.accent);
     } else if (knight) {
-        const float tip=-43-flutter, hem=-14-3*std::cos(clothPhase)-2*pace;
+        const float tip=(-43-flutter)*(1-.42f*dodge.tuck), hem=-14-3*std::cos(clothPhase)-2*pace;
         cv.polygon({top(-17,-60),top(3,-53),joint(-8,-26),joint(tip+19,hem-4),
                     joint(tip,hem),joint(tip+12,-35)},outline);
         cv.polygon({top(-17,-56),top(-3,-53),joint(-11,-28),joint(tip+18,hem-6),joint(tip+4,hem-4)},lit(c.cloth));
@@ -1100,7 +1152,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
     const float raised=ease(actor.shieldRaise)*(1-collapse);
     const float rebound=actor.shieldImpact*raised;
     const Vec elbow=interpolate({-22,-43},{4,-43},raised);
-    const Vec offhand=interpolate({-23-stride*4-p.bend*.35f,-28-p.drop*.27f},{24-7*rebound,-48},raised);
+    const Vec offhand=interpolate(interpolate({-23-stride*4-p.bend*.35f,-28-p.drop*.27f},{24-7*rebound,-48},raised),{-7,-40},dodge.tuck);
     const Vec farElbow=top(elbow.x,elbow.y);
     const Vec farHand=player ? top(offhand.x,offhand.y) : top(-19,-24);
     limb(top(-14,-54),farElbow,farHand,7*scale);
@@ -1130,7 +1182,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
         cv.disk(grip,radius*.6f*scale,radius*.55f*scale,alpha(c.accent,130),false);
         cv.diamond(grip,(4+pulse)*scale,c.edge);
     } else {
-        const float length=keeper || regent ? 59.f : knight || warden ? 46.f : raker ? 23.f : 41.f;
+        const float length=(keeper || regent ? 59.f : knight || warden ? 46.f : raker ? 23.f : 41.f)*(1-.42f*dodge.tuck);
         const Vec tip=joint(p.hand.x+std::cos(p.blade)*length,p.hand.y+lift+std::sin(p.blade)*length);
         const Vec basePoint=interpolate(grip,tip,.20f);
         const Vec axis=unit(tip-grip), normal{-axis.y,axis.x};
@@ -1247,7 +1299,7 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
             const float span=attack && attack->heavy ? .115f : .085f;
             const float length=wisp ? 40.f : keeper || regent ? 66.f : knight || warden ? 50.f : raker ? 27.f : 46.f;
             const Color hue=actor.charged ? teal : !player ? threatColor(cv.accessible) : actor.action==Action::Finisher ? amber
-                : princess ? Color{255,158,150,255} : Color{126,214,220,255};
+                : heroHue(style);
             constexpr int samples=25;
             std::array<Swipe,samples> path;
             for (int i=0;i<samples;++i) {
@@ -1324,10 +1376,46 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore,
         bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
 }
 
+// What the floor and the spell that killed it do to a falling body.
+static void remains(const Canvas& cv, const Fighter& actor, int style) {
+    if (actor.health>0 || actor.execution || style==3 || style==callerStyle) return;
+    const float scale=figureScale(style), side=std::abs(actor.recoil.x)>.1f ? std::copysign(1.f,actor.recoil.x)
+        : actor.facing.x<0 ? 1.f : -1.f;
+    const float down=Collapse(actor).down;
+    const auto along=[&](float t) {
+        const float a=side*down*1.48f, r=(8+66*t)*scale;
+        return actor.position+Vec{std::sin(a)*r-side*10*down,-std::cos(a)*r+2};
+    };
+    if (actor.death==Death::Burn) {
+        const float heat=1-ease((actor.fall-.30f)/.36f);
+        for (int i=0;i<7;++i) {
+            const float dance=std::sin(actor.fall*(34+20*random(i,871))+i*2);
+            lick(cv,along((i+.5f)/7)+Vec{(random(i,872)-.5f)*14,4},(16+20*random(i,873))*heat*(.6f+.4f*std::abs(dance)),(6+5*random(i,874))*(.4f+.6f*heat),7*dance,heat*1.1f);
+        }
+    }
+    const float age=(actor.fall-.37f)/.27f;
+    if (age<=0 || age>=1) return;
+    const Color dust=mood.strength>0 ? blend(mood.shade,mood.key,.5f) : muted;
+    const float thin=std::floor((1-age)*4)/4;
+    for (int i=0;i<8;++i) {
+        const float push=(i-3.5f)*7*ease(age), r=(4+4*random(i,881))*(1+1.3f*age);
+        const Vec p=along(i/7.f)+Vec{push,5-9*age*random(i,882)};
+        cv.disk(p,r,r*.6f,alpha(blend(dust,outline,.35f),static_cast<Uint8>(185*thin)));
+        cv.disk(p+Vec{-r*.2f,-r*.24f},r*.62f,r*.36f,alpha(dust,static_cast<Uint8>(175*thin)));
+    }
+    if (actor.death==Death::Freeze) for (int i=0;i<12;++i) {
+        const float a=pi*(1.05f+.9f*random(i,883)), v=60+130*random(i,884), t=age*.27f;
+        const Vec p=along(random(i,885))+Vec{std::cos(a)*v*t,std::sin(a)*v*t+260*t*t};
+        const float g=cv.grid()*(i%3 ? 1.f : 2.f);
+        cv.rect(p.x,p.y,g,g,i%2 ? Color{226,248,255,255} : Color{104,172,232,255});
+    }
+}
+
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size, bool showHealth) {
     const auto indicators=present(cv,actor,style,size,[&](const Canvas& canvas,const Fighter& posed) {
         return drawFigure(canvas,posed,style,gore,size);
     });
+    if (!cv.silhouette && !cv.posing) remains(cv,actor,style);
     if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
     if (showHealth && indicators.health)
         bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,indicators.crest ? coral : amber,4);

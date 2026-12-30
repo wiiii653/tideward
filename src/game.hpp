@@ -58,7 +58,7 @@ enum class Event {
     PrincessSwing, FloodWarning, CinderWarning, CurrentWarning, GazeWarning, WardenWarning,
     DrakeBreath, DrakeDive, DrakeLanding, DrakeFire, BossPhase, Count
 };
-enum class Death { Fall, Cleave, Burn };
+enum class Death { Fall, Cleave, Burn, Freeze };
 enum class Debris { Blood, Gore, Head, Spark, Brine, Shell, Dust };
 
 struct Attack {

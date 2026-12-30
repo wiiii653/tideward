@@ -232,6 +232,7 @@ void fog(const Canvas& cv, float time);
 void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height);
 const char* enemyName(EnemyType value);
 int playerStyle(Character character);
+Color heroHue(int style);
 int enemyStyle(EnemyType type);
 void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size=1.f, bool showHealth=true);
 void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool gore, bool showHealth);
@@ -268,6 +269,7 @@ struct FinisherCue {
 };
 FinisherCue finisherCue(const Battle& battle);
 float finisherZoom(const FinisherCue& cue);
+void dodgeTrail(const Canvas& cv, const Fighter& hero, int style);
 void finisherWindup(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, int style);
 void finisherImpact(const Canvas& cv, const Fighter& hero, const FinisherCue& cue, const Fighter* const* struck,
                     std::size_t struckCount, int playerStyle, const int* styles, bool gore);
