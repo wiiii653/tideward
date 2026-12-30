@@ -297,6 +297,7 @@ void Battle::impact(Fighter& target, Vec direction, bool heavy, Debris kind) {
 
 void Battle::updateEffects(float dt) {
     shake = std::max(0.f, shake - dt);
+    rift.age += dt;
     for (auto& part : particles) {
         part.age += dt;
         if (part.lift > 0) {
@@ -602,6 +603,7 @@ void Battle::updatePlayer(float dt, const Input& input) {
             if (active->blow==Blow::Slam) {
                 // It breaks the ground whether or not anyone stands there.
                 for (const Vec direction : {Vec{1,0},Vec{-1,0},Vec{0,1},Vec{0,-1}}) spray(Debris::Dust,mark,direction,0,5);
+                rift={mark,active->blast,0};
                 shake=std::max(shake,.19f);
                 events.push_back(Event::Quake);
             }

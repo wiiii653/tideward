@@ -26,9 +26,25 @@ void stains(const Canvas& cv, const Battle& battle) {
     }
 }
 
+static Color dustTone(const Battle& battle) {
+    constexpr std::array<Color,4> tones{{{128,158,168,255},{196,148,110,255},{112,150,162,255},{214,206,178,255}}};
+    return tones[static_cast<std::size_t>(sites[battle.node].region)];
+}
+
+// Dust that is meant to be seen stands out from the floor it came from.
+static Color strikeDust(const Battle& battle) { return blend(dustTone(battle),cream,.42f); }
+
+// Puffs swell, then break up from the underside.
+static void puff(const Canvas& cv, Vec p, float size, float progress, Color tone) {
+    if (progress<0 || progress>=1) return;
+    const float thin=std::floor((1-progress)*4)/4, radius=size*(.9f+1.25f*progress);
+    const Vec rise=p+Vec{0,-6*progress};
+    cv.disk(rise,radius,radius*.62f,alpha(blend(tone,outline,.52f),static_cast<Uint8>(172*thin)));
+    cv.disk(rise+Vec{-radius*.16f,-radius*.20f},radius*.70f,radius*.42f,alpha(blend(tone,outline,.18f),static_cast<Uint8>(150*thin)));
+    if (progress<.55f) cv.disk(rise+Vec{-radius*.28f,-radius*.36f},radius*.34f,radius*.18f,alpha(blend(tone,cream,.5f),static_cast<Uint8>(190*thin)));
+}
+
 void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, bool flying) {
-    const int region=sites[battle.node].region;
-    constexpr std::array<Color,4> dustTones{{{128,158,168,255},{196,148,110,255},{112,150,162,255},{214,206,178,255}}};
     // Draw the newest impact feedback first when the particle budget is full.
     int remaining=subdued ? 24 : 64;
     for (auto it=battle.particles.rbegin();it!=battle.particles.rend() && remaining>0;++it) {
@@ -83,17 +99,9 @@ void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, boo
             cv.polygon({p+twist*r,p+cross*r,p-twist*r},alpha(Color{215,192,137,255},static_cast<Uint8>(255*fade)));
             cv.rect(p.x-g*.5f,p.y-g*.5f,g,g,alpha({255,244,206,255},static_cast<Uint8>(255*fade)));
             break;
-        case Debris::Dust: {
-            // Puffs swell, then break up from the underside.
-            const float progress=part.age/part.lifetime, thin=std::floor((1-progress)*4)/4;
-            const float radius=r*(.9f+1.25f*progress);
-            const Color tone=dustTones[static_cast<std::size_t>(region)];
-            const Vec rise=p+Vec{0,-6*progress};
-            cv.disk(rise,radius,radius*.62f,alpha(blend(tone,outline,.52f),static_cast<Uint8>(172*thin)));
-            cv.disk(rise+Vec{-radius*.16f,-radius*.20f},radius*.70f,radius*.42f,alpha(blend(tone,outline,.18f),static_cast<Uint8>(150*thin)));
-            if (progress<.55f) cv.disk(rise+Vec{-radius*.28f,-radius*.36f},radius*.34f,radius*.18f,alpha(blend(tone,cream,.5f),static_cast<Uint8>(190*thin)));
+        case Debris::Dust:
+            puff(cv,p,r,part.age/part.lifetime,dustTone(battle));
             break;
-        }
         }
     }
 }
@@ -136,9 +144,11 @@ void thrust(const Canvas& cv, Vec from, Vec to, Color hue, float fade, float bre
     }
 }
 
-// A blow that lands bursts: a hard white star, then shards thrown on along the blow.
-static void burst(const Canvas& cv, Vec p, Vec along, float age, float size, Color hue, int salt) {
+// A blow that lands bursts: a hard white star, then shards thrown on along the blow. The keener the blow,
+// the more of a needle the star becomes.
+static void burst(const Canvas& cv, Vec p, Vec along, float age, float size, Color hue, int salt, float keen=0) {
     if (age<0 || age>=1) return;
+    const auto drawn=[keen](float blunt,float sharp) { return blunt+(sharp-blunt)*keen; };
     const Vec axis=unit({along.x,along.y*.6f}), side{-axis.y,axis.x};
     const Color hot=cv.reduceFlashes ? blend(hue,cream,.6f) : Color{255,253,240,255};
     const float star=age<.30f ? .82f+.6f*age : 1-ease((age-.30f)/.42f);
@@ -148,11 +158,11 @@ static void burst(const Canvas& cv, Vec p, Vec along, float age, float size, Col
                 const Vec n{-d.y,d.x};
                 cv.polygon({p-d*back,p+n*waist,p+d*front,p-n*waist},c);
             };
-            spike(axis,size*.78f*scale,size*1.34f*scale);
-            spike(side,size*.86f*scale,size*.86f*scale);
+            spike(axis,size*drawn(.78f,1.10f)*scale,size*drawn(1.34f,2.60f)*scale);
+            spike(side,size*drawn(.86f,.62f)*scale,size*drawn(.86f,.62f)*scale);
             const Vec slant=unit(axis+side), other=unit(axis-side);
-            spike(slant,size*.52f*scale,size*.62f*scale);
-            spike(other,size*.52f*scale,size*.62f*scale);
+            spike(slant,size*drawn(.52f,.30f)*scale,size*drawn(.62f,.36f)*scale);
+            spike(other,size*drawn(.52f,.30f)*scale,size*drawn(.62f,.36f)*scale);
         };
         points(star*1.08f+3/size,size*.27f*star+2,alpha(outline,170));
         points(star,size*.23f*star,hue);
@@ -162,7 +172,7 @@ static void burst(const Canvas& cv, Vec p, Vec along, float age, float size, Col
     if (age>.18f) {
         const float flight=ease((age-.18f)/.82f);
         for (int i=0;i<8;++i) {
-            const float a=(i-3.5f)*.52f+(random(i,salt)-.5f)*.5f;
+            const float a=((i-3.5f)*.52f+(random(i,salt)-.5f)*.5f)*drawn(1,.34f);
             const Vec d{axis.x*std::cos(a)-axis.y*std::sin(a),axis.x*std::sin(a)+axis.y*std::cos(a)};
             const float reach=size*(.55f+(1.0f+.9f*random(i,salt+1))*flight), length=size*(.62f-.18f*random(i,salt+2))*(1-flight);
             cv.segment(p+d*reach,p+d*(reach+length),i%3==0 ? 4.f : 2.f,i%2 ? hue : hot);
@@ -178,11 +188,19 @@ void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool fini
     for (std::size_t i=battle.waveStart;i<battle.enemies.size();++i) {
         const Enemy& enemy=battle.enemies[i];
         if (enemy.body.burst<=0 || finishing) continue;
-        const float size=(attack && attack->heavy ? 38.f : 27.f)*(enemy.body.health<=0 ? 1.25f : 1.f);
-        const Vec body=staged(battle,enemy).position;
+        const Vec body=staged(battle,enemy).position, way=enemy.body.recoil;
         const float height=(enemy.type==EnemyType::Drake ? 1.1f : figureScale(enemyStyle(enemy.type)))*40;
-        burst(cv,body+Vec{-enemy.body.recoil.x*13,-height},enemy.body.recoil,age(enemy.body),size,hue,
-              static_cast<int>(enemy.body.health*7)+static_cast<int>(i)*131);
+        float size=(attack && attack->heavy ? 38.f : 27.f)*(enemy.body.health<=0 ? 1.25f : 1.f), keen=0;
+        Vec at=body+Vec{-way.x*13,-height}, along=way;
+        // The star shows how the blow went in: straight through, upward, at the legs or down from above.
+        switch (enemy.body.blow) {
+        case Blow::Reel: break;
+        case Blow::Jolt: size*=.86f; keen=1; break;
+        case Blow::Launch: along={way.x*.35f,-1.7f}; keen=.55f; break;
+        case Blow::Trip: at.y=body.y-13; along={way.x,0}; keen=.35f; break;
+        case Blow::Slam: at.y=body.y-height*.45f; along={0,1}; size*=1.1f; keen=.25f; break;
+        }
+        burst(cv,at,along,age(enemy.body),size,hue,static_cast<int>(enemy.body.health*7)+static_cast<int>(i)*131,keen);
     }
     if (hero.burst>0)
         burst(cv,hero.position+Vec{-hero.recoil.x*12,-42},hero.recoil,age(hero),32,threatColor(cv.accessible),static_cast<int>(hero.health*5));
@@ -196,6 +214,156 @@ void hits(const Canvas& cv, const Battle& battle, const Fighter& hero, bool fini
         const float reach=ease(parried);
         cv.ring(shield,20+62*reach,(20+62*reach)*.86f,4*(1-parried)+2,alpha({214,255,244,255},static_cast<Uint8>(235*(1-parried))));
     } else if (hero.shieldImpact>0) burst(cv,shield,{face,0},(1-hero.shieldImpact)*.9f,20,amber,23);
+}
+
+// Stones torn out of the floor, on their way up and down again.
+static void stones(const Canvas& cv, Vec from, float spread, float force, int count, float age, int salt, Color tone) {
+    if (age<0) return;
+    for (int i=0;i<count;++i) {
+        const float a=random(i,salt)*2*pi, out=spread*(.25f+.75f*random(i,salt+1)), up=force*(.55f+.45f*random(i,salt+2));
+        const float lift=up*age-460*age*age, r=2.5f+3.5f*random(i,salt+3);
+        if (lift<-4) continue;
+        const Vec p=from+Vec{std::cos(a)*out*(.4f+age*4.2f),std::sin(a)*out*.45f*(.4f+age*4.2f)-std::max(0.f,lift)};
+        const float turn=age*(6+9*random(i,salt+4));
+        const Vec d=Vec{std::cos(turn),std::sin(turn)}*r, n{-d.y*.8f,d.x*.8f};
+        cv.polygon({p+d*1.5f,p+n*1.5f,p-d*1.5f,p-n*1.5f},outline);
+        cv.polygon({p+d,p+n,p-d,p-n},blend(tone,outline,.36f));
+        cv.polygon({p+d,p+n,p-d*.2f},blend(tone,cream,.35f));
+    }
+}
+
+// Lines of air dragged up by a blow that goes that way.
+static void updraft(const Canvas& cv, Vec floor, float spread, float height, int count, float age, int salt, Color tint) {
+    for (int i=0;i<count;++i) {
+        const float t=(age-.05f*random(i,salt))/(.16f+.12f*random(i,salt+1));
+        if (t<=0 || t>=1) continue;
+        const float x=(2*(i+.5f)/count-1)*spread, head=height*(.35f+.65f*random(i,salt+2))*ease(t*1.3f);
+        const float length=height*.42f*std::sin(pi*t);
+        cv.segment(floor+Vec{x,-head},floor+Vec{x,-std::max(0.f,head-length)},i%3 ? 2.f : 4.f,alpha(tint,static_cast<Uint8>(255*(1-t*t))));
+    }
+}
+
+// What a blow from above leaves in the floor: cracks that run out to the edge of the blast, slabs heaved up
+// around it and a wave ahead of them. A caster's glow with frost or fire.
+void rift(const Canvas& cv, const Battle& battle, bool over) {
+    constexpr float life=1.05f;
+    const auto& broken=battle.rift;
+    if (broken.age>=life) return;
+    const float age=broken.age, r=broken.radius, progress=age/life;
+    const bool frost=battle.character==Character::Wizard, fire=battle.character==Character::Sorceress;
+    const Color dust=strikeDust(battle), rock=dustTone(battle);
+    // Those at the back are drawn before the fighters, and those in front over them.
+    const auto around=[&](int count,int salt,auto draw) {
+        std::array<std::pair<float,int>,16> order;
+        for (int i=0;i<count;++i) order[static_cast<std::size_t>(i)]={std::sin((i+.6f*random(i,salt))*2*pi/count),i};
+        std::sort(order.begin(),order.begin()+count);
+        for (int n=0;n<count;++n) {
+            const auto [down,i]=order[static_cast<std::size_t>(n)];
+            if ((down>.12f)==over) draw(i,Vec{std::cos((i+.6f*random(i,salt))*2*pi/count),down});
+        }
+    };
+    const auto rim=[&] {
+        around(14,911,[&](int i,Vec way) {
+            const float out=r*(.62f+.34f*random(i,912))+26*ease(age/.4f);
+            puff(cv,broken.position+way*out,6+4*random(i,913),(age-.02f*random(i,914))/(.34f+.22f*random(i,915)),dust);
+        });
+        const float height=ease((age+.03f)/.05f)*(1-ease((age-.52f)/.42f));
+        if (height<=.05f) return;
+        around(11,925,[&](int i,Vec way) {
+            // Each slab stands on edge, leaning away from the blow, with one face in the light.
+            const float half=6+5*random(i,926), tall=(13+13*random(i,927))*height;
+            const Vec foot=broken.position+way*(r*(.60f+.34f*random(i,928))), top=foot+Vec{way.x*tall*.62f,-tall}, across{half,way.y*2};
+            const Color stone=frost ? Color{150,206,250,255} : fire ? Color{92,50,48,255} : rock;
+            cv.polygon({foot-across*1.2f+Vec{0,2},top-across*.62f+Vec{-1,-2},top+across*.44f+Vec{1,-2},foot+across*1.2f+Vec{0,2}},outline);
+            cv.polygon({foot-across,top-across*.5f,top+across*.32f,foot+across},blend(stone,outline,.42f));
+            cv.polygon({foot-across,top-across*.5f,top-across*.05f,foot+Vec{-way.x*2,1}},blend(stone,cream,.24f));
+            if (fire) cv.segment(foot-across,foot+across,2,blend(fireCore,fireRed,progress*1.6f));
+        });
+    };
+    if (over) {
+        rim();
+        if (!frost && !fire) stones(cv,broken.position,r*.8f,390,13,age,921,rock);
+        return;
+    }
+    const float front=r*ease((age+.04f)/.05f), wave=age/.16f, line=std::max(2.f,cv.grid());
+    const Color hot=frost ? Color{226,248,255,255} : fire ? fireCore : cream;
+    // Fire cools in the cracks. Frost keeps its light.
+    const Color seam=frost ? blend(frostAccent,cream,.25f) : fire ? blend(blend(fireCore,fireRed,progress*1.7f),Color{60,14,20,255},progress*1.5f-.4f) : outline;
+    const std::array<Color,4> hues{hot,seam,alpha(frost ? Color{190,232,255,255} : fire ? Color{120,40,26,255} : dust,220),
+        alpha(frost ? Color{60,104,168,255} : fire ? Color{24,8,14,255} : ink,frost ? 120 : 132)};
+    cv.area(broken.position-Vec{r+3,r+3},broken.position+Vec{r+3,r+3},hues,[&](Vec p,int px,int py) {
+        const Vec d=p-broken.position;
+        const float q=length(d);
+        if (q>front) return -1;
+        const float grain=random(px,py);
+        if (wave<1 && q>front-line*(3.4f-2.4f*wave)) return grain>wave*wave ? 0 : -1;
+        // It closes again from the rim, a pixel at a time.
+        if (grain*.45f+(1-q/r)*.55f<(progress-.42f)*1.75f) return -1;
+        const float turn=std::atan2(d.y,d.x);
+        for (int i=0;i<9;++i) {
+            const float reach=r*(.66f+.34f*random(i,931));
+            if (q>reach) continue;
+            const float bend=(noise(q/7,static_cast<float>(i)*5,932)-.5f)*1.5f*std::min(1.f,14/std::max(q,1.f));
+            const float off=std::remainder(turn-(i+.55f*random(i,933))*2*pi/9-bend,2*pi)*q, half=5.2f*(1-q/reach)+line*.6f;
+            if (std::abs(off)<half) return 1;
+            if (off>0 && off<half+line) return 2;
+        }
+        return q<r*(.48f+.3f*grain) ? 3 : -1;
+    });
+    rim();
+}
+
+// What a swing does to the floor under it: dust along a low sweep and around a whirl, air and stones
+// dragged up by a rising blow, and a kick of dust where the hero pushes off.
+void footwork(const Canvas& cv, const Battle& battle, const Fighter& hero, bool over) {
+    const auto& player=battle.player;
+    const auto* attack=castsSpells(battle.character) ? nullptr : attackProfile(player.action,battle.character);
+    if (!attack || player.health<=0) return;
+    const float start=swingStart(*attack), since=player.timer-start, side=player.facing.x<0 ? -1.f : 1.f;
+    const Vec stood=hero.position-player.aim*swingTravel(*attack,player.timer), ahead{side,0};
+    const Color dust=strikeDust(battle), air=blend(heroHue(playerStyle(battle.character)),cream,.45f);
+    const auto kick=[&](Vec at,float drift,int count,float born,int salt) {
+        if (over) for (int i=0;i<count;++i)
+            puff(cv,at+Vec{(random(i,salt)-.5f)*18+drift*ease((player.timer-born)/.22f)*(.4f+.6f*random(i,salt+1)),3+4*random(i,salt+2)},
+                 4+3*random(i,salt+3),(player.timer-born)/(.24f+.14f*random(i,salt+4)),dust);
+    };
+    switch (player.action) {
+    case Action::Sweep:
+    case Action::Whirl: {
+        const bool whole=player.action==Action::Whirl;
+        const int count=whole ? 15 : 9;
+        const float round=whole ? 2*pi : 2.85f, radius=whole ? 92.f : 84.f, plane=whole ? .40f : .34f;
+        const float span=(whole ? attack->activeEnd+.02f : attack->impact+.05f)-start;
+        for (int i=0;i<count;++i) {
+            const float u=(i+.5f)/count, a=2.95f-round*u;
+            if ((std::sin(a)>0)!=over) continue;
+            const float age=since-span*(.14f+.72f*u), out=radius+13*ease(age/.3f);
+            puff(cv,hero.position+Vec{std::cos(a)*out*side,std::sin(a)*out*plane+3},4+3.5f*random(i,941),age/(.26f+.16f*random(i,942)),dust);
+        }
+        break;
+    }
+    case Action::Rise:
+        if (!over) updraft(cv,stood+ahead*46,30,120,7,since-.03f,951,air);
+        kick(stood-ahead*10,-22,3,start,953);
+        break;
+    case Action::Upheaval:
+        if (!over) updraft(cv,stood+ahead*48,42,190,12,since-.02f,957,air);
+        else stones(cv,stood+ahead*40,26,470,9,since-.05f,961,dust);
+        kick(stood,-16,3,start,963);
+        kick(stood,16,3,start,967);
+        kick(hero.position,24,3,attack->follow,969);
+        kick(hero.position,-24,3,attack->follow,971);
+        break;
+    case Action::Parting:
+        kick(stood,26*side,5,attack->impact,973);
+        kick(hero.position,-20*side,3,attack->follow,977);
+        break;
+    case Action::Thrust:
+        kick(stood-ahead*14,-20*side,2,start,979);
+        break;
+    default:
+        break;
+    }
 }
 
 void markerSparks(const Canvas& cv, Vec floor, float time, Color tint, float spread, float height) {

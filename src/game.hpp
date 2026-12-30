@@ -320,6 +320,8 @@ struct Battle {
     Vec heading() const;
     // Where a blast is about to go off.
     Vec mark;
+    // Where a blow from above last broke the floor, and how long ago. It is cosmetic.
+    struct Rift { Vec position; float radius = 0, age = 9; } rift;
     // Where the step into a swing carries the hero, or an enemy that is winding up.
     Vec strikePoint(const Attack& attack) const;
     Vec strikePoint(const Enemy& enemy) const;

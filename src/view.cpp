@@ -260,6 +260,10 @@ static std::vector<Light> arenaLights(const Battle& battle, const Options& optio
         else lights.push_back({player.position+player.aim*(attack->heavy ? 0.f : attack->reach*.6f),attack->reach*1.5f,hue,power});
     }
 
+    if (battle.rift.age<.3f) lights.push_back({battle.rift.position,battle.rift.radius*4.6f,
+        castsSpells(battle.character) ? battle.character==Character::Wizard ? frostAccent : flameAccent : Color{255,236,200,255},
+        1.15f*flash*(1-ease(battle.rift.age/.3f))});
+
     constexpr std::array<Color,4> powers{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
     for (const auto& pickup : battle.pickups) lights.push_back({pickup.position,96,powers[static_cast<std::size_t>(pickup.kind)],.46f});
     if (battle.keyPickup) lights.push_back({*battle.keyPickup,190,courtKeyColors[static_cast<std::size_t>(sites[static_cast<std::size_t>(battle.node)].region)],.8f});
@@ -438,6 +442,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
         if (!airborne(body.action)) continue;
         diveRing(world,body);
     }
+    rift(world,battle,false);
     spell(world,battle,false);
     if (!collecting) drawPickups();
     struct Layer { Fighter body; int style; bool health; };
@@ -468,6 +473,7 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
         world.ring(hero.position,34,11,2,alpha(teal,184));
         world.diamond(hero.position+Vec{0,16},3,teal);
     }
+    footwork(world,battle,hero,false);
     setCharacterPixels(options.characterPixels);
     mood=sceneMood(theme);
     for (const auto& layer : layers) {
@@ -477,6 +483,8 @@ void View::field(const Battle& fight, const Options& options, int lesson, bool r
     dodgeTrail(world,hero,playerStyle(battle.character));
     finisherWindup(world,hero,cue,playerStyle(battle.character));
     figure(world,hero,playerStyle(battle.character),options.gore);
+    footwork(world,battle,hero,true);
+    rift(world,battle,true);
     debris(world,battle,options.gore,bossPressure,true);
     hits(world,battle,hero,cue.connected);
     finisherImpact(world,hero,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
