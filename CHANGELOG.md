@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Hold a direction with light or heavy for a different strike: toward the enemy, up, down, or away from it. The swords have ten strikes and the casters nine spells, each with its own reach, damage, wind-up, recovery, and motion. It works with keys, mouse, stick, and D-pad, and a direction pressed a moment after the button still counts.
+- Hold a direction with light or heavy for a different strike: toward the enemy, up, down, or away from it. Every hero has ten, each with its own reach, damage, wind-up, recovery, and motion. It works with keys, mouse, stick, and D-pad, and a direction pressed a moment after the button still counts.
 - Blows differ in what they do. A thrust snaps an enemy back, a rising strike throws small ones into the air, a low sweep goes under shells and trips them, and a blow from above floors them and breaks the ground. Thrusts, rising cuts, sweeps, and blows from above each have a sound of their own.
 - Strikes that go up, down, or away can take the place of a link in a chain.
 - The arena shows every strike during the first crossings, and after that what each button would do right now. The pause screen compares the strikes by power, reach, and speed, and Controls lists them.

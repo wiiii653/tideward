@@ -20,6 +20,8 @@ The sweep pairs three deterministic seeds across four characters, 36 sites, thre
 
 These figures include the directional strikes. The regular bot took damage in 489 of 1,296 fights, up from 411 before them. Its median fight lasted 5.12 seconds on Story and 5.17 on Standard and Hard. It cleared the Tideheart 12/12 on Story, 11/12 on Standard and 6/12 on Hard, down from 12/12 on Hard. There the bot presses heavy while it runs down out of a current. That is now the slowest strike of all, and it was hit during all eight of them. Mirror Warden clears fell from 11/12 on Story and 10/12 on Standard to 6/12 on Hard. All 12 regular-bot Medusa trials ended in defeat on each difficulty. Story gives players a shorter petrification, lighter gaze damage and a single gaze beam in the third phase. This still needs human verification.
 
+The bots rarely press heavy with a push forward. Giving the casters a spell of their own there changed 53 of their 1,944 fights and no result, so Glacier and Wyrmfire have hardly been tested for balance.
+
 The overall scripted clear rate stays at 96%. The provisional human targets are 95% for Story, 60–70% for Standard and 25–35% for Hard. Keep those targets provisional until the playtest provides a basis for tuning.
 
 ## Uncoached playtest

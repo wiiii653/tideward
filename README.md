@@ -61,7 +61,7 @@ Hold a direction as you press light or heavy to choose another strike. Toward an
 | Direction | Light | Heavy |
 | --- | --- | --- |
 | None | Slash, Frost Bolt, Flame Fan. Quick, and opens a chain. | Cleave, Lightning Lance, Fire Ring. Breaks shells and staggers. |
-| Toward | Thrust, Ice Needle, Ember Dart. Fast and far, but light. | Lunge. Leaps at an enemy farther off. The casters keep their plain heavy spell. |
+| Toward | Thrust, Ice Needle, Ember Dart. Fast and far, but light. | Lunge, Glacier, Wyrmfire. A leap, a wall of ice, or a long jet of fire. |
 | Up | Rising Cut, Ice Spire, Flame Spout. Lifts small enemies into the air. | Upheaval, Storm Pillar, Phoenix. Hurls enemies into the air. |
 | Down | Low Sweep, Frost Nova, Scorch Wave. Goes under shells and trips small enemies. | Hammerfall, Icefall, Meteor. Slow, but floors what it hits. |
 | Away | Parting Cut, Winter Step, Cinder Veil. Strikes and hops back. | Whirlwind, Thunder Ring, Backdraft. Hits on all sides and throws enemies back. |
