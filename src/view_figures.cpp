@@ -1180,18 +1180,23 @@ static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int s
                 cv.segment(neck,end,4.4f*scale,lit(c.plate));
                 cv.diamond(interpolate(neck,end,.61f),1.5f*scale,c.accent);
             }
-            cv.polygon({top(-8,-74),top(5,-82),top(14,-74),top(12,-67),top(16,-64),top(9,-58),
-                        top(0,-57),top(-7,-64)},outline);
-            cv.polygon({top(-5,-73),top(5,-79),top(11,-73),top(10,-66),top(13,-64),top(7,-60),
-                        top(0,-60),top(-4,-65)},lit(c.plate));
-            cv.polygon({top(-5,-73),top(3,-76),top(3,-69),top(1,-64),top(7,-60),top(0,-60),top(-4,-65)},
-                       lit(c.cloth));
-            cv.segment(top(-6,-74),top(7,-78),2.4f*scale,lit(c.edge));
-            cv.diamond(top(5,-76),2.4f*scale,c.accent);
-            cv.segment(top(4,-71),top(11,-72),2.6f*scale,outline);
-            cv.line(top(7,-70),top(10,-71),warning ? cream : c.accent);
-            cv.line(top(6,-67),top(10,-66),c.edge);
-            cv.line(top(7,-62),top(11,-63),c.shade);
+            // A pale face, so that the eye is the first thing seen under the snakes.
+            cv.polygon({top(-9,-74),top(4,-84),top(15,-77),top(15,-70),top(20,-65),top(14,-56),top(3,-54),top(-8,-62)},outline);
+            cv.polygon({top(-5,-74),top(4,-80.5f),top(11.5f,-75),top(12,-70.5f),top(16.5f,-65.8f),top(12.4f,-64.2f),
+                        top(12.6f,-61),top(9,-57.6f),top(2,-57.4f),top(-4,-64)},lit(c.edge));
+            cv.polygon({top(-5,-74),top(0,-77.5f),top(1.5f,-67),top(6,-59.5f),top(2,-57.4f),top(-4,-64)},lit(c.plate));
+            for (Vec spot : {Vec{-1.4f,-69},Vec{.6f,-64.5f},Vec{-2,-65}}) cv.diamond(top(spot.x,spot.y),1.6f*scale,lit(c.cloth));
+            cv.segment(top(3.5f,-71),top(12,-70.4f),5*scale,outline);
+            cv.segment(top(2,-75.2f),top(13,-72.6f),2.6f*scale,outline);
+            cv.glow(top(8,-70.6f),(warning ? 15.f : 9.f)*scale,(warning ? 12.f : 7.f)*scale,alpha(c.accent,warning ? 150 : 84));
+            cv.segment(top(5.4f,-70.8f),top(11,-70.4f),3*scale,warning ? cream : c.accent);
+            cv.segment(top(8.6f,-72.2f),top(8.6f,-69),1.1f*scale,outline);
+            cv.segment(top(12.4f,-69),top(15,-66.4f),1.5f*scale,lit(cream));
+            cv.segment(top(7.4f,-61.4f),top(12.4f,-62),2.1f*scale,lit({122,38,62,255}));
+            cv.segment(top(10.6f,-60.8f),top(10.6f,-59),1.1f*scale,cream);
+            cv.segment(top(-8,-73.5f),top(10,-81),3*scale,lit(brass));
+            cv.diamond(top(5,-79.4f),4*scale,outline);
+            cv.diamond(top(5,-79.4f),2.9f*scale,c.accent);
         }
         if (shell || keeper) {
             if (warden || regent || tideheart) {
