@@ -45,8 +45,11 @@ private:
     SDL_Texture* sharpCanvas = nullptr;
     SDL_Texture* pixelScratch = nullptr;
     SDL_Texture* sharpScratch = nullptr;
+    SDL_Texture* coarseCanvas = nullptr;
+    SDL_Texture* coarseScratch = nullptr;
     bool pixelArt = true;
     SDL_Texture* beginStage();
+    void setCharacterPixels(CharacterPixels pixels);
     void endStage(SDL_Texture* stage, float zoom=1, Vec focus={width*.5f,height*.5f});
     int drakeMarkerSite = -1;
     Vec drakeMarkerFrom{};

@@ -228,6 +228,7 @@ struct Stage {
     float scale = 1;
 };
 extern Stage stage;
+extern Stage characterStage;
 float figureScale(int style);
 bool bleeds(int style);
 bool execution(const Canvas& cv, const Fighter& actor, int style, bool gore, float size);

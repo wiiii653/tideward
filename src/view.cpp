@@ -16,15 +16,15 @@ View::View(SDL_Renderer* r) : renderer(r) {
     sharpCanvas=canvas(width,height);
     pixelScratch=canvas(128,128);
     sharpScratch=canvas(256,256);
-    for (auto* scratch : {pixelScratch,sharpScratch}) if (scratch) SDL_SetTextureBlendMode(scratch,SDL_BLENDMODE_BLEND);
+    coarseCanvas=canvas(width/4,height/4);
+    coarseScratch=canvas(64,64);
+    for (auto* scratch : {pixelScratch,sharpScratch,coarseScratch}) if (scratch) SDL_SetTextureBlendMode(scratch,SDL_BLENDMODE_BLEND);
 }
 
 View::~View() {
     for (auto* texture : backdrops) if (texture) SDL_DestroyTexture(texture);
-    if (pixelCanvas) SDL_DestroyTexture(pixelCanvas);
-    if (sharpCanvas) SDL_DestroyTexture(sharpCanvas);
-    if (pixelScratch) SDL_DestroyTexture(pixelScratch);
-    if (sharpScratch) SDL_DestroyTexture(sharpScratch);
+    for (auto* texture : {pixelCanvas,sharpCanvas,pixelScratch,sharpScratch,coarseCanvas,coarseScratch})
+        if (texture) SDL_DestroyTexture(texture);
 }
 
 bool View::ready() const {
@@ -48,6 +48,8 @@ namespace {
 std::vector<DeferredText> stagedText;
 }
 
+Stage drawing::characterStage;
+
 // Scenes are drawn to an offscreen stage: half resolution for pixel art, so polygons share
 // the backdrop's pixel grid. Text is deferred and drawn sharp once the stage is scaled up.
 SDL_Texture* View::beginStage() {
@@ -62,20 +64,45 @@ SDL_Texture* View::beginStage() {
     return stage;
 }
 
+void View::setCharacterPixels(CharacterPixels pixels) {
+    if (!drawing::stage.target) return;
+    switch (pixels) {
+    case CharacterPixels::MatchArena:
+        break;
+    case CharacterPixels::Off:
+        // Keep the arena already drawn on its pixel grid, then draw figures at native resolution.
+        if (pixelArt && sharpCanvas && SDL_SetRenderTarget(renderer,sharpCanvas)==0) {
+            SDL_RenderSetScale(renderer,1,1);
+            SDL_RenderCopy(renderer,pixelCanvas,nullptr,nullptr);
+            drawing::stage={sharpCanvas,sharpScratch,1};
+        }
+        break;
+    case CharacterPixels::Two:
+        if (!pixelArt && pixelCanvas) characterStage={pixelCanvas,pixelScratch,.5f};
+        break;
+    case CharacterPixels::Four:
+        if (coarseCanvas) characterStage={coarseCanvas,coarseScratch,.25f};
+        break;
+    }
+}
+
 void View::endStage(SDL_Texture* stage, float zoom, Vec focus) {
     if (!stage) return;
     deferredText=nullptr;
     drawing::stage={};
+    characterStage={};
     SDL_SetRenderTarget(renderer,nullptr);
-    int stageWidth=width, stageHeight=height;
-    SDL_QueryTexture(stage,nullptr,nullptr,&stageWidth,&stageHeight);
+    const int stageWidth=pixelArt ? width/2 : width;
+    const int stageHeight=pixelArt ? height/2 : height;
     const float k=static_cast<float>(stageWidth)/width;
     const int w=static_cast<int>(std::round(stageWidth/std::max(1.f,zoom)));
     const int h=static_cast<int>(std::round(stageHeight/std::max(1.f,zoom)));
     const SDL_Rect source{
         std::clamp(static_cast<int>(std::round(focus.x*k-w*.5f)),0,stageWidth-w),
         std::clamp(static_cast<int>(std::round(focus.y*k-h*.5f)),0,stageHeight-h),w,h};
-    SDL_RenderCopy(renderer,stage,&source,nullptr);
+    const int upscale=pixelArt && stage==sharpCanvas ? 2 : 1;
+    const SDL_Rect crop{source.x*upscale,source.y*upscale,source.w*upscale,source.h*upscale};
+    SDL_RenderCopy(renderer,stage,&crop,nullptr);
     const Canvas cv{renderer};
     if (pixelArt) {
         // Faint scanlines on the lower half of each art pixel recall a CRT without hiding detail.
@@ -148,7 +175,7 @@ static void bossHealth(const Canvas& cv, const Battle& battle, const Enemy& boss
 void View::field(const Battle& battle, const Options& options, int lesson, bool replay, float pulse, bool showControls) {
     const Canvas cv{renderer,{},options.accessibleColors,options.reduceFlashes};
     const FinisherCue cue=finisherCue(battle);
-    SDL_Texture* stage=beginStage();
+    beginStage();
     const float r=options.shake ? battle.shake : 0;
     const Vec shake{r*21*std::sin(r*114),r*13*std::cos(r*157)};
     const Canvas world{renderer,shake,options.accessibleColors,options.reduceFlashes};
@@ -283,6 +310,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.disk(battle.player.position,34,11,alpha(teal,184),false);
         world.diamond(battle.player.position+Vec{0,16},3,teal);
     }
+    setCharacterPixels(options.characterPixels);
     for (const auto& layer : layers) {
         const bool showHealth=!boss || layer.fighter!=&boss->body;
         if (layer.style==drakeStyle) {
@@ -332,7 +360,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         world.glow(fallen.position,76+62*age,25+14*age,alpha(color,static_cast<Uint8>(102*opacity)));
         world.disk(fallen.position,20+83*age,7+26*age,alpha(color,static_cast<Uint8>(145*opacity)),false);
     }
-    endStage(stage,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
+    endStage(drawing::stage.target,options.shake ? finisherZoom(cue) : 1.f,cue.focus);
     if (victim && lesson<0) finalBlowBanner(cv,*victim,cue.swinging ? cue.hue : amber);
 
     cv.rect(0,0,960,91,alpha(ink,221));

@@ -1,6 +1,42 @@
 #include "view_draw.hpp"
 
+#include <optional>
+
 namespace tideward::drawing {
+
+struct FigureIndicators {
+    std::optional<Vec> crest;
+    bool health = false;
+};
+
+template <typename Draw>
+static FigureIndicators drawCharacter(const Canvas& cv, Draw draw) {
+    if (!characterStage.target || SDL_SetRenderTarget(cv.r,characterStage.target)!=0) {
+        return draw();
+    }
+    const Stage world=stage;
+    stage=characterStage;
+    characterStage={};
+    SDL_RenderSetScale(cv.r,stage.scale,stage.scale);
+    SDL_SetRenderDrawColor(cv.r,0,0,0,0);
+    SDL_RenderClear(cv.r);
+    const auto indicators=draw();
+    characterStage=stage;
+    stage=world;
+    SDL_SetRenderTarget(cv.r,stage.target);
+    SDL_RenderSetScale(cv.r,stage.scale,stage.scale);
+
+    // Drawing onto transparency premultiplies the figure colors. Use the standard
+    // blend as a fallback on renderers that cannot composite premultiplied textures.
+    const auto premultiplied=SDL_ComposeCustomBlendMode(SDL_BLENDFACTOR_ONE,SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,
+        SDL_BLENDOPERATION_ADD,SDL_BLENDFACTOR_ONE,SDL_BLENDFACTOR_ONE_MINUS_SRC_ALPHA,SDL_BLENDOPERATION_ADD);
+    auto* texture=characterStage.target;
+    if (SDL_SetTextureBlendMode(texture,premultiplied)!=0) SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_BLEND);
+    const SDL_FRect bounds{0,0,width,height};
+    SDL_RenderCopyF(cv.r,texture,nullptr,&bounds);
+    SDL_SetTextureBlendMode(texture,SDL_BLENDMODE_NONE);
+    return indicators;
+}
 
 const char* enemyName(EnemyType value) {
     constexpr std::array names{
@@ -141,7 +177,7 @@ Pose pose(const Fighter& fighter, float stride, int style) {
     }
 }
 
-void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth) {
+static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const Surge* fire) {
     const bool dead=actor.health<=0;
     const float fall=dead ? ease(actor.fall/.43f) : 0;
     const float face=actor.facing.x<0 ? -1.f : 1.f;
@@ -305,8 +341,7 @@ void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showH
     cv.disk(head(72,-77),1.35f,1.35f,fire ? cream : outline);
     cv.disk(head(88,-73),2,2,outline);
     if (fire && fire->age<fire->warning()) fireBreath(cv,*fire,head(95,-67));
-    if (!dead && actor.action==Action::Windup) attackCrest(cv,head(63,-111),actor.windup);
-    if (!dead && showHealth) bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
+    return {!dead && actor.action==Action::Windup ? std::optional{head(63,-111)} : std::nullopt,!dead};
 }
 
 void caster(const Canvas& cv, const Fighter& actor, Character character, float size) {
@@ -473,11 +508,11 @@ float figureScale(int style) {
 
 bool bleeds(int style) { return style!=3 && style!=callerStyle; }
 
-void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size, bool showHealth) {
-    if (actor.health<=0 && actor.execution && !cv.silhouette && execution(cv,actor,style,gore,size)) return;
+static FigureIndicators drawFigure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size) {
+    if (actor.health<=0 && actor.execution && !cv.silhouette && execution(cv,actor,style,gore,size)) return {};
     if (style==wizardStyle || style==sorceressStyle) {
         caster(cv,actor,style==wizardStyle ? Character::Wizard : Character::Sorceress,size);
-        return;
+        return {};
     }
     const bool princess=style==princessStyle;
     const bool charger=style==chargerStyle, stalker=style==stalkerStyle, caller=style==callerStyle;
@@ -538,7 +573,7 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
     }
     if (dead && wisp && collapse>.78f) {
         cv.disk(actor.position,20,6,alpha(c.accent,65),false);
-        return;
+        return {};
     }
     const float clothPhase=actor.gait*1.28f;
     const float flutter=(6*std::sin(clothPhase)+9*pace+.38f*p.bend)*(1-collapse);
@@ -1041,9 +1076,21 @@ void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float 
         cv.diamond(focus,5+pulse*3,c.edge);
     }
     if (!dead) slash(cv,actor,player);
-    if (warning) attackCrest(cv,top(0,keeper || shell || gorgon ? -116.f : -101.f),actor.windup);
-    if (!player && !dead && showHealth)
-        bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,warning ? coral : amber,4);
+    return {warning ? std::optional{top(0,keeper || shell || gorgon ? -116.f : -101.f)} : std::nullopt,!player && !dead};
+}
+
+void drake(const Canvas& cv, const Fighter& actor, const Surge* fire, bool showHealth) {
+    const auto indicators=drawCharacter(cv,[&] { return drawDrake(cv,actor,fire); });
+    if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
+    if (showHealth && indicators.health)
+        bar(cv,{actor.position.x-47,actor.position.y+16},94,actor.health/actor.maxHealth,coral,4);
+}
+
+void figure(const Canvas& cv, const Fighter& actor, int style, bool gore, float size, bool showHealth) {
+    const auto indicators=drawCharacter(cv,[&] { return drawFigure(cv,actor,style,gore,size); });
+    if (indicators.crest) attackCrest(cv,*indicators.crest,actor.windup);
+    if (showHealth && indicators.health)
+        bar(cv,{actor.position.x-23,actor.position.y+13},46,actor.health/actor.maxHealth,indicators.crest ? coral : amber,4);
 }
 
 } // namespace tideward::drawing
