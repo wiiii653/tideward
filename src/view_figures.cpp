@@ -661,11 +661,51 @@ static FigureIndicators drawDrake(const Canvas& cv, const Fighter& actor, const 
     return {!dead && actor.action==Action::Windup ? std::optional{head(63,-111)} : std::nullopt,!dead};
 }
 
+// How a caster holds out a hand, with the staff in it, and what the body does meanwhile.
+struct Gesture {
+    Vec hand{23,-41}, staff{.02f,-1};
+    float bend=0, drop=0, air=0;
+};
+
+static Gesture gestureOf(const Fighter& actor, const Attack* attack, bool wizard) {
+    const float guard=ease(actor.shieldRaise);
+    const Gesture rest{{23-10*guard,-41-13*guard}};
+    if (!attack) return rest;
+    // Every strike gathers one way and lets go in another. The staff points where the spell will come from.
+    Gesture gather{{15,-53},{.02f,-1},-5}, cast{{36,-49},{.78f,-.62f},9};
+    switch (actor.action) {
+    case Action::Thrust: gather={{8,-50},{.45f,-.9f},-9}; cast={{39,-52},{1,-.06f},13}; break;
+    case Action::Rise: gather={{19,-27},{.45f,-.9f},9,9}; cast={{21,-82},{.10f,-1},-9,-5,5}; break;
+    case Action::Sweep: gather={{19,-70},{-.12f,-1},-7,-4}; cast=wizard ? Gesture{{25,-40},{.04f,-1},8,9} : Gesture{{33,-24},{1,0},21,14}; break;
+    case Action::Parting: gather={{17,-52},{.2f,-1},5,5}; cast={{37,-50},{.86f,-.5f},-10,0}; break;
+    case Action::Upheaval: gather={{13,-24},{.55f,-.85f},14,14}; cast={{17,-90},{.03f,-1},-12,-7,19}; break;
+    case Action::Hammerfall: gather={{7,-92},{-.38f,-.92f},-13,-6,21}; cast={{37,-31},{.92f,.30f},25,17}; break;
+    case Action::Whirl: gather={{18,-58},{-.25f,-1},-8,6}; cast={{31,-60},{.72f,-.7f},4,4}; break;
+    default: break;
+    }
+    const auto mix=[](const Gesture& a, const Gesture& b, float t) {
+        return Gesture{interpolate(a.hand,b.hand,t),interpolate(a.staff,b.staff,t),a.bend+(b.bend-a.bend)*t,
+                       a.drop+(b.drop-a.drop)*t,a.air+(b.air-a.air)*t};
+    };
+    // The arm is thrown out just ahead of the spell and stays with it for a moment.
+    const float throwing=std::min(.05f,attack->impact*.4f), held=attack->activeEnd+.12f*(attack->recovery-attack->activeEnd);
+    if (actor.timer<attack->impact) return mix(mix(rest,gather,ease(actor.timer/(attack->impact*.7f))),cast,ease((actor.timer-attack->impact+throwing)/throwing));
+    return mix(cast,rest,ease((actor.timer-held)/(attack->recovery-held)));
+}
+
 void caster(const Canvas& cv, const Fighter& actor, Character character, float size) {
     const bool wizard=character==Character::Wizard;
     const auto& c=wizard ? wizardCostume : sorceressCostume;
     const float scale=c.scale*size;
-    const float side=actor.facing.x<0 ? -1.f : 1.f;
+    const auto* attack=attackProfile(actor.action,character);
+    const Gesture g=gestureOf(actor,attack,wizard);
+    // A ring is cast by turning once on the heel. Some strikes carry the caster back out of reach.
+    const float turned=attack && actor.action==Action::Whirl
+        ? 2*pi*ease((actor.timer-attack->impact*.62f)/(attack->activeEnd+.06f-attack->impact*.62f)) : 0;
+    const float girth=std::max(.55f,std::abs(std::cos(turned)));
+    const float side=(actor.facing.x<0 ? -1.f : 1.f)*(std::cos(turned)<0 ? -1.f : 1.f);
+    const float leaping=attack && attack->advance<0 ? std::sin(pi*swingTravel(*attack,actor.timer)/attack->advance) : 0;
+    const float air=g.air+12*leaping;
     const Collapse fall(actor);
     const float collapse=fall.down;
     // A caster does not tumble. The robe leans into the step and streams out behind it.
@@ -675,28 +715,29 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     const float cs=std::cos(turn), sn=std::sin(turn);
     const WalkCycle walk(actor.walkPhase,actor.pace*(1-collapse));
     const float bob=2*std::sin(actor.gait*.63f)-2*std::abs(walk.swing);
-    const auto* attack=attackProfile(actor.action,character);
     const float charge=attack ? ease(actor.timer/attack->impact) : 0;
     const float release=attack && actor.timer>=attack->impact
         ? 1-ease((actor.timer-attack->impact)/(attack->recovery-attack->impact)) : 0;
     const float guard=ease(actor.shieldRaise);
     // The magic goes out with whoever held it.
     const float spark=actor.health>0 ? 1.f : 1-ease(actor.fall/.55f);
-    const float bend=actor.flash*actor.recoil.x*side*29+actor.pace*5-charge*5+release*14;
-    const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse-4*fall.bounce)-6*glide.hop};
+    const float bend=actor.flash*actor.recoil.x*side*29+actor.pace*5+g.bend;
+    const Vec base=actor.position+Vec{-side*25*collapse,scale*(-29+17*collapse-4*fall.bounce)-6*glide.hop-air*scale};
     const auto at=[&](float x,float y) {
-        const float u=side*(x+bend*std::clamp(-y/85.f,0.f,1.f))*scale;
-        const float v=(y*(1-.10f*glide.tuck)+29+bob*std::clamp((-y-12)/17,0.f,1.f)+10*fall.buckle*std::clamp((-y-10)/30,0.f,1.f))*scale;
+        const float u=side*(x+bend*std::clamp(-y/85.f,0.f,1.f))*scale*girth;
+        const float v=(y*(1-.10f*glide.tuck)+29+g.drop*std::clamp((-y-14)/26,0.f,1.f)+bob*std::clamp((-y-12)/17,0.f,1.f)+10*fall.buckle*std::clamp((-y-10)/30,0.f,1.f))*scale;
         if (whip==0) return base+Vec{u*cs-v*sn,u*sn+v*cs};
         const float a=turn+whip*std::clamp((-y-26)/44,-.4f,1.1f);
         return base+Vec{u*std::cos(a)-v*std::sin(a),u*std::sin(a)+v*std::cos(a)};
     };
     const auto lit=[&](Color color) { return impactLight(blend(color,cream,actor.flash*(cv.reduceFlashes ? .35f : 1.55f)),actor,cv.reduceFlashes); };
     const auto seam=[&](Vec a,Vec b,float width,Color color) { cv.segment(a,b,width*scale,lit(color)); };
-    const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7+15*glide.tuck*travel*side;
+    // The robe streams out behind a glide, stays behind on a leap and flares in a turn.
+    const float hem=std::sin(actor.gait*.83f)*3+walk.stride*7+15*glide.tuck*travel*side-21*leaping+13*std::abs(std::sin(turned*.5f));
     if (!cv.posing) {
-        cv.disk(actor.position+Vec{0,3},31*scale,8*scale,alpha(outline,58));
-        cv.disk(actor.position+Vec{0,3},23*scale,5*scale,alpha(outline,104));
+        const float high=1-std::min(.4f,air/70);
+        cv.disk(actor.position+Vec{0,3},31*scale*high,8*scale*high,alpha(outline,58));
+        cv.disk(actor.position+Vec{0,3},23*scale*high,5*scale*high,alpha(outline,104));
     }
     for (float foot : {-1.f,1.f}) {
         const Vec ankle=at(foot*(10+walk.stride*19),-3-walk.lift(foot)*8);
@@ -830,15 +871,17 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         cv.diamond(at(-3,-75),2.3f*scale,c.accent);
     }
 
-    const float reach=23-guard*10-charge*8+release*21, raise=-41-guard*13-charge*12+release*4;
+    const float reach=g.hand.x, raise=g.hand.y;
     const Vec hand=at(reach,raise);
-    const Vec elbow=at(15+release*6,-46);
+    // The elbow stays between the shoulder and the hand, and the sleeve hangs from both.
+    const float bent=8+(reach-8)*.47f, low=-58+(raise+63)*.55f;
+    const Vec elbow=at(bent,low);
     seam(at(8,-63),elbow,13,outline);
     seam(elbow,hand,11,outline);
-    cv.polygon({at(11+release*6,-53),at(reach-2,raise-7),at(reach-1,raise+12),at(12+release*4,-37)},outline);
+    cv.polygon({at(bent-4,low-7),at(reach-2,raise-7),at(reach-1,raise+12),at(bent-3,low+9)},outline);
     seam(at(8,-62),elbow,9,c.cloth);
-    cv.polygon({at(11+release*6,-51),at(reach-4,raise-5),at(reach-3,raise+9),at(12+release*4,-39)},lit(c.cloth));
-    cv.polygon({at(12+release*5,-46),at(reach-4,raise+3),at(reach-3,raise+9),at(12+release*4,-39)},lit(fold));
+    cv.polygon({at(bent-4,low-5),at(reach-4,raise-5),at(reach-3,raise+9),at(bent-3,low+7)},lit(c.cloth));
+    cv.polygon({at(bent-3,low),at(reach-4,raise+3),at(reach-3,raise+9),at(bent-3,low+7)},lit(fold));
     seam(at(reach-4,raise-5),at(reach-3.4f,raise+8.5f),2.4f,brass);
     if (wizard) {
         // The beard hangs over the sleeve in locks and swings a little behind the step.
@@ -857,7 +900,7 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
     cv.disk(hand,3.6f*scale,3.6f*scale,lit(skin));
     Vec focus;
     if (wizard) {
-        const Vec axis=unit(at(17+release*33,-100+release*31)-at(16,-42));
+        const Vec axis=unit(at(16+g.staff.x*58,-42+g.staff.y*58)-at(16,-42));
         focus=hand+axis*(53*scale);
         const Vec end=hand-axis*(36*scale);
         seam(end,focus,6,outline);
@@ -874,7 +917,10 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,blend(lit(c.plate),cream,spark));
     } else if (spark>.04f) {
         focus=hand+(at(14,-10)-at(0,0));
-        const float r=(5+charge*5+release*2)*scale*spark;
+        // The fire leaves with the spell, and only an ember is left in the hand until it has caught again.
+        const float thrown=attack ? ease((actor.timer-attack->impact+.04f)/.06f) : 0;
+        const float caught=attack ? ease((actor.timer-attack->activeEnd)/(attack->recovery-attack->activeEnd)) : 0;
+        const float r=(5+charge*5*(1-thrown)-2.7f*thrown*(1-caught))*scale*spark;
         cv.glow(focus,r*2.5f,r*2.7f,alpha(flameAccent,130));
         const float sway=std::sin(actor.gait*1.7f);
         lick(cv,focus+Vec{-r*.5f,r*.5f},r*1.9f,r*.55f,-sway*r*.7f,.8f);
