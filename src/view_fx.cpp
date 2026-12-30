@@ -1,4 +1,4 @@
-#include "view_draw.hpp"
+#include "view_paint.hpp"
 
 namespace tideward::drawing {
 
@@ -532,36 +532,37 @@ void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth) {
     const float time=fire.age-fire.warning();
     const float fade=1-ease((time-.17f)/(Surge::afterglow-.17f));
     if (fade<=0) return;
-    const Vec fromGround=mouth-fire.position;
-    const float lead=fromGround.x*fire.aim.x+fromGround.y*fire.aim.y;
-    const Vec lift=fromGround-fire.aim*lead;
-    const auto at=[&](float x,float y) {
-        // The airborne jet bends into the lane marked on the ground.
-        const float curl=std::sin(x*.029f-time*21)*5*ease(x/145)*fade;
-        return fire.position+fire.aim*(lead+x)+side*(y+curl)+lift*(1-ease(x/182));
-    };
-    // It thins as it dies instead of turning transparent, and its edge boils in steps.
-    const auto plume=[&](float x,int salt) {
-        const float swell=.84f+.16f*std::sin(x*.057f-time*29)+.20f*(random(static_cast<int>(x/18-time*34),salt)-.5f);
-        return (6+fire.radius*.78f*ease(x/130)*swell)*fade;
-    };
-    constexpr float step=18;
-    const auto jet=[&](float k,float over,Color c) {
-        for (float x=0;x<1100;x+=step) {
-            const float a=plume(x,570)*k+over, b=plume(x+step,570)*k+over, u=plume(x,571)*k+over, v=plume(x+step,571)*k+over;
-            cv.polygon({at(x,-a),at(x+step,-b),at(x+step,v),at(x,u)},c);
-        }
-    };
-    jet(1.12f,3,{74,18,26,170});
-    jet(1,0,fireRed);
-    jet(.70f,0,fireGold);
-    jet(.38f,0,cv.reduceFlashes ? fireCore : Color{255,250,214,255});
-    for (int i=0;i<40;i++) {
-        const float x=8+std::fmod(random(i,530)*1100+time*(620+random(i,531)*730),1100.f);
-        const float edge=i%2 ? 1.f : -1.f;
-        const Vec base=at(x,edge*plume(x,570)*.8f);
-        lick(cv,base,(16+26*random(i,551))*fade,5+5*random(i,552),fire.aim.x*(10+16*random(i,553)),.35f+.6f*random(i,554));
-        if (i%3==0) cv.rect(base.x,base.y-28-20*random(i,521),cv.grid()*2,cv.grid(),alpha(fireCore,static_cast<Uint8>(255*fade)));
+    constexpr float reach=1100;
+    const float lead=along(mouth-fire.position,fire.aim), hang=across(mouth-fire.position,fire.aim);
+    // The front is already out when it burns, because the world holds still at that moment.
+    const float front=reach*ease((time+.05f)/.06f);
+    // The jet leaves the jaws in the air and bends into the lane marked on the ground.
+    const auto spine=[&](float x) { return hang*(1-ease(x/182))+std::sin(x*.029f-time*21)*5*ease(x/145)*fade; };
+    const auto body=[&](float x) { return (7+fire.radius*.94f*ease(x/130))*(.45f+.55f*fade); };
+    const std::array<Color,6> hues{cv.reduceFlashes ? fireCore : Color{255,250,214,255},fireCore,fireGold,fireRed,Color{168,34,34,255},Color{74,18,26,170}};
+    constexpr std::array<float,6> burns{.90f,.72f,.44f,.17f,.04f,-.05f};
+    const Vec far=fire.position+fire.aim*(lead+front), room{fire.radius*1.7f,fire.radius*1.7f};
+    const Vec low=Vec{std::min(mouth.x,far.x),std::min(mouth.y,far.y)}-room, high=Vec{std::max(mouth.x,far.x),std::max(mouth.y,far.y)}+room;
+    cv.area(low,high,hues,[&](Vec p,int,int) {
+        const Vec d=p-fire.position;
+        const float x=along(d,fire.aim)-lead;
+        if (x<0 || x>front) return -1;
+        // Flames reach further up than down.
+        const float y=across(d,fire.aim)-spine(x), up=-y*side.y, wide=body(x)*(up>0 ? 1.22f : 1.f), r=std::abs(y)/wide;
+        if (r>1.3f) return -1;
+        // Gusts race down the jet and its edge lags behind its spine, so they tear it into tongues.
+        const float flow=x+std::abs(y)*1.6f-time*900;
+        const float gust=.62f*noise(flow/50,y/12,431)+.38f*noise(flow/20,y/6-time*8,433);
+        const float heat=1.17f-r*r*.86f-(1-gust)*(.26f+.80f*r)-(1-fade)*.55f*(1-gust)-.5f*ease((x-front+70)/70);
+        for (std::size_t i=0;i<burns.size();++i) if (heat>burns[i]) return static_cast<int>(i);
+        return -1;
+    });
+    for (int i=0;i<34;i++) {
+        const float x=8+std::fmod(random(i,530)*reach+time*(620+random(i,531)*730),reach);
+        if (x>front) continue;
+        const Vec base=fire.position+fire.aim*(lead+x)+side*(spine(x)+(random(i,532)-.5f)*body(x)*1.5f);
+        const float rise=14+46*random(i,521)*ease(time/.22f+.35f);
+        cv.rect(base.x,base.y-rise,cv.grid()*(i%3 ? 1.f : 2.f),cv.grid(),alpha(i%2 ? fireCore : fireGold,static_cast<Uint8>(255*fade)));
     }
 }
 
