@@ -248,14 +248,14 @@ float swingStart(const Attack& attack);
 float swingGlide(const Attack& attack, float timer);
 void attackCrest(const Canvas& cv, Vec p, float progress);
 void warningArc(const Canvas& cv, const Fighter& actor);
+void lick(const Canvas& cv, Vec base, float height, float width, float sway, float heat);
 void fireBreath(const Canvas& cv, const Surge& fire, Vec mouth);
-void fireReflection(const Canvas& cv, const Surge& surge);
 void fireLane(const Canvas& cv, const Surge& fire);
 void gazeLane(const Canvas& cv, const Surge& surge);
 void currentLane(const Canvas& cv, const Surge& surge);
 void surgeRing(const Canvas& cv, const Surge& surge);
 void diveRing(const Canvas& cv, const Fighter& drake);
-void spell(const Canvas& cv, const Battle& battle);
+void spell(const Canvas& cv, const Battle& battle, bool airborne);
 void stains(const Canvas& cv, const Battle& battle);
 // Debris on the floor is drawn under the fighters, and what is still flying over them.
 void debris(const Canvas& cv, const Battle& battle, bool gore, bool subdued, bool flying);

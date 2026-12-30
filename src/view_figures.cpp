@@ -628,12 +628,11 @@ void caster(const Canvas& cv, const Fighter& actor, Character character, float s
         cv.diamond(focus+Vec{-side*1.5f,-2}*scale,2.4f*scale,cream);
     } else {
         focus=hand+(at(14,-10)-at(0,0));
-        const float r=(5+charge*6+release*4)*scale;
-        cv.glow(focus,r*3.4f,r*3.8f,alpha(flameAccent,160));
-        const Vec tongue=focus+Vec{std::sin(actor.gait)*r*.65f,-2.6f*r};
-        cv.facet(focus+Vec{-r,0},tongue,focus+Vec{r,0},fireRed,alpha(fireGold,65),fireGold);
-        cv.diamond(focus,r,lit(c.accent));
-        cv.diamond(focus,r*.42f,cream);
+        const float r=(5+charge*5+release*2)*scale;
+        cv.glow(focus,r*2.5f,r*2.7f,alpha(flameAccent,130));
+        const float sway=std::sin(actor.gait*1.7f);
+        lick(cv,focus+Vec{-r*.5f,r*.5f},r*1.9f,r*.55f,-sway*r*.7f,.8f);
+        lick(cv,focus+Vec{0,r*.6f},r*(3+.5f*std::sin(actor.gait*2.9f)),r*.9f,sway*r*.6f,1);
         for (int i=0;i<3;i++) {
             const float a=actor.gait+i*2*pi/3;
             cv.diamond(focus+Vec{std::cos(a),std::sin(a)}*(r+5),1.5f*scale,c.accent);

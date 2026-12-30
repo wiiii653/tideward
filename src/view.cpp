@@ -286,7 +286,6 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     lightningBolt(cv,battle,storm);
     scenery->near(world,theme,pan,battle.time);
     scenery->floor(world,theme,arenaLights(battle,options,pulse),storm*.45f,battle.time);
-    for (const auto& surge : battle.surges) fireReflection(world,surge);
     if (options.gore) stains(world,battle);
     debris(world,battle,options.gore,bossPressure,false);
     constexpr std::array<Color,4> powerColors{{{238,120,128,255},{138,226,194,255},{255,177,73,255},{184,189,249,255}}};
@@ -359,7 +358,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
         if (!airborne(body.action)) continue;
         diveRing(world,body);
     }
-    spell(world,battle);
+    spell(world,battle,false);
     if (!collecting) drawPickups();
     struct Layer { Fighter body; int style; bool health; };
     std::vector<Layer> layers;
@@ -401,6 +400,7 @@ void View::field(const Battle& battle, const Options& options, int lesson, bool 
     debris(world,battle,options.gore,bossPressure,true);
     hits(world,battle,hero,cue.connected);
     finisherImpact(world,hero,cue,struck.data(),struckCount,playerStyle(battle.character),struckStyles.data(),options.gore);
+    spell(world,battle,true);
     if (battle.petrified>0) {
         world.disk(hero.position+Vec{0,-28},30,36,alpha({195,202,162,255},128));
         center(world,hero.position.x,hero.position.y-82,"PETRIFIED",1,cream);
