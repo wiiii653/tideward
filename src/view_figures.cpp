@@ -1453,7 +1453,8 @@ static FigureIndicators present(const Canvas& cv, const Fighter& actor, int styl
     const bool staged=actor.health<=0 && actor.execution;
     const float standing=actor.health>0 ? 1.f : 1-ease(actor.fall/.6f)*.55f;
     const Relief relief(cv,posed.position,[&](const Canvas& cut) { if (!staged) draw(cut,posed); });
-    if (!staged) relief.shadow(standing);
+    // High up it only casts a faint one, which leaves the landing ring bright.
+    if (!staged) relief.shadow(standing*(airborne(actor.action) ? .3f : 1.f));
     relief.halo(ring(cv,actor,style));
     const float height=(style==drakeStyle ? 1.5f : figureScale(style))*size;
     const float side=std::clamp((mood.source.x-posed.position.x)/260,-1.f,1.f);

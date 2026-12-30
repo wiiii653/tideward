@@ -445,7 +445,8 @@ void diveRing(const Canvas& cv, const Fighter& drake) {
     const bool locked=drake.action==Action::Dive;
     const float r=DrakeDive::radius, line=std::max(cv.accessible ? 3.f : 2.f,cv.grid());
     const float charge=locked ? ease(drake.timer/DrakeDive::warning) : 0;
-    const Color hue=threatColor(cv.accessible);
+    // The ring follows in red and turns gold once the Drake has committed to a spot.
+    const Color hue=locked ? hazardColor(TerrainHazard::Cinders,cv.accessible) : threatColor(cv.accessible);
     const Vec center=drake.position, room{r+6,r+6};
     const float sweep=locked ? r*(.12f+.88f*charge) : 0;
     cv.area(center-room,center+room,zoneColors(hue,locked ? charge : .2f,false,cv.accessible),[&](Vec p,int x,int y) {
