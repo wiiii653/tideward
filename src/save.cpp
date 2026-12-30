@@ -1,6 +1,7 @@
 #include "game.hpp"
 #include "options.hpp"
 
+#include <algorithm>
 #include <charconv>
 #include <chrono>
 #include <fstream>
@@ -116,14 +117,18 @@ bool load(const std::filesystem::path& path, Options& options) {
     std::string magic;
     Options entry;
     int fullscreen, shake, gore;
+    constexpr std::array versions{"TIDEWARD-OPTIONS-1","TIDEWARD-OPTIONS-2","TIDEWARD-OPTIONS-3",
+        "TIDEWARD-OPTIONS-4","TIDEWARD-OPTIONS-5","TIDEWARD-OPTIONS-6"};
     if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
-        || (magic!="TIDEWARD-OPTIONS-1" && magic!="TIDEWARD-OPTIONS-2" && magic!="TIDEWARD-OPTIONS-3" && magic!="TIDEWARD-OPTIONS-4" && magic!="TIDEWARD-OPTIONS-5")
         || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
         || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
+    const auto format=std::find(versions.begin(),versions.end(),magic);
+    if (format==versions.end()) return false;
+    const auto version=format-versions.begin()+1;
     entry.fullscreen = fullscreen != 0;
     entry.shake = shake != 0;
     entry.gore = gore != 0;
-    if (magic!="TIDEWARD-OPTIONS-1") {
+    if (version>=2) {
         int difficulty, integerScale, vsync, accessibleColors;
         if (!(file >> difficulty >> integerScale >> vsync >> accessibleColors)
             || difficulty<0 || difficulty>=static_cast<int>(difficultyNames.size())
@@ -134,18 +139,23 @@ bool load(const std::filesystem::path& path, Options& options) {
         entry.vsync=vsync!=0;
         entry.accessibleColors=accessibleColors!=0;
     }
-    if (magic=="TIDEWARD-OPTIONS-4" || magic=="TIDEWARD-OPTIONS-5") {
+    if (version>=4) {
         int reduceFlashes;
         if (!(file >> reduceFlashes >> entry.warnings) || reduceFlashes<0 || reduceFlashes>1
             || entry.warnings<0 || entry.warnings>10) return false;
         entry.reduceFlashes=reduceFlashes!=0;
     }
-    if (magic=="TIDEWARD-OPTIONS-5") {
+    if (version>=5) {
         int pixelArt;
         if (!(file >> pixelArt) || pixelArt<0 || pixelArt>1) return false;
         entry.pixelArt=pixelArt!=0;
     }
-    if (magic=="TIDEWARD-OPTIONS-3" || magic=="TIDEWARD-OPTIONS-4" || magic=="TIDEWARD-OPTIONS-5") {
+    if (version>=6) {
+        int characterPixels;
+        if (!(file >> characterPixels) || characterPixels<0 || characterPixels>=static_cast<int>(characterPixelNames.size())) return false;
+        entry.characterPixels=static_cast<CharacterPixels>(characterPixels);
+    }
+    if (version>=3) {
         for (auto& key : entry.keys) if (!(file >> key) || key<0 || key>=512) return false;
         for (auto& button : entry.buttons) if (!(file >> button) || button<0 || button>32) return false;
     }
@@ -155,10 +165,11 @@ bool load(const std::filesystem::path& path, Options& options) {
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-5\n" << options.music << ' ' << options.effects << ' '
+    contents << "TIDEWARD-OPTIONS-6\n" << options.music << ' ' << options.effects << ' '
              << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
              << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
-             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' ' << options.pixelArt;
+             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' '
+             << options.pixelArt << ' ' << static_cast<int>(options.characterPixels);
     for (const int key : options.keys) contents << ' ' << key;
     for (const int button : options.buttons) contents << ' ' << button;
     contents << '\n';

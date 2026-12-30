@@ -201,7 +201,8 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     }
     Options preferences;
     if (!load(settings,preferences) || preferences.difficulty!=Difficulty::Standard || !preferences.vsync
-        || preferences.integerScale || preferences.accessibleColors || preferences.reduceFlashes || !preferences.pixelArt) return false;
+        || preferences.integerScale || preferences.accessibleColors || preferences.reduceFlashes || !preferences.pixelArt
+        || preferences.characterPixels!=CharacterPixels::MatchArena) return false;
     preferences.difficulty=Difficulty::Hard;
     preferences.vsync=false;
     preferences.integerScale=true;
@@ -209,20 +210,23 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     preferences.reduceFlashes=true;
     preferences.warnings=4;
     preferences.pixelArt=false;
+    preferences.characterPixels=CharacterPixels::Four;
     Options reloaded;
     if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
         || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors || !reloaded.reduceFlashes || reloaded.warnings!=4
-        || reloaded.pixelArt) return false;
-    {
-        // Version 4 preferences predate Pixel Art and turn it on.
+        || reloaded.pixelArt || reloaded.characterPixels!=CharacterPixels::Four) return false;
+    for (const int version : {4,5}) {
         std::ofstream previous(settings);
-        previous << "TIDEWARD-OPTIONS-4\n6 7 0 1 1 1 0 1 0 1 5";
+        previous << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0 1 5";
+        if (version==5) previous << " 0";
         for (std::size_t i=0;i<bindingCount;++i) previous << ' ' << 4+i;
         for (std::size_t i=0;i<padBindingCount;++i) previous << ' ' << i;
         previous << '\n';
+        previous.close();
+        if (!load(settings,reloaded) || reloaded.pixelArt!=(version==4) || !reloaded.reduceFlashes || reloaded.warnings!=5
+            || reloaded.characterPixels!=CharacterPixels::MatchArena || reloaded.keys.front()!=4 || reloaded.buttons.back()!=4)
+            return false;
     }
-    Options previous;
-    if (!load(settings,previous) || !previous.pixelArt || !previous.reduceFlashes || previous.warnings!=5) return false;
 
     constexpr float step=1.f/120;
     for (const auto difficulty : {Difficulty::Story,Difficulty::Standard,Difficulty::Hard}) {
