@@ -10,6 +10,9 @@ constexpr auto padBindingCount=static_cast<std::size_t>(Binding::Up);
 constexpr std::array bindingNames{"LIGHT ATTACK","HEAVY ATTACK","GUARD","DODGE","FLARE",
                                    "MOVE UP","MOVE DOWN","MOVE LEFT","MOVE RIGHT"};
 
+enum class CharacterPixels { MatchArena, Off, Two, Four };
+constexpr std::array characterPixelNames{"MATCH ARENA","OFF","2 PX","4 PX"};
+
 enum class HudText { Normal, Large };
 
 struct Options {
@@ -25,6 +28,7 @@ struct Options {
     bool accessibleColors = false;
     bool reduceFlashes = false;
     bool pixelArt = true;
+    CharacterPixels characterPixels = CharacterPixels::MatchArena;
     HudText hudText = HudText::Normal;
     bool crt = false;
     std::array<int,bindingCount> keys{};

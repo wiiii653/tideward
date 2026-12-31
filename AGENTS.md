@@ -7,6 +7,8 @@ Tideward is a single-player C++17 and SDL2 action game for Linux, Windows, and m
 - `src/game.hpp` declares the simulation. Combat is in `src/game.cpp`, routes and expedition progression in `src/routes.cpp`, and persistence in `src/save.cpp`. Keep simulation independent of SDL and frame rate.
 - `src/main.cpp` runs the fixed 120 Hz SDL loop. `src/screens.cpp` handles screen transitions and mouse hit areas, and `src/input.cpp` maps keyboard and controller input. Use the same actions for equivalent controls and exercise navigation through `Game`.
 - `src/view.cpp` composes arenas on a 960 × 540 logical canvas. The scenery, figures, effects, and menus live in separate `view_*.cpp` files. Share hit areas through `src/view_layout.hpp` and common colors through `src/view_palette.hpp`.
+- `src/view_backdrop.cpp` paints each place once, in layers, and `src/view_scene.cpp` lights and scrolls them. `src/view_map.cpp` paints the region maps. Both are slow enough to notice, so prepare a layer at a time before it is needed.
+- Draw shapes through `Canvas`, which puts them on whole art pixels. SDL clips its own lines against the unscaled viewport and drops most of them on the pixel-art stage.
 - `src/sound.cpp` synthesizes music and effects. `src/options.hpp` defines preferences, which are saved separately from the expedition.
 
 ## Build and verify
@@ -17,7 +19,7 @@ cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Use CMake 3.20 or newer and SDL2 2.0.18 or newer. The `expedition` test checks rules and checkpoint loading. The `renderer` test uses SDL's dummy drivers and exercises menus, training, a full campaign, and replays. For visual changes, capture and inspect the relevant frames on Linux.
+Use CMake 3.20 or newer and SDL2 2.0.18 or newer. The `expedition` test checks rules and checkpoint loading. The `renderer` test uses SDL's dummy drivers and exercises menus, training, every strike on every input device, a full campaign, and replays. For visual changes, capture and inspect the relevant frames on Linux.
 
 ```sh
 mkdir -p /tmp/tideward-captures

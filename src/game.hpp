@@ -64,23 +64,67 @@ constexpr std::array playableCharacters{Character::Knight, Character::WarPrinces
 constexpr bool castsSpells(Character character) {
     return character==Character::Wizard || character==Character::Sorceress;
 }
-enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe, Takeoff, Dive, Landed };
+enum class Action { Idle, Light, Heavy, Dodge, Stagger, Windup, Strike, Recover, Crosscut, Finisher, Lunge, Breathe, Takeoff, Dive, Landed,
+                    Thrust, Rise, Sweep, Parting, Upheaval, Hammerfall, Whirl };
 enum class Event {
     Swing, Dodge, Hit, Hurt, Parry, Block, Warning, Flare, Win, Loss, Select,
     HeavyHit, Finish, BodyFall, Riposte, Chain, Pickup, Frost, Lightning, Flame, FireRing,
-    PrincessSwing, FloodWarning, CinderWarning, CurrentWarning, GazeWarning, WardenWarning,
+    PrincessSwing, Jab, Uplift, Scythe, Quake, FloodWarning, CinderWarning, CurrentWarning, GazeWarning, WardenWarning,
     DrakeBreath, DrakeDive, DrakeLanding, DrakeFire, BossPhase, Count
 };
-enum class Death { Fall, Cleave, Burn };
+enum class Death { Fall, Cleave, Burn, Freeze };
 enum class Debris { Blood, Gore, Head, Spark, Brine, Shell, Dust };
+
+// How a body takes a blow: thrown back, jolted, lifted off its feet, tripped, or driven into the floor.
+enum class Blow { Reel, Jolt, Launch, Trip, Slam };
 
 struct Attack {
     float impact, activeEnd, recovery, follow, cost, reach, damage, upgrade, cone, advance;
     bool heavy;
     float laneWidth = 0;
+    // A blast goes off around one spot, no further ahead than the reach, instead of sweeping out from the hero.
+    float blast = 0;
+    float knockback = 14, stagger = .40f;
+    Blow blow = Blow::Reel;
 };
 
 const Attack* attackProfile(Action action, Character character = Character::Knight);
+
+// The direction held with an attack button, as the hero sees it. Forward is toward a foe and Back is away
+// from one. Up and Down are the way they look on screen.
+enum class Toward { Neutral, Forward, Up, Down, Back };
+constexpr std::array directions{Toward::Neutral, Toward::Forward, Toward::Up, Toward::Down, Toward::Back};
+
+// Every direction has a strike of its own on both buttons.
+constexpr Action strikeFor(Toward way, bool heavy) {
+    switch (way) {
+    case Toward::Forward: return heavy ? Action::Lunge : Action::Thrust;
+    case Toward::Up: return heavy ? Action::Upheaval : Action::Rise;
+    case Toward::Down: return heavy ? Action::Hammerfall : Action::Sweep;
+    case Toward::Back: return heavy ? Action::Whirl : Action::Parting;
+    case Toward::Neutral: break;
+    }
+    return heavy ? Action::Heavy : Action::Light;
+}
+
+// The direction that calls for a strike, or none if it needs none.
+constexpr Toward directionOf(Action action) {
+    switch (action) {
+    case Action::Thrust: case Action::Lunge: return Toward::Forward;
+    case Action::Rise: case Action::Upheaval: return Toward::Up;
+    case Action::Sweep: case Action::Hammerfall: return Toward::Down;
+    case Action::Parting: case Action::Whirl: return Toward::Back;
+    default: return Toward::Neutral;
+    }
+}
+
+// A light strike that lands can be followed up. The second blow of a chain is a Crosscut.
+constexpr bool opensChain(Action action) {
+    return action==Action::Light || action==Action::Thrust || action==Action::Rise || action==Action::Sweep
+        || action==Action::Parting;
+}
+
+const char* strikeName(Action action, Character character);
 
 struct Site {
     const char* name;
@@ -202,8 +246,12 @@ struct Input {
 };
 
 struct Fighter {
-    static constexpr float impactFlashDuration = .045f;
+    static constexpr float impactFlashDuration = .045f, burstDuration = .19f;
+    // The part of a stagger that a launched body spends in the air.
+    static constexpr float airtime = .58f;
     Vec position, facing{1, 0}, aim{1, 0}, recoil;
+    // How far the drawn body still trails its position after being knocked aside. It is cosmetic.
+    Vec slide;
     float health = 100, maxHealth = 100;
     Action action = Action::Idle, previousAction = Action::Idle;
     float timer = 0, guard = 0, flash = 0, cooldown = 0;
@@ -211,6 +259,10 @@ struct Fighter {
     float warningReach = 72, warningCone = .38f;
     float shieldRaise = 0, shieldImpact = 0;
     float impactFlash = 0;
+    float burst = 0;
+    // The last blow taken and how long it leaves an enemy reeling.
+    Blow blow = Blow::Reel;
+    float stun = .40f;
     int wounds = 0;
     bool stainedBlade = false;
     bool charged = false;
@@ -315,6 +367,8 @@ struct Battle {
     Power lastPower = Power::Vitality;
     int medusaPhase = 1;
     int chainHits = 0, bestChain = 0;
+    // The directions whose strikes have connected so far, for the lesson that asks for all of them.
+    std::array<bool, directions.size()> landed{};
     int parries = 0, executions = 0;
     std::optional<DamageSource> lastDamage;
     bool rising = false, won = false, lost = false, guarding = false;
@@ -328,10 +382,25 @@ struct Battle {
     bool collecting() const { return fieldCleared && collectiblesRemaining()>0; }
     bool fightingSite() const { return wave>=firstSiteWave; }
     bool hasBoon(Boon boon) const { return (boonMask & boonBit(boon))!=0; }
+    bool hasBoons() const { return boonMask!=0; }
     float riposteDuration() const { return hasBoon(Boon::Riptide) ? 3.25f : 2.5f; }
-    bool canLink() const {
-        return followTime>0 && (lastHit==Action::Light || lastHit==Action::Crosscut);
-    }
+    bool canLink() const { return followTime>0 && (opensChain(lastHit) || lastHit==Action::Crosscut); }
+    // The strike an attack button would start now, with the direction that is being held.
+    Action next(bool heavy) const { return plan(heavy,heading(),canLink(),lastHit).action; }
+    bool affords(Action strike) const { return stamina>=price(strike); }
+    // The direction being held as one of four, or nothing.
+    Vec heading() const;
+    // Which side is forward: 1 for right and -1 for left. It is where the nearest foe stands.
+    float front() const;
+    // Where a blast is about to go off.
+    Vec mark;
+    // Where a blow from above last broke the floor, and how long ago. It is cosmetic.
+    struct Rift { Vec position; float radius = 0, age = 9; } rift;
+    // Where the step into a swing carries the hero, or an enemy that is winding up.
+    Vec strikePoint(const Attack& attack) const;
+    Vec strikePoint(const Enemy& enemy) const;
+    // The world holds still for a moment when a blow lands.
+    float frozen() const { return hitStop; }
 
 private:
     Difficulty difficulty;
@@ -345,6 +414,27 @@ private:
     Command queued = Command::None;
     Vec queuedMove;
     float commandTime = 0, flareTime = 0;
+    // One axis of the stick or the keys: which way it is pushed and for how long, or how the last push ended.
+    struct Push {
+        int way = 0, last = 0;
+        float held = 0, spell = 0, loose = 1;
+        void follow(int now, float dt);
+    };
+    Push across, along;
+    Vec steer;
+    Vec queuedWay, givenWay;
+    float sincePress = 1;
+    struct Plan { Action action; Vec aim; int target; bool chained; };
+    Plan plan(bool heavy, Vec way, bool linked, Action last) const;
+    float price(Action strike) const;
+    bool begin(const Plan& next);
+    void aimBlast(const Attack& attack);
+    void springBack(const Attack& attack, float dt);
+    // While a swing is this fresh, a direction that arrives late can still turn it into another.
+    bool turning = false, startedHeavy = false, startedLinked = false;
+    Action startedAfter = Action::Idle;
+    float spent = 0;
+    int linkedHits = 0, quarry = -1;
     Action lastHit = Action::Idle;
     int swingHits = 1;
     std::uint64_t swingTargets = 0;

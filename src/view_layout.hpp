@@ -5,6 +5,8 @@ namespace tideward::layout {
 inline constexpr struct {
     int tabWidth;
     int tabX;
+    int tabY;
+    int tabHeight;
     int buttonX;
     int buttonWidth;
     int crossY;
@@ -14,7 +16,10 @@ inline constexpr struct {
     int gearHeight;
     int fortifyHeight;
     int techniqueY;
-} chart{133, 25, 730, 210, 442, 360, 384, 408, 21, 29, 515};
+    int hintX;
+    int hintY;
+    int hintWidth;
+} chart{133, 25, 82, 28, 730, 210, 442, 360, 384, 408, 21, 29, 507, 300, 479, 180};
 
 inline constexpr struct {
     int menuY;
@@ -29,7 +34,7 @@ inline constexpr struct {
     int pitch;
     int backY;
     int backWidth;
-} characters{44, 114, 206, 298, 222, 480, 112};
+} characters{44, 112, 206, 350, 222, 480, 112};
 
 inline constexpr struct {
     int x;
@@ -60,7 +65,7 @@ inline constexpr struct {
     int rowY;
     int rowPitch;
     int rowHeight;
-} settings{143, 21, 20}, bindings{143, 24, 22};
+} settings{130, 21, 20}, bindings{143, 24, 22};
 
 inline constexpr struct {
     int x;
@@ -68,6 +73,7 @@ inline constexpr struct {
     int width;
     int height;
     int retryX;
-} saveStatus{512, 472, 424, 20, 755};
+    int pausedY; // Boons take the usual place on the pause screen.
+} saveStatus{512, 479, 424, 20, 755, 120};
 
 } // namespace tideward::layout

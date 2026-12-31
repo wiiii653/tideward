@@ -12,13 +12,24 @@ add_executable(tideward WIN32
     src/routes.cpp
     src/save.cpp
     src/game_checks.cpp
+    src/strike_checks.cpp
     src/view.cpp
+    src/view_canvas.cpp
+    src/view_backdrop.cpp
+    src/view_scene.cpp
     src/view_scenery.cpp
+    src/view_spells.cpp
+    src/view_strikes.cpp
     src/view_figures.cpp
     src/view_execution.cpp
     src/view_finisher.cpp
     src/view_fx.cpp
+    src/view_hud.cpp
+    src/view_map.cpp
+    src/view_landmarks.cpp
+    src/view_chart.cpp
     src/view_ui.cpp
+    src/view_title.cpp
     src/sound.cpp
 )
 target_compile_features(tideward PRIVATE cxx_std_17)

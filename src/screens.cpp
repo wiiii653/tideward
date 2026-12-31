@@ -144,6 +144,11 @@ void Game::changeSetting(Setting setting, int amount) {
     case Setting::PixelArt:
         options.pixelArt=amount>0;
         break;
+    case Setting::CharacterPixels: {
+        const int count=static_cast<int>(characterPixelNames.size());
+        options.characterPixels=static_cast<CharacterPixels>((static_cast<int>(options.characterPixels)+amount+count)%count);
+        break;
+    }
     case Setting::HudTextSize:
         options.hudText=amount>0 ? HudText::Large : HudText::Normal;
         break;
@@ -169,7 +174,10 @@ void Game::practice(int step, Character character) {
     replay=false;
     Expedition supplies;
     supplies.character=character;
+    // Whoever has to start over keeps the directions already shown.
+    const auto shown=battle && step>3 ? battle->landed : decltype(Battle::landed){};
     battle=std::make_unique<Battle>(1,supplies,options.difficulty);
+    battle->landed=shown;
     battle->flares=0;
     if (step>=3) {
         auto& sentry=battle->enemies.front().body;
@@ -542,7 +550,8 @@ void Game::click(Vec p) {
     const auto hit=[&](float x,float y,float w,float h) {
         return p.x>=x && p.x<=x+w && p.y>=y && p.y<=y+h;
     };
-    if (canRetry(saveIssue) && hit(layout::saveStatus.retryX,layout::saveStatus.y,layout::saveStatus.x+layout::saveStatus.width-layout::saveStatus.retryX,layout::saveStatus.height)) {
+    const float saveStatus=screen==Screen::Paused ? layout::saveStatus.pausedY : layout::saveStatus.y;
+    if (canRetry(saveIssue) && hit(layout::saveStatus.retryX,saveStatus,layout::saveStatus.x+layout::saveStatus.width-layout::saveStatus.retryX,layout::saveStatus.height)) {
         key(Key::RetrySave);
     } else if (screen==Screen::Field) {
         key(Key::Light);
@@ -580,7 +589,7 @@ void Game::click(Vec p) {
         }
     } else if (screen==Screen::Chart) {
         for (int i=0;i<regionCount;i++) {
-            if (hit(layout::chart.tabX+i*layout::chart.tabWidth,93,layout::chart.tabWidth-6,29)) {
+            if (hit(layout::chart.tabX+i*layout::chart.tabWidth,layout::chart.tabY,layout::chart.tabWidth-6,layout::chart.tabHeight)) {
                 selectRegion(i);
                 sound.play(Event::Select);
                 return;
@@ -601,7 +610,7 @@ void Game::click(Vec p) {
         else if (hit(layout::chart.buttonX,layout::chart.bladeY,layout::chart.buttonWidth,layout::chart.gearHeight)) key(Key::Blade);
         else if (hit(layout::chart.buttonX,layout::chart.coatY,layout::chart.buttonWidth,layout::chart.gearHeight)) key(Key::Coat);
         else if (hit(layout::chart.buttonX,layout::chart.fortifyY,layout::chart.buttonWidth,layout::chart.fortifyHeight)) key(Key::Fortify);
-        else if (hit(376,486,180,22)) {
+        else if (hit(layout::chart.hintX,layout::chart.hintY,layout::chart.hintWidth,18)) {
             if (expedition.warpstoneDelivered && selected>0 && selected<nodeCount && expedition.done(selected)) key(Key::Challenge);
             else if (expedition.salvage>=2 && expedition.health<expedition.maxHealth()) key(Key::Heal);
         }
@@ -681,8 +690,14 @@ void Game::update(Input input) {
     if (lesson>=0) {
         if (lesson==2 && battle->riposte==0 && !battle->player.charged) lesson=1;
         if (lesson==3 && battle->bestChain>=3) lesson=4;
+        if (lesson==4) {
+            // The sentry stands up to anything until it has met every direction.
+            auto& sentry=battle->enemies.front().body;
+            if (std::all_of(battle->landed.begin()+1,battle->landed.end(),[](bool done) { return done; })) lesson=5;
+            else if (sentry.health>0) sentry.health=sentry.maxHealth;
+        }
         if (battle->aftermath>=.80f) {
-            if (battle->won && lesson==4) setScreen(Screen::Victory);
+            if (battle->won && lesson==5) setScreen(Screen::Victory);
             else practice(lesson==2 ? 1 : lesson,battle->character);
         }
         return;

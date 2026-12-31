@@ -1,5 +1,28 @@
 # Changelog
 
+## Unreleased
+
+- Hold a direction with light or heavy for a different strike: toward the enemy, up, down, or away from it. Every hero has ten, each with its own reach, damage, wind-up, recovery, and motion. It works with keys, mouse, stick, and D-pad, and a direction pressed a moment after the button still counts.
+- Blows differ in what they do. A thrust snaps an enemy back, a rising strike throws small ones into the air, a low sweep goes under shells and trips them, and a blow from above floors them and breaks the ground. Thrusts, rising cuts, sweeps, and blows from above each have a sound of their own.
+- Strikes that go up, down, or away can take the place of a link in a chain.
+- The arena shows every strike during the first crossings, and after that what each button would do right now. The pause screen compares the strikes by power, reach, and speed, and Controls lists them.
+- Training has a lesson on striking in every direction.
+- Repainted every arena as layered pixel art, with its own sky, landmark, floor, light source, and foreground: a moonlit quay, a dead orchard, a drowned abbey, and the floodgate on the Coast, a kiln road and a forge hall in the Ashen Reach, sunken steps and a crystal court in the Deep, and a marble arcade and Medusa's temple in the Ivory Expanse. Layers drift apart as you move.
+- Lamps, spells, fire, and warnings light the floor. Fighters throw shadows, catch the light of the scene on their edges, and have a pale rim that sets them apart from the ground.
+- Attack arcs, landing rings, hazards, and beams are now solid zones with a bright edge. Arcs and rings fill outward, beams close in from both sides, and the blow lands when they are full.
+- Attacks leave a colored sweep and a burst where they connect, and struck bodies are thrown back. Dodges tuck into a roll, falls have weight, and footsteps match the ground covered.
+- When a hero falls, the blow follows through, hazards play out, and the weather keeps moving. The scene used to freeze until the defeat screen opened.
+- Rebuilt fire, frost, and lightning, and redrew the Wizard, the Sorceress, and Medusa with readable faces, hair, and layered clothes.
+- The arena fills the whole screen. A portrait, gauges, and boss bar sit on top of it, and a title card names each place on arrival.
+- The chart is a painted map of each region with a landmark for every site, marks for relics, court keys, and guardians, and a view of the selected place.
+- The title, character cards, chapters, results, options, and ending are set inside the world of the game. Each character card goes through that hero's strikes.
+- Every Tide Boon has an icon, shown when you choose one, on the chart, and on the pause screen.
+- Large HUD text also enlarges the strike prompts.
+- Fixed diagonal lines and rings that were missing from most of the screen while Pixel Art was on, including the edges of hazards and the Drake's landing ring.
+- Art pixels keep one size at any window size. The default window used to mix 2 and 3 pixel steps and lose strokes of small text.
+- Added Character Pixels to Options, which sets how finely heroes and enemies are drawn in battle: Match Arena (the default), Off for full detail, 2 px, or 4 px. It works with Pixel Art on or off and never coarsens health bars, attack warnings, or text.
+- Options now use the `TIDEWARD-OPTIONS-7` format. Earlier option files still load, with Character Pixels set to Match Arena.
+
 ## 1.20.0
 
 - Story, Standard, and Hard now change enemy vitality, wind-up and recovery times, and how many enemies can attack at once. Enemy tempo increases across regions, and Medusa was retuned using replays that react to hazard warnings.

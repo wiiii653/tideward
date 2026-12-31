@@ -77,6 +77,7 @@ void keyboard(Game& game, SDL_Keycode key, SDL_Scancode scan=SDL_SCANCODE_UNKNOW
 void controller(Game& game, Uint8 button);
 Input pollInput(const Options& options, SDL_GameController* pad);
 bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesystem::path& captures);
+bool smokeStrikes(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesystem::path& captures);
 bool capturePromo(SDL_Renderer* renderer, View& view, const std::filesystem::path& captures);
 bool runSelfTest();
 

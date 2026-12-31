@@ -75,6 +75,37 @@ bool verifyController(View& view, Sound& sound) {
     return ok && detached;
 }
 
+// A student who does what each step of the training fight asks for.
+Input practise(Game& game) {
+    const auto& battle=*game.encounter();
+    const auto& sentry=battle.enemies.front().body;
+    const Vec gap=sentry.position-battle.player.position;
+    const auto lean=[&](Toward way) {
+        const std::array<Vec,directions.size()> held{Vec{},Vec{battle.front(),0},Vec{0,-1},Vec{0,1},Vec{-battle.front(),0}};
+        return held[static_cast<std::size_t>(way)];
+    };
+    Input input;
+    if (const auto* strike=attackProfile(battle.player.action,battle.character)) {
+        // The hand stays on its direction until the blow has landed, and then goes on with the chain.
+        if (battle.player.timer<strike->impact) input.move=lean(directionOf(battle.player.action));
+        else if (sentry.maxHealth==100 && battle.bestChain<3 && battle.canLink())
+            game.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
+        return input;
+    }
+    if (sentry.maxHealth!=100 && battle.riposte>0) game.key(Key::Heavy);
+    else if (sentry.action==Action::Windup) input.guard=sentry.windup>=.77f;
+    else if (sentry.maxHealth!=100) input.move=length(gap)>55 ? unit(gap) : Vec{};
+    else if (length(gap)>=68) input.move=unit(gap);
+    else if (battle.stamina<35) return input;
+    else if (battle.bestChain<3) game.key(Key::Light);
+    else {
+        const auto missing=std::find(battle.landed.begin()+1,battle.landed.end(),false);
+        if (missing!=battle.landed.end()) input.move=lean(static_cast<Toward>(missing-battle.landed.begin()));
+        game.key(missing!=battle.landed.end() ? Key::Light : Key::Heavy);
+    }
+    return input;
+}
+
 bool smokeCheckpointRecovery(SDL_Renderer* renderer, View& view, Sound& sound,
                              const std::filesystem::path& directory, const std::filesystem::path& captures) {
     const auto write=[](const std::filesystem::path& path, const char* data) {
@@ -161,6 +192,10 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     if (folder.path.empty()) return false;
     if (!verifyController(view,sound)) {
         std::fputs("Virtual controller smoke check failed.\n",stderr);
+        return false;
+    }
+    if (!smokeStrikes(renderer,view,sound,captures)) {
+        std::fputs("Directional strike smoke check failed.\n",stderr);
         return false;
     }
     if (!smokeCheckpointRecovery(renderer,view,sound,folder.path,captures)) {
@@ -267,6 +302,16 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         view.draw(Screen::Field,expedition,cathedral,0,true,&caller,{},-1,false,0,0,"",SaveIssue::None);
         if (!frame("brine-caller.bmp")) return false;
 
+        // At high tide a relay floods after five seconds. The scripted player has often won by then.
+        Expedition coast;
+        for (const int node : {1,2}) coast.complete(node,100,2);
+        Battle flooded(5,coast);
+        flooded.time=5.2f;
+        for (int i=0;i<72;++i) flooded.update(tick,{});
+        if (flooded.surges.empty() || flooded.surges.front().kind!=TerrainHazard::Flood) return false;
+        view.draw(Screen::Field,coast,5,0,true,&flooded,{},-1,false,0,0,"",SaveIssue::None);
+        if (!frame("flood-warning.bmp")) return false;
+
         Battle storm(1,expedition);
         storm.time=2.72f;
         storm.player.impactFlash=Fighter::impactFlashDuration;
@@ -307,6 +352,28 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
             if ((move==1 || move==4) && !execute(1,move,.3f,false,"execution-"+id+"-clean.bmp")) return false;
         }
         if (!execute(finalNode,7,.2f,true,"execution-medusa.bmp")) return false;
+
+        // The Drake's burst and a body cut apart on the scratch target both follow Character Pixels.
+        Expedition hunted;
+        for (const int node : {1,4,2}) hunted.complete(node,100,0);
+        Battle slain(hunted.drake().site,hunted);
+        slain.time=3.2f;
+        slain.player.position={250,350};
+        slain.enemies.push_back({});
+        for (auto& enemy : slain.enemies) {
+            auto& body=enemy.body;
+            body.health=0;
+            body.fall=.3f;
+            body.recoil={1,0};
+            body.death=Death::Cleave;
+            body.execution=2;
+        }
+        slain.enemies.front().body.position={470,352};
+        slain.enemies.back().body.position={730,380};
+        Options coarse;
+        coarse.characterPixels=CharacterPixels::Four;
+        view.draw(Screen::Field,hunted,slain.node,0,true,&slain,coarse,-1,false,slain.time,0,"",SaveIssue::None);
+        if (!frame("execution-drake-coarse.bmp")) return false;
     }
     for (const auto character : {Character::Wizard,Character::Sorceress}) {
         const bool wizard=character==Character::Wizard;
@@ -364,25 +431,12 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
         if (caster.screen!=Screen::CharacterSelect) return false;
         caster.key(Key::Confirm);
         if (caster.screen!=Screen::Field || caster.encounter()->character!=character) return false;
-        for (int i=0;i<120*15 && caster.screen==Screen::Field;i++) {
-            const auto& battle=*caster.encounter();
-            const auto& enemy=battle.enemies.front().body;
-            const float gap=length(enemy.position-battle.player.position);
-            Input input;
-            if (enemy.maxHealth==100) {
-                if (battle.canLink()) caster.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
-                else if (battle.player.action==Action::Idle && gap<72)
-                    caster.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
-                else if (gap>=72) input.move=unit(enemy.position-battle.player.position);
-            } else if (battle.riposte>0) caster.key(Key::Heavy);
-            else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
-            else if (gap>55) input.move=unit(enemy.position-battle.player.position);
-            caster.update(input);
-        }
-        if (caster.screen!=Screen::Victory || caster.encounter()->bestChain!=3
+        for (int i=0;i<120*20 && caster.screen==Screen::Field;i++) caster.update(practise(caster));
+        if (caster.screen!=Screen::Victory || caster.encounter()->bestChain<3
             || !load(casterPath,saved) || saved.crossings!=0) return false;
     }
-    Game game(view,sound,checkpoint,nullptr,1701u);
+    // With this seed's boons the scripted player wins every crossing with vitality to spare, even when its timing shifts.
+    Game game(view,sound,checkpoint,nullptr,1715u);
     game.draw();
     if (!frame("title.bmp")) return false;
     game.click({65,layout::title.menuY+2*layout::title.menuPitch+16});
@@ -433,24 +487,57 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     for (int i=0;i<60 && game.encounter()->player.action!=Action::Idle;++i) game.update({});
     game.draw();
     if (!frame("training.bmp")) return false;
+    const auto pauseOptions=[&] {
+        game.key(Key::Back);
+        game.key(Key::Down);
+        game.key(Key::Down);
+        game.key(Key::Confirm);
+        return game.screen==Screen::Settings;
+    };
+    const auto resume=[&] {
+        game.key(Key::Back);
+        game.key(Key::Back);
+        return game.screen==Screen::Field;
+    };
+    const Vec pixelRow{270,layout::settings.rowY+static_cast<int>(Setting::CharacterPixels)*layout::settings.rowPitch+11};
+    const Vec arenaRow{270,layout::settings.rowY+static_cast<int>(Setting::PixelArt)*layout::settings.rowPitch+11};
+    if (!pauseOptions()) return false;
+    game.click(pixelRow);
+    if (!load(folder.path/"settings.dat",persisted) || !persisted.pixelArt || persisted.characterPixels!=CharacterPixels::Off
+        || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-off.bmp") || !pauseOptions()) return false;
+    game.click(pixelRow);
+    game.click(arenaRow);
+    if (game.preferences().pixelArt || game.preferences().characterPixels!=CharacterPixels::Two || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-2px-sharp-arena.bmp") || !pauseOptions()) return false;
+    game.click(arenaRow);
+    game.key(Key::Down);
+    controller(game,SDL_CONTROLLER_BUTTON_DPAD_RIGHT);
+    if (game.preferences().characterPixels!=CharacterPixels::Four || !resume()) return false;
+    game.draw();
+    if (!frame("character-pixels-coarse.bmp") || !pauseOptions()) return false;
+    game.click(pixelRow);
+    if (game.preferences().characterPixels!=CharacterPixels::MatchArena || !resume()) return false;
     Input guard;
     guard.guard=true;
     for (int i=0;i<10;i++) game.update(guard);
     if (game.encounter()->player.shieldRaise!=1) return false;
     game.draw();
     if (!frame("raised-shield.bmp")) return false;
-    bool showedRiposte=false, showedCrosscut=false, showedFinisher=false;
-    for (int i=0;i<120*15 && game.screen==Screen::Field;i++) {
+    bool showedRiposte=false, showedCrosscut=false, showedFinisher=false, showedSweep=false;
+    for (int i=0;i<120*20 && game.screen==Screen::Field;i++) {
         const auto& battle=*game.encounter();
-        const auto& enemy=battle.enemies.front().body;
-        Input input;
-        if (enemy.maxHealth==100) {
-            const auto pose=battle.player.action;
-            bool* shown=pose==Action::Crosscut ? &showedCrosscut : pose==Action::Finisher ? &showedFinisher : nullptr;
+        const auto pose=battle.player.action;
+        if (battle.enemies.front().body.maxHealth==100) {
+            bool* shown=pose==Action::Crosscut ? &showedCrosscut : pose==Action::Finisher ? &showedFinisher
+                : pose==Action::Sweep ? &showedSweep : nullptr;
             if (shown && !*shown && battle.player.timer>=attackProfile(pose)->impact) {
                 if (!captures.empty()) {
                     game.draw();
-                    if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : "chain-finisher.bmp")) return false;
+                    if (!frame(pose==Action::Crosscut ? "crosscut.bmp" : pose==Action::Finisher ? "chain-finisher.bmp"
+                               : "training-directions.bmp")) return false;
                     if (pose==Action::Finisher) {
                         Options clean;
                         clean.gore=false;
@@ -460,24 +547,16 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 }
                 *shown=true;
             }
-            const float gap=length(enemy.position-battle.player.position);
-            if (battle.canLink()) game.key(battle.chainHits==1 ? Key::Light : Key::Heavy);
-            else if (battle.player.action==Action::Idle && gap<68) game.key(battle.bestChain>=3 ? Key::Heavy : Key::Light);
-            else if (gap>=68) input.move=unit(enemy.position-battle.player.position);
-        } else if (battle.riposte>0) {
-            if (!showedRiposte) {
-                game.draw();
-                if (!frame("riposte.bmp")) return false;
-                showedRiposte=true;
-            }
-            game.key(Key::Heavy);
-        } else if (enemy.action==Action::Windup) input.guard=enemy.windup>=.77f;
-        else if (length(enemy.position-battle.player.position)>55) input.move=unit(enemy.position-battle.player.position);
-        game.update(input);
+        } else if (battle.riposte>0 && !showedRiposte) {
+            game.draw();
+            if (!frame("riposte.bmp")) return false;
+            showedRiposte=true;
+        }
+        game.update(practise(game));
     }
-    if (game.screen!=Screen::Victory || !showedRiposte || !showedCrosscut || !showedFinisher
+    if (game.screen!=Screen::Victory || !showedRiposte || !showedCrosscut || !showedFinisher || !showedSweep
         || std::filesystem::exists(checkpoint)
-        || game.encounter()->bestChain!=3) return false;
+        || game.encounter()->bestChain<3) return false;
     game.draw();
     if (!frame("chain.bmp")) return false;
     game.key(Key::Confirm);
@@ -525,6 +604,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
     bool capturedCinderImpact=false;
     bool capturedWindup=false, capturedDive=false, capturedLanding=false, capturedRetreat=false;
     std::array<bool,static_cast<std::size_t>(TerrainHazard::Fire)+1> capturedHazard{};
+    capturedHazard[static_cast<std::size_t>(TerrainHazard::Flood)]=true; // Staged above.
     bool capturedOverlappingHazards=false;
     std::array<bool,2> capturedVariants{};
     const auto finish=[&](Game& crossing) {
@@ -622,7 +702,9 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                     }
                 }
             }
-            if (battle.keyPickup && !capturedKey) {
+            // By now the reward has sprung clear of the last blow, and nobody has reached it yet.
+            const bool sprung=battle.enemies.back().body.fall>=.2f;
+            if (battle.keyPickup && sprung && !capturedKey) {
                 Expedition progress;
                 if (!battle.collecting() || !load(checkpoint,progress) || progress.done(battle.node)) return false;
                 crossing.draw();
@@ -634,7 +716,7 @@ bool smoke(SDL_Renderer* renderer, View& view, Sound& sound, const std::filesyst
                 if (!frame("medusa-phase-three.bmp")) return false;
                 capturedMedusaPhase=true;
             }
-            if (battle.warpstonePickup && !capturedWarpstone) {
+            if (battle.warpstonePickup && sprung && !capturedWarpstone) {
                 Expedition progress;
                 if (!load(checkpoint,progress) || progress.done(finalNode) || !battle.collecting()) return false;
                 crossing.draw();

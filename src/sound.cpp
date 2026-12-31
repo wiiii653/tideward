@@ -30,6 +30,8 @@ constexpr Effect effects[]{
     {.25f,430,1190,.14f,.24f}, {.39f,960,103,.42f,.34f},
     {.23f,198,84,.58f,.24f}, {.47f,119,42,.49f,.36f},
     {.15f,376,125,.52f,.18f}, // War Princess
+    {.10f,521,244,.44f,.16f}, {.21f,158,472,.60f,.19f}, // Jab and rising cut
+    {.24f,243,118,.79f,.17f}, {.58f,91,24,.62f,.44f}, // Low sweep and broken ground
     {.46f,132,275,.37f,.25f}, {.38f,371,573,.47f,.24f}, // Flood and cinders
     {.54f,192,361,.29f,.22f}, {.52f,247,493,.13f,.24f}, // Current and gaze
     {.46f,680,345,.15f,.23f}, // Mirror Warden
@@ -52,6 +54,7 @@ bool isImpact(Event event) {
     case Event::Block:
     case Event::Finish:
     case Event::BodyFall:
+    case Event::Quake:
     case Event::DrakeLanding:
         return true;
     default:

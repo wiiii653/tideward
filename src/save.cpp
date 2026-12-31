@@ -139,17 +139,17 @@ bool load(const std::filesystem::path& path, Options& options) {
     std::string magic;
     Options entry;
     int fullscreen, shake, gore;
+    constexpr std::array versions{"TIDEWARD-OPTIONS-1","TIDEWARD-OPTIONS-2","TIDEWARD-OPTIONS-3",
+        "TIDEWARD-OPTIONS-4","TIDEWARD-OPTIONS-5","TIDEWARD-OPTIONS-6","TIDEWARD-OPTIONS-7"};
     if (!(file >> magic >> entry.music >> entry.effects >> fullscreen >> shake >> gore)
         || entry.music < 0 || entry.music > 10 || entry.effects < 0 || entry.effects > 10
         || fullscreen < 0 || fullscreen > 1 || shake < 0 || shake > 1 || gore < 0 || gore > 1) return false;
+    const auto format=std::find(versions.begin(),versions.end(),magic);
+    if (format==versions.end()) return false;
+    const auto version=format-versions.begin()+1;
     entry.fullscreen = fullscreen != 0;
     entry.shake = shake != 0;
     entry.gore = gore != 0;
-    constexpr std::array formats{"TIDEWARD-OPTIONS-1","TIDEWARD-OPTIONS-2","TIDEWARD-OPTIONS-3",
-                                 "TIDEWARD-OPTIONS-4","TIDEWARD-OPTIONS-5","TIDEWARD-OPTIONS-6"};
-    const auto match=std::find(formats.begin(),formats.end(),magic);
-    if (match==formats.end()) return false;
-    const auto version=1+(match-formats.begin());
     if (version>=2) {
         int difficulty, integerScale, vsync, accessibleColors;
         if (!(file >> difficulty >> integerScale >> vsync >> accessibleColors)
@@ -178,6 +178,11 @@ bool load(const std::filesystem::path& path, Options& options) {
         entry.hudText=static_cast<HudText>(hudText);
         entry.crt=crt!=0;
     }
+    if (version>=7) {
+        int characterPixels;
+        if (!(file >> characterPixels) || characterPixels<0 || characterPixels>=static_cast<int>(characterPixelNames.size())) return false;
+        entry.characterPixels=static_cast<CharacterPixels>(characterPixels);
+    }
     if (version>=3) {
         for (auto& key : entry.keys) if (!(file >> key) || key<0 || key>=512) return false;
         for (auto& button : entry.buttons) if (!(file >> button) || button<0 || button>32) return false;
@@ -192,11 +197,13 @@ bool load(const std::filesystem::path& path, Options& options) {
 
 bool save(const std::filesystem::path& path, const Options& options) {
     std::ostringstream contents;
-    contents << "TIDEWARD-OPTIONS-6\n" << options.music << ' ' << options.effects << ' '
+    // Format 7 is format 6 plus Character Pixels.
+    contents << "TIDEWARD-OPTIONS-7\n" << options.music << ' ' << options.effects << ' '
              << options.fullscreen << ' ' << options.shake << ' ' << options.gore << ' '
              << static_cast<int>(options.difficulty) << ' ' << options.integerScale << ' '
-             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' ' << options.pixelArt << ' '
-             << static_cast<int>(options.hudText) << ' ' << options.crt;
+             << options.vsync << ' ' << options.accessibleColors << ' ' << options.reduceFlashes << ' ' << options.warnings << ' '
+             << options.pixelArt << ' ' << static_cast<int>(options.hudText) << ' ' << options.crt << ' '
+             << static_cast<int>(options.characterPixels);
     for (const int key : options.keys) contents << ' ' << key;
     for (const int button : options.buttons) contents << ' ' << button;
     contents << '\n';

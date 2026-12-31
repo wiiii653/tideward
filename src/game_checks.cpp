@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <string>
+#include <vector>
 
 namespace tideward {
 using E=EnemyType;
@@ -211,15 +212,34 @@ static bool testCasters(const std::filesystem::path& path) {
             enemy.body.health=200;
         }
         const Vec origin=heavy.player.position;
-        Input forwardHeavy;
-        forwardHeavy.move={1,0};
-        forwardHeavy.heavy=true;
-        heavy.update(step,forwardHeavy);
+        Input release;
+        release.heavy=true;
+        heavy.update(step,release);
         if (heavy.player.action!=Action::Heavy) return false;
         for (int i=0;i<65;i++) heavy.update(step,{});
         for (const auto& enemy : heavy.enemies)
             if (enemy.body.health!=(wizard ? 167.f : 166.f)) return false;
         if (length(heavy.player.position-origin)>.01f || heavy.player.stainedBlade) return false;
+
+        // With a push forward it goes down a lane instead, and spares whoever stands just beside it.
+        const auto& lane=*attackProfile(Action::Lunge,character);
+        for (const float beside : {-4.f,4.f}) {
+            Battle ahead(1,reloaded);
+            ahead.enemies[0].body.position=origin+Vec{60,0};
+            ahead.enemies[1].body.position=origin+Vec{lane.reach-2,lane.laneWidth+beside};
+            for (auto& enemy : ahead.enemies) {
+                enemy.body.action=Action::Breathe;
+                enemy.body.timer=-10;
+                enemy.body.health=200;
+            }
+            release.move={1,0};
+            ahead.update(step,release);
+            if (ahead.player.action!=Action::Lunge) return false;
+            for (int i=0;i<65;i++) ahead.update(step,{});
+            const float burned=wizard ? 170.f : 168.f;
+            if (ahead.enemies[0].body.health!=burned || ahead.enemies[1].body.health!=(beside<0 ? burned : 200.f)
+                || length(ahead.player.position-origin)>.01f) return false;
+        }
     }
     return true;
 }
@@ -269,7 +289,7 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     Options preferences;
     if (!load(settings,preferences) || preferences.difficulty!=Difficulty::Standard || !preferences.vsync
         || preferences.integerScale || preferences.accessibleColors || preferences.reduceFlashes || !preferences.pixelArt
-        || preferences.hudText!=HudText::Normal || preferences.crt) return false;
+        || preferences.characterPixels!=CharacterPixels::MatchArena || preferences.hudText!=HudText::Normal || preferences.crt) return false;
     preferences.difficulty=Difficulty::Hard;
     preferences.vsync=false;
     preferences.integerScale=true;
@@ -277,39 +297,40 @@ static bool testCombatOptions(const std::filesystem::path& directory) {
     preferences.reduceFlashes=true;
     preferences.warnings=4;
     preferences.pixelArt=false;
+    preferences.characterPixels=CharacterPixels::Four;
     preferences.hudText=HudText::Large;
     preferences.crt=true;
     Options reloaded;
     if (!save(settings,preferences) || !load(settings,reloaded) || reloaded.difficulty!=Difficulty::Hard
         || reloaded.vsync || !reloaded.integerScale || !reloaded.accessibleColors || !reloaded.reduceFlashes || reloaded.warnings!=4
-        || reloaded.pixelArt || reloaded.hudText!=HudText::Large || !reloaded.crt) return false;
-    {
-        // Version 4 preferences predate Pixel Art and turn it on.
-        std::ofstream previous(settings);
-        previous << "TIDEWARD-OPTIONS-4\n6 7 0 1 1 1 0 1 0 1 5";
-        for (std::size_t i=0;i<bindingCount;++i) previous << ' ' << 4+i;
-        for (std::size_t i=0;i<padBindingCount;++i) previous << ' ' << i;
-        previous << '\n';
-    }
-    Options previous;
-    if (!load(settings,previous) || !previous.pixelArt || !previous.reduceFlashes || previous.warnings!=5) return false;
+        || reloaded.pixelArt || reloaded.characterPixels!=CharacterPixels::Four || reloaded.hudText!=HudText::Large || !reloaded.crt) return false;
 
-    for (const int version : {2,3,5,6}) {
-        {
-            std::ofstream fixture(settings);
-            fixture << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0";
-            if (version>=5) fixture << " 1 5 0";
-            if (version==6) fixture << " 2 0";
-            if (version>=3) {
-                for (std::size_t i=0;i<bindingCount;++i) fixture << ' ' << 4+i;
-                for (std::size_t i=0;i<padBindingCount;++i) fixture << ' ' << i;
-            }
-            fixture << '\n';
+    // Preferences as every earlier format wrote them, with what the later ones add at the end of the row.
+    const auto write=[&](int version, const char* display) {
+        std::ofstream file(settings);
+        file << "TIDEWARD-OPTIONS-" << version << "\n6 7 0 1 1 1 0 1 0";
+        if (version>=4) file << " 1 5";
+        if (version>=5) file << " 0";
+        file << display;
+        if (version>=3) {
+            for (std::size_t i=0;i<bindingCount;++i) file << ' ' << 4+i;
+            for (std::size_t i=0;i<padBindingCount;++i) file << ' ' << i;
         }
-        if (version==6) {
-            if (load(settings,previous)) return false;
-        } else if (!load(settings,previous) || previous.pixelArt!=(version<5)
-            || previous.hudText!=HudText::Normal || previous.crt) return false;
+        file << '\n';
+    };
+    for (const int version : {2,3,4,5,6,7}) {
+        // Format 6 brought the HUD text size and the CRT filter, and format 7 Character Pixels.
+        write(version,version==7 ? " 1 1 2" : version==6 ? " 1 1" : "");
+        Options previous;
+        if (!load(settings,previous) || previous.pixelArt!=(version<5)
+            || previous.hudText!=(version>=6 ? HudText::Large : HudText::Normal) || previous.crt!=(version>=6)
+            || previous.characterPixels!=(version==7 ? CharacterPixels::Two : CharacterPixels::MatchArena)
+            || (version>=4 && (!previous.reduceFlashes || previous.warnings!=5))
+            || (version>=3 && (previous.keys.front()!=4 || previous.buttons.back()!=4))) return false;
+    }
+    for (const auto& [version,display] : {std::pair{6," 2 0"},std::pair{6," 0 2"},std::pair{7," 0 0 4"},std::pair{7," 0 0"}}) {
+        write(version,display);
+        if (load(settings,reloaded)) return false;
     }
 
     constexpr float step=1.f/120;
@@ -471,9 +492,315 @@ static bool testWalking() {
     return true;
 }
 
+// Blows move a body at once. The renderer is told where from, so it can show the way between.
+static bool testKnockback() {
+    constexpr float step=1.f/120;
+    Battle battle(1,{});
+    auto& hero=battle.player;
+    auto& target=battle.enemies.front().body;
+    hero.position={400,348};
+    target.position={460,348};
+    target.health=target.maxHealth=500;
+    Input heavy;
+    heavy.heavy=true;
+    battle.update(step,heavy);
+    const auto& attack=*attackProfile(hero.action);
+    Vec before, landing;
+    while (hero.timer+step<attack.impact) {
+        battle.update(step,{});
+        landing=battle.strikePoint(attack);
+    }
+    before=target.position;
+    battle.update(step,{});
+    if (length(hero.position-landing)>.01f || length(target.position-before)<20) return false;
+    if (length(target.position+target.slide-before)>.01f || battle.frozen()<=0) return false;
+    for (int i=0;i<60;++i) battle.update(step,{});
+    return length(target.slide)<.1f && target.burst==0;
+}
+
+// A fight with a foe that stands still, so a strike can be measured.
+static Battle bout(Character hero, float gap, EnemyType type=E::Raker) {
+    Expedition run;
+    run.character=hero;
+    Battle battle(1,run);
+    battle.enemies.resize(1);
+    battle.player.position={400,348};
+    auto& foe=battle.enemies.front();
+    foe.type=type;
+    foe.body.position={400+gap,348};
+    foe.body.health=foe.body.maxHealth=500;
+    foe.body.action=Action::Breathe;
+    foe.body.timer=-10;
+    return battle;
+}
+
+static Input press(bool heavy, Vec direction={}) {
+    Input input{direction};
+    (heavy ? input.heavy : input.light)=true;
+    return input;
+}
+
+struct DirectionCase {
+    Vec held;
+    Toward toward;
+};
+// As seen with the foe on the right.
+constexpr std::array directionCases{
+    DirectionCase{{0,0},Toward::Neutral}, DirectionCase{{1,0},Toward::Forward}, DirectionCase{{0,-1},Toward::Up},
+    DirectionCase{{0,1},Toward::Down}, DirectionCase{{-1,0},Toward::Back}
+};
+
+// A direction counts when it is held, when it is pressed together with the button and when it comes in a
+// moment before or after it.
+static bool testDirectionalInput() {
+    constexpr float step=1.f/120;
+    const auto wait=[](Battle& battle,int ticks,Vec direction) {
+        for (int i=0;i<ticks;++i) battle.update(step,{direction});
+    };
+    for (const auto hero : playableCharacters) for (const bool heavy : {false,true}) for (const auto& given : directionCases) {
+        const Action expected=strikeFor(given.toward,heavy);
+        Battle held=bout(hero,280);
+        wait(held,40,given.held);
+        if (held.next(heavy)!=expected) return false;
+        held.update(step,press(heavy,given.held));
+        if (held.player.action!=expected) return false;
+
+        Battle together=bout(hero,280);
+        together.update(step,press(heavy,given.held));
+        if (together.player.action!=expected) return false;
+
+        for (const int late : {1,4,8}) {
+            Battle after=bout(hero,280);
+            after.update(step,press(heavy));
+            wait(after,late-1,{});
+            if (after.player.action!=strikeFor(Toward::Neutral,heavy)) return false;
+            wait(after,1,given.held);
+            if (after.player.action!=expected || std::abs(after.player.timer-late*step)>.001f
+                || std::abs(after.stamina-(100-attackProfile(expected,hero)->cost))>.001f) return false;
+        }
+        Battle tapped=bout(hero,280);
+        wait(tapped,9,given.held);
+        wait(tapped,4,{});
+        tapped.update(step,press(heavy));
+        if (tapped.player.action!=expected) return false;
+
+        // Long after the button a direction means nothing, and so does one that was let go long before.
+        Battle tooLate=bout(hero,280);
+        tooLate.update(step,press(heavy));
+        wait(tooLate,11,{});
+        wait(tooLate,2,given.held);
+        Battle stopped=bout(hero,280);
+        wait(stopped,60,given.held);
+        wait(stopped,2,{});
+        stopped.update(step,press(heavy));
+        for (const Battle* battle : {&tooLate,&stopped})
+            if (battle->player.action!=strikeFor(Toward::Neutral,heavy)) return false;
+    }
+
+    // On a diagonal the direction pressed last decides, and a stick goes by where it mostly points.
+    struct Diagonal { Vec first, both; Action strike; };
+    for (const auto& test : {Diagonal{{1,0},{1,-1},Action::Rise},Diagonal{{0,-1},{1,-1},Action::Thrust},
+                             Diagonal{{1,0},{1,1},Action::Sweep},Diagonal{{0,1},{-1,1},Action::Parting},
+                             Diagonal{{.9f,.35f},{.9f,.35f},Action::Thrust},Diagonal{{.35f,-.85f},{.35f,-.85f},Action::Rise},
+                             Diagonal{{.30f,.05f},{.30f,.05f},Action::Light}}) {
+        Battle battle=bout(Character::Knight,280);
+        wait(battle,30,test.first);
+        battle.update(step,press(false,test.both));
+        if (battle.player.action!=test.strike) return false;
+    }
+    // Forward is where the foe is, even one that stands almost straight above or below.
+    struct Bearing { Vec foe; float forward; };
+    for (const auto& test : {Bearing{{60,0},1},Bearing{{-60,0},-1},Bearing{{8,-60},1},Bearing{{-8,-60},-1},
+                             Bearing{{8,60},1},Bearing{{-8,60},-1},Bearing{{0,60},1}}) {
+        for (const bool back : {false,true}) {
+            Battle battle=bout(Character::Knight,0);
+            battle.enemies.front().body.position=battle.player.position+test.foe;
+            if (battle.front()!=test.forward) return false;
+            battle.update(step,press(false,{back ? -test.forward : test.forward,0}));
+            if (battle.player.action!=(back ? Action::Parting : Action::Thrust) || length(battle.player.aim-unit(test.foe))>.1f) return false;
+        }
+    }
+    // A strike queued during another one takes its own direction with it.
+    Battle queue=bout(Character::Knight,280);
+    queue.update(step,press(false));
+    wait(queue,24,{});
+    queue.update(step,press(true));
+    wait(queue,3,{});
+    wait(queue,1,{0,1});
+    wait(queue,16,{});
+    return queue.player.action==Action::Hammerfall;
+}
+
+// Every strike lands when, where and as hard as its numbers say, and no two of a hero's are alike.
+static bool testDirectionalStrikes() {
+    constexpr float step=1.f/120;
+    for (const auto hero : playableCharacters) {
+        std::vector<Action> seen;
+        for (const bool heavy : {false,true}) for (const auto& given : directionCases) {
+            const Action strike=strikeFor(given.toward,heavy);
+            const auto& attack=*attackProfile(strike,hero);
+            const float furthest=std::max(0.f,attack.advance)+attack.reach+attack.blast;
+            Battle hit=bout(hero,furthest-2), miss=bout(hero,furthest+2);
+            hit.update(step,press(heavy,given.held));
+            miss.update(step,press(heavy,given.held));
+            if (hit.player.action!=strike || std::abs(hit.stamina-(100-attack.cost))>.001f) return false;
+            const auto& foe=hit.enemies.front().body;
+            int ticks=0, landed=-1;
+            for (;ticks<240 && hit.player.action==strike;++ticks) {
+                hit.update(step,{});
+                if (landed<0 && foe.health<500) landed=ticks+1;
+                // The world holds still for a moment when a blow lands.
+                while (hit.frozen()>0) hit.update(step,{});
+            }
+            for (int i=0;i<140;++i) miss.update(step,{});
+            const auto way=static_cast<std::size_t>(directionOf(strike));
+            if (!hit.landed[way] || std::count(hit.landed.begin(),hit.landed.end(),true)!=1
+                || std::count(miss.landed.begin(),miss.landed.end(),true)!=0) return false;
+            if (std::abs(landed*step-attack.impact)>step*1.5f || std::abs(ticks*step-attack.recovery)>step*2.5f
+                || std::abs(foe.health-(500-attack.damage))>.001f || miss.enemies.front().body.health!=500) return false;
+            if (std::find(seen.begin(),seen.end(),strike)!=seen.end()) return false;
+            for (const Action other : seen) {
+                const auto& known=*attackProfile(other,hero);
+                if (known.impact==attack.impact || known.recovery==attack.recovery
+                    || (known.reach+known.blast==attack.reach+attack.blast && known.cone==attack.cone)
+                    || std::string(strikeName(other,hero))==strikeName(strike,hero)) return false;
+            }
+            seen.push_back(strike);
+        }
+        // The slow blow is worth the wait, and the quick one comes back first.
+        const auto& quick=*attackProfile(Action::Thrust,hero);
+        const auto& slow=*attackProfile(Action::Hammerfall,hero);
+        for (const Action strike : seen) {
+            const auto& attack=*attackProfile(strike,hero);
+            if ((strike!=Action::Thrust && attack.impact+attack.recovery<=quick.impact+quick.recovery)
+                || (strike!=Action::Hammerfall && (attack.recovery>=slow.recovery || attack.stagger>=slow.stagger
+                    || attack.damage>=slow.damage))) return false;
+        }
+        // Nothing passes through a foe at arm's length.
+        for (const float gap : {28.f,38.f,48.f}) for (const bool heavy : {false,true}) for (const auto& given : directionCases) {
+            Battle close=bout(hero,gap);
+            close.update(step,press(heavy,given.held));
+            for (int i=0;i<80;++i) close.update(step,{});
+            if (close.enemies.front().body.health==500) return false;
+        }
+    }
+    return true;
+}
+
+// A quick thrust, a rising cut, a low sweep and a blow from above each leave their mark on a body.
+static bool testHitReactions() {
+    constexpr float step=1.f/120;
+    const auto strike=[](Battle& battle,bool heavy,Vec direction) {
+        battle.update(step,press(heavy,direction));
+        const float impact=attackProfile(battle.player.action,battle.character)->impact;
+        while (battle.player.timer+step<impact) battle.update(step,{});
+        const Vec before=battle.enemies.front().body.position;
+        battle.update(step,{});
+        return length(battle.enemies.front().body.position-before);
+    };
+    const auto braced=[](Character hero,EnemyType type) {
+        // Facing the hero with its blow half raised.
+        Battle battle=bout(hero,44,type);
+        auto& foe=battle.enemies.front().body;
+        foe.action=Action::Windup;
+        foe.timer=0;
+        foe.facing=foe.aim={-1,0};
+        return battle;
+    };
+    for (const auto hero : playableCharacters) {
+        Battle jolted=braced(hero,E::Raker);
+        const float shoved=strike(jolted,false,{1,0});
+        const auto& quick=jolted.enemies.front().body;
+        if (quick.action!=Action::Windup || quick.blow!=Blow::Jolt || shoved<5 || shoved>16) return false;
+
+        Battle lifted=braced(hero,E::Raker);
+        strike(lifted,false,{0,-1});
+        const auto& flying=lifted.enemies.front().body;
+        if (flying.action!=Action::Stagger || flying.blow!=Blow::Launch || flying.stun<=.5f) return false;
+
+        Battle tripped=braced(hero,E::Raker);
+        strike(tripped,false,{0,1});
+        const auto& fallen=tripped.enemies.front().body;
+        if (fallen.action!=Action::Stagger || fallen.blow!=Blow::Trip || fallen.stun<=.5f) return false;
+
+        // The slowest blow of all would lose the race against a raised one.
+        Battle floored=bout(hero,44);
+        const float driven=strike(floored,true,{0,1});
+        const auto& flat=floored.enemies.front().body;
+        if (flat.action!=Action::Stagger || flat.blow!=Blow::Slam || driven>12
+            || std::count(floored.events.begin(),floored.events.end(),Event::Quake)!=1) return false;
+        for (int i=0;i<114;++i) floored.update(step,{});
+        if (flat.action!=Action::Stagger) return false;
+        for (int i=0;i<14;++i) floored.update(step,{});
+        if (flat.action==Action::Stagger) return false;
+
+        // A shell turns a rising cut but not a sweep at the legs, and neither takes a bearer off its feet.
+        Battle turned=braced(hero,E::Bulwark), under=braced(hero,E::Bulwark);
+        strike(turned,false,{0,-1});
+        strike(under,false,{0,1});
+        if (std::abs(turned.enemies.front().body.health-(500-attackProfile(Action::Rise,hero)->damage*.45f))>.001f
+            || under.enemies.front().body.health!=500-attackProfile(Action::Sweep,hero)->damage
+            || turned.enemies.front().body.action!=Action::Windup || under.enemies.front().body.action!=Action::Windup) return false;
+
+        // Crowds on both sides are thrown outward, and the hero can leave with a blow.
+        Battle crowd=bout(hero,50);
+        crowd.enemies.push_back(crowd.enemies.front());
+        crowd.enemies.back().body.position={400,300};
+        strike(crowd,true,{-1,0});
+        if (crowd.player.action!=Action::Whirl || crowd.enemies.front().body.position.x<490
+            || crowd.enemies.back().body.position.y>=300-20) return false;
+        Battle leaving=bout(hero,44);
+        strike(leaving,false,{-1,0});
+        for (int i=0;i<40;++i) leaving.update(step,{});
+        if (leaving.enemies.front().body.health>=500 || leaving.player.position.x>352) return false;
+    }
+    return true;
+}
+
+// Directions work inside a chain, and holding one never breaks light, light, heavy.
+static bool testDirectionalChains() {
+    constexpr float step=1.f/120;
+    struct Chain { std::array<Vec,3> held; std::array<Action,3> strikes; };
+    constexpr Vec none{0,0}, ahead{1,0}, up{0,-1}, down{0,1};
+    for (const auto hero : playableCharacters) for (const auto& chain : {
+            Chain{{none,none,none},{Action::Light,Action::Crosscut,Action::Finisher}},
+            Chain{{ahead,ahead,ahead},{Action::Thrust,Action::Crosscut,Action::Finisher}},
+            Chain{{up,up,up},{Action::Rise,Action::Crosscut,Action::Upheaval}},
+            Chain{{none,down,none},{Action::Light,Action::Sweep,Action::Finisher}},
+            Chain{{down,up,down},{Action::Sweep,Action::Rise,Action::Hammerfall}}}) {
+        Battle battle=bout(hero,58);
+        for (std::size_t i=0;i<chain.strikes.size();++i) {
+            battle.stamina=100;
+            for (int wait=0;wait<90 && i>0 && !battle.canLink();++wait) battle.update(step,{});
+            if (battle.next(i==2)!=chain.strikes[i] && i>0 && chain.held[i].x==0 && chain.held[i].y==0) return false;
+            battle.update(step,press(i==2,chain.held[i]));
+            for (int wait=0;wait<60 && battle.player.action!=chain.strikes[i];++wait) battle.update(step,{});
+            if (battle.player.action!=chain.strikes[i]) return false;
+            auto& foe=battle.enemies.front().body;
+            foe.position={battle.player.position.x+58,348};
+        }
+        for (int wait=0;wait<90 && battle.bestChain<3;++wait) battle.update(step,{});
+        if (battle.bestChain!=3) return false;
+    }
+
+    // The direction also picks the foe.
+    for (const float side : {-1.f,1.f}) {
+        Battle between=bout(Character::Knight,52);
+        between.enemies.push_back(between.enemies.front());
+        between.enemies.back().body.position={326,348};
+        between.update(step,press(false,{side,0}));
+        if (between.player.action!=Action::Thrust || between.player.aim.x*side<=0) return false;
+        for (int i=0;i<20;++i) between.update(step,{});
+        const float right=between.enemies.front().body.health, left=between.enemies.back().body.health;
+        if ((right<500)!=(side>0) || (left<500)!=(side<0)) return false;
+    }
+    return true;
+}
+
 bool selfTest(const std::filesystem::path& directory) {
     if (!testVariants() || !testCombatOptions(directory) || !testCorruptCheckpoints(directory) || !testChallenges()
-        || !testExecutions() || !testWalking()) return false;
+        || !testExecutions() || !testWalking() || !testKnockback() || !testDirectionalInput() || !testDirectionalStrikes()
+        || !testHitReactions() || !testDirectionalChains()) return false;
     Expedition run;
     if (!run.reachable(1) || run.reachable(4) || run.reachable(floodgate)) return false;
     run.complete(1, 37, 1);

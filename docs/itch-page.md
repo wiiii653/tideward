@@ -9,6 +9,8 @@ Tideward is a single-player action game about reading an attack, holding your gr
 - **Wizard** casts ranged frost bolts and a lightning lance.
 - **Sorceress** sweeps the ground with flame and casts a ring of fire.
 
+Hold a direction as you strike to thrust, launch, trip or floor an enemy, or to hit and step away. Every hero has ten strikes, and quick ones link into chains.
+
 Choose Story, Standard or Hard. After relighting the beacon, replay cleared sites with One Hit, No Flares or a 30-second limit. Play with keyboard, mouse or controller. The game supports remappable controls, high-contrast hazard colors and reduced flashes, and runs offline.
 
 ## Downloads
