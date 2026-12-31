@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.21.0
 
 - Hold a direction with light or heavy for a different strike: toward the enemy, up, down, or away from it. Every hero has ten, each with its own reach, damage, wind-up, recovery, and motion. It works with keys, mouse, stick, and D-pad, and a direction pressed a moment after the button still counts.
 - Blows differ in what they do. A thrust snaps an enemy back, a rising strike throws small ones into the air, a low sweep goes under shells and trips them, and a blow from above floors them and breaks the ground. Thrusts, rising cuts, sweeps, and blows from above each have a sound of their own.
